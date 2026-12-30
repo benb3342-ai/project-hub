@@ -2,6 +2,7 @@
 //!
 //! - `api` holds the request handlers, one file per subject.
 //! - `auth` covers passwords, sessions and permissions.
+//! - `calendar` works out dates around weekends and working hours.
 //! - `db` opens and upgrades the SQLite database.
 //! - `backup` saves and restores everything as a single file.
 //! - `web` serves the web interface, which is built into the program.
@@ -9,6 +10,7 @@
 pub mod api;
 pub mod auth;
 pub mod backup;
+pub mod calendar;
 pub mod db;
 pub mod error;
 pub mod web;

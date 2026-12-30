@@ -1,0 +1,132 @@
+//! A test server, and people who use it the way the web interface does.
+#![allow(dead_code)] // Each test file uses a different part of this.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use project_hub::{App, AppState, api};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+pub const PASSWORD: &str = "correct horse battery";
+
+/// A data folder that is removed when the test ends.
+pub struct Folder(pub PathBuf);
+
+impl Folder {
+    pub fn new() -> Folder {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let name = format!("project-hub-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        Folder(std::env::temp_dir().join(name))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+pub struct Server {
+    pub folder: Folder,
+    pub app: App,
+    router: Router,
+}
+
+/// One person's signed-in browser.
+pub struct Person<'a> {
+    server: &'a Server,
+    pub cookie: String,
+}
+
+impl Server {
+    pub fn new() -> Server {
+        let folder = Folder::new();
+        Server::open(folder)
+    }
+
+    pub fn open(folder: Folder) -> Server {
+        let app = AppState::new(folder.0.clone(), false).unwrap();
+        Server { folder, router: api::router(app.clone()), app }
+    }
+
+    pub async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        cookie: &str,
+        body: Vec<u8>,
+    ) -> (StatusCode, String, Vec<u8>) {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/api{path}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, cookie)
+            .body(Body::from(body))
+            .unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let cookie = response.headers().get(header::SET_COOKIE).map(|c| c.to_str().unwrap().to_owned());
+        let body = response.into_body().collect().await.unwrap().to_bytes().to_vec();
+        (status, cookie.unwrap_or_default(), body)
+    }
+
+    pub async fn sign_in_through(&self, path: &str, body: Value) -> Person<'_> {
+        let (status, cookie, body) = self.request("POST", path, "", body.to_string().into_bytes()).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        Person { server: self, cookie: cookie.split(';').next().unwrap().to_owned() }
+    }
+
+    pub async fn set_up(&self) -> Person<'_> {
+        self.sign_in_through("/setup", json!({ "name": "Ada", "email": "ada@example.com", "password": PASSWORD })).await
+    }
+
+    pub async fn sign_in(&self, email: &str) -> Person<'_> {
+        self.sign_in_through("/login", json!({ "email": email, "password": PASSWORD })).await
+    }
+}
+
+impl Person<'_> {
+    pub async fn try_call(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
+        let (status, _, body) = self.server.request(method, path, &self.cookie, body.to_string().into_bytes()).await;
+        (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    pub async fn call(&self, method: &str, path: &str, body: Value) -> Value {
+        let (status, value) = self.try_call(method, path, body).await;
+        assert_eq!(status, StatusCode::OK, "{method} {path}: {value}");
+        value
+    }
+
+    pub async fn get(&self, path: &str) -> Value {
+        self.call("GET", path, json!(null)).await
+    }
+
+    /// Checks a request is refused, and that the reason mentions some words.
+    pub async fn refused(&self, method: &str, path: &str, body: Value, status: StatusCode, words: &str) {
+        let (found, value) = self.try_call(method, path, body).await;
+        assert_eq!(found, status, "{method} {path}: {value}");
+        let message = value["error"].as_str().unwrap_or_default();
+        assert!(message.contains(words), "expected \"{words}\" in \"{message}\"");
+    }
+
+    pub async fn project(&self, key: &str) -> Value {
+        self.call("POST", "/projects", json!({ "name": key, "key": key })).await;
+        self.get(&format!("/projects/{key}")).await
+    }
+
+    pub async fn item(&self, project: &Value, fields: Value) -> Value {
+        self.call("POST", &format!("/projects/{}/items", project["id"]), fields).await
+    }
+
+    pub async fn add_person(&self, name: &str, project: &Value, role: &str) -> i64 {
+        let email = format!("{}@example.com", name.to_lowercase());
+        let new = self.call("POST", "/users", json!({ "name": name, "email": email, "password": PASSWORD })).await;
+        self.call("PUT", &format!("/projects/{}/members/{}", project["id"], new["id"]), json!({ "role": role })).await;
+        new["id"].as_i64().unwrap()
+    }
+}

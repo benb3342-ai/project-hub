@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 
 use super::required_text;
 use crate::auth::{Role, User, require_role};
-use crate::error::{Result, conflict, invalid, not_found};
+use crate::calendar::WorkingWeek;
+use crate::error::{Result, conflict, internal, invalid, not_found};
 use crate::{App, db};
 
 /// The columns a new project starts with.
@@ -33,6 +34,8 @@ pub struct NewProject {
 pub struct ProjectChanges {
     name: Option<String>,
     description: Option<String>,
+    /// Hours for each day of the week, Monday first.
+    working_hours: Option<[f64; 7]>,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +84,10 @@ fn project_of(db: &Connection, table: &str, id: i64, what: &str) -> Result<i64> 
     db::value(db, &format!("SELECT project_id FROM {table} WHERE id = ?"), [id])?.ok_or_else(|| not_found(what))
 }
 
+fn ids(db: &Connection, sql: &str, owner: Option<i64>) -> Result<Vec<i64>> {
+    Ok(db.prepare_cached(sql)?.query_map([owner], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
 pub async fn list(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
     Ok(Json(db::rows(
         &app.db(),
@@ -124,27 +131,35 @@ pub async fn create(State(app): State<App>, user: User, Json(new): Json<NewProje
 /// Everything the screens need to know about a project, apart from its work items.
 pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<String>) -> Result<Json<Value>> {
     let db = app.db();
-    let mut project =
-        db::row(&db, "SELECT id, name, key, description FROM projects WHERE key = ?", [key.to_uppercase()])?
-            .ok_or_else(|| not_found("That project"))?;
+    let mut project = db::row(
+        &db,
+        "SELECT id, name, key, description, working_hours FROM projects WHERE key = ?",
+        [key.to_uppercase()],
+    )?
+    .ok_or_else(|| not_found("That project"))?;
     let id = project["id"].as_i64().unwrap_or_default();
     let role = require_role(&db, &user, id, Role::Viewer)?;
 
     let mut teams = db::rows(&db, "SELECT id, name FROM teams WHERE project_id = ? ORDER BY id", [id])?;
     for team in &mut teams {
-        let mut members = db.prepare_cached("SELECT user_id FROM team_members WHERE team_id = ?")?;
-        let ids: Vec<i64> =
-            members.query_map([team["id"].as_i64()], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
-        team["member_ids"] = json!(ids);
+        let members = "SELECT user_id FROM team_members WHERE team_id = ?";
+        team["member_ids"] = json!(ids(&db, members, team["id"].as_i64())?);
     }
+    let hours = project["working_hours"].as_str().unwrap_or_default();
+    project["working_hours"] = serde_json::from_str(hours).map_err(internal)?;
     project["role"] = json!(role.name());
     project["teams"] = json!(teams);
-    project["members"] = json!(db::rows(
+    let mut members = db::rows(
         &db,
         "SELECT users.id, name, role, is_active FROM memberships JOIN users ON users.id = user_id
          WHERE project_id = ? ORDER BY name COLLATE NOCASE",
         [id],
-    )?);
+    )?;
+    for member in &mut members {
+        let skills = "SELECT skill_id FROM user_skills WHERE user_id = ?";
+        member["skill_ids"] = json!(ids(&db, skills, member["id"].as_i64())?);
+    }
+    project["members"] = json!(members);
     project["states"] =
         json!(db::rows(&db, "SELECT id, name, category FROM states WHERE project_id = ? ORDER BY position", [id],)?);
     project["labels"] = json!(db::rows(
@@ -169,6 +184,10 @@ pub async fn update(
     let db = app.db();
     require_role(&db, &user, id, Role::Admin)?;
     let name = changes.name.map(|name| required_text(&name, "The project name", 100)).transpose()?;
+    if let Some(hours) = changes.working_hours {
+        WorkingWeek::new(hours)?;
+        db.execute("UPDATE projects SET working_hours = ? WHERE id = ?", params![json!(hours).to_string(), id])?;
+    }
     db.execute(
         "UPDATE projects SET name = coalesce(?, name), description = coalesce(?, description) WHERE id = ?",
         params![name, changes.description, id],

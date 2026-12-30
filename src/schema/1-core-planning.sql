@@ -1,4 +1,4 @@
--- The first version of the database. Later changes go in new migration files,
+-- The first version of the database. Never edit this file: later changes go in new ones,
 -- listed in db.rs, so existing installations can upgrade in place.
 
 CREATE TABLE users (

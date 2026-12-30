@@ -3,10 +3,13 @@
 mod accounts;
 mod admin;
 mod attachments;
+mod estimates;
 mod home;
 mod items;
+mod pages;
 mod projects;
 mod sprints;
+mod timeline;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -14,6 +17,7 @@ use axum::middleware;
 use axum::routing::{delete, get, patch, post, put};
 use serde_json::Value;
 
+use crate::calendar::parse_date;
 use crate::error::{AppError, Result, invalid, not_found};
 use crate::{App, web};
 
@@ -30,7 +34,10 @@ pub fn router(app: App) -> Router {
         .route("/users", get(accounts::list_users).post(accounts::create_user))
         .route("/users/{id}", patch(accounts::update_user))
         .route("/skills", get(admin::list_skills).post(admin::create_skill))
-        .route("/skills/{id}", delete(admin::delete_skill))
+        .route("/skills/{id}", patch(admin::update_skill).delete(admin::delete_skill))
+        .route("/settings", get(admin::settings).patch(admin::update_settings))
+        .route("/library", get(estimates::list_library).post(estimates::add_to_library))
+        .route("/library/{id}", patch(estimates::update_library).delete(estimates::delete_from_library))
         .route("/admin/backup", get(admin::backup))
         .route("/home", get(home::home))
         // Projects
@@ -59,6 +66,27 @@ pub fn router(app: App) -> Router {
         .route("/comments/{id}", patch(items::edit_comment).delete(items::delete_comment))
         .route("/items/{id}/attachments", post(attachments::upload).layer(DefaultBodyLimit::max(attachments::MAX_SIZE)))
         .route("/attachments/{id}", get(attachments::download).delete(attachments::delete))
+        .route("/items/{id}/time", post(timeline::record_time))
+        .route("/time/{id}", delete(timeline::delete_time))
+        // Timeline
+        .route("/projects/{id}/timeline", get(timeline::get))
+        .route("/projects/{id}/schedule", post(timeline::schedule))
+        .route("/projects/{id}/milestones", post(timeline::create_milestone))
+        .route("/milestones/{id}", patch(timeline::update_milestone).delete(timeline::delete_milestone))
+        .route("/items/{id}/waits-for/{other}", put(timeline::add_dependency).delete(timeline::remove_dependency))
+        // Wiki
+        .route("/projects/{id}/pages", get(pages::list).post(pages::create))
+        .route("/pages/{id}", get(pages::get).patch(pages::update).delete(pages::delete))
+        .route("/pages/{id}/versions/{version}", get(pages::get_version))
+        // Estimates
+        .route("/projects/{id}/estimates", get(estimates::list).post(estimates::create))
+        .route("/estimates/{id}", get(estimates::get).patch(estimates::update).delete(estimates::delete))
+        .route("/estimates/{id}/lines", post(estimates::add_line))
+        .route("/estimates/{id}/approve", post(estimates::approve))
+        .route("/estimates/{id}/reopen", post(estimates::reopen))
+        .route("/estimates/{id}/refresh-rates", post(estimates::refresh_rates))
+        .route("/estimates/{id}/create-items", post(estimates::create_items))
+        .route("/estimate-lines/{id}", patch(estimates::update_line).delete(estimates::delete_line))
         .fallback(|| async { not_found("That address") });
 
     Router::new()
@@ -85,32 +113,18 @@ fn optional_date(value: &Value) -> Result<Option<String>> {
     match value {
         Value::Null => Ok(None),
         Value::String(text) if text.is_empty() => Ok(None),
-        Value::String(text) if is_date(text) => Ok(Some(text.clone())),
+        Value::String(text) if parse_date(text).is_some() => Ok(Some(text.clone())),
         _ => Err(invalid("Dates must look like 2027-01-31.")),
     }
 }
 
-fn is_date(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
-        return false;
+/// Checks a number someone typed, such as hours or a quantity.
+fn amount(value: f64, what: &str) -> Result<f64> {
+    if (0.0..=100_000.0).contains(&value) {
+        Ok(value)
+    } else {
+        Err(invalid(format!("{what} must be a number, 0 or more.")))
     }
-    let number = |range: std::ops::Range<usize>| {
-        let part = &bytes[range];
-        part.iter().all(u8::is_ascii_digit).then(|| part.iter().fold(0, |n, d| n * 10 + u32::from(d - b'0')))
-    };
-    let (Some(year), Some(month), Some(day)) = (number(0..4), number(5..7), number(8..10)) else {
-        return false;
-    };
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        2 => 28,
-        _ => return false,
-    };
-    (1..=days).contains(&day)
 }
 
 fn check_date_order(start: Option<&str>, end: Option<&str>) -> Result<()> {
@@ -123,18 +137,4 @@ fn check_date_order(start: Option<&str>, end: Option<&str>) -> Result<()> {
 /// Runs slow work, such as password hashing, without holding up other requests.
 async fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(work).await.map_err(|cause| -> AppError { crate::error::internal(cause) })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_date;
-
-    #[test]
-    fn dates_are_checked_against_the_calendar() {
-        assert!(is_date("2028-02-29"));
-        assert!(!is_date("2027-02-29"));
-        assert!(!is_date("2027-13-01"));
-        assert!(!is_date("2027-1-01"));
-        assert!(!is_date("2027-01-0é"));
-    }
 }

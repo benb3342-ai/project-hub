@@ -7,7 +7,8 @@ use rusqlite::{Connection, OptionalExtension, Params};
 use serde_json::{Map, Value, json};
 
 /// Each entry upgrades the database by one version. Only ever add to the end.
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql")];
+const MIGRATIONS: &[&str] =
+    &[include_str!("schema/1-core-planning.sql"), include_str!("schema/2-wiki-timeline-estimates.sql")];
 
 pub const DATABASE_FILE: &str = "data.db";
 pub const FILES_FOLDER: &str = "files";

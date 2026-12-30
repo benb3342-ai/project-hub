@@ -1,0 +1,232 @@
+//! The wiki: pages written in Markdown, with every version kept.
+
+use std::collections::BTreeSet;
+
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::required_text;
+use crate::auth::{Role, User, require_role};
+use crate::error::{Result, conflict, invalid, not_found};
+use crate::{App, db};
+
+const MAX_BODY: usize = 1_000_000;
+
+fn project_of_page(db: &Connection, id: i64) -> Result<i64> {
+    db::value(db, "SELECT project_id FROM pages WHERE id = ?", [id])?.ok_or_else(|| not_found("That page"))
+}
+
+#[derive(Deserialize)]
+pub struct Search {
+    #[serde(default)]
+    q: String,
+}
+
+/// Every page's title and place in the tree, or just the pages containing some text.
+pub async fn list(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Query(search): Query<Search>,
+) -> Result<Json<Vec<Value>>> {
+    let db = app.db();
+    require_role(&db, &user, project_id, Role::Viewer)?;
+    Ok(Json(db::rows(
+        &db,
+        "SELECT id, parent_id, title, updated_at FROM pages
+         WHERE project_id = ?1 AND (?2 = '' OR instr(lower(title), lower(?2)) OR instr(lower(body), lower(?2)))
+         ORDER BY title COLLATE NOCASE, id",
+        params![project_id, search.q.trim()],
+    )?))
+}
+
+#[derive(Deserialize)]
+pub struct NewPage {
+    title: String,
+    #[serde(default)]
+    body: String,
+    parent_id: Option<i64>,
+}
+
+pub async fn create(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Json(new): Json<NewPage>,
+) -> Result<Json<Value>> {
+    let title = required_text(&new.title, "The page title", 200)?;
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    require_role(&tx, &user, project_id, Role::Member)?;
+    tx.execute(
+        &format!("INSERT INTO pages (project_id, title, updated_by, updated_at) VALUES (?, ?, ?, {})", db::NOW),
+        params![project_id, title, user.id],
+    )?;
+    let id = tx.last_insert_rowid();
+    set_parent(&tx, project_id, id, new.parent_id)?;
+    save(&tx, &user, id, 1, &title, &new.body)?;
+    tx.commit()?;
+    Ok(Json(json!({ "id": id })))
+}
+
+pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let db = app.db();
+    require_role(&db, &user, project_of_page(&db, id)?, Role::Viewer)?;
+    let mut page = db::row(
+        &db,
+        "SELECT pages.id, parent_id, title, body, version, updated_at, users.name AS updated_by_name
+         FROM pages JOIN users ON users.id = updated_by WHERE pages.id = ?",
+        [id],
+    )?
+    .ok_or_else(|| not_found("That page"))?;
+    page["versions"] = json!(db::rows(
+        &db,
+        "SELECT version, title, users.name AS user_name, page_versions.created_at
+         FROM page_versions JOIN users ON users.id = user_id WHERE page_id = ? ORDER BY version DESC",
+        [id],
+    )?);
+    Ok(Json(page))
+}
+
+pub async fn get_version(
+    State(app): State<App>,
+    user: User,
+    Path((id, version)): Path<(i64, i64)>,
+) -> Result<Json<Value>> {
+    let db = app.db();
+    require_role(&db, &user, project_of_page(&db, id)?, Role::Viewer)?;
+    let found = db::row(
+        &db,
+        "SELECT version, title, body FROM page_versions WHERE page_id = ? AND version = ?",
+        [id, version],
+    )?;
+    Ok(Json(found.ok_or_else(|| not_found("That version"))?))
+}
+
+#[derive(Deserialize)]
+pub struct PageChanges {
+    title: String,
+    body: String,
+    parent_id: Option<i64>,
+    /// The version the person started editing from.
+    version: i64,
+}
+
+pub async fn update(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(changes): Json<PageChanges>,
+) -> Result<Json<Value>> {
+    let title = required_text(&changes.title, "The page title", 200)?;
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let project_id = project_of_page(&tx, id)?;
+    require_role(&tx, &user, project_id, Role::Member)?;
+    let (version, old_title, old_body): (i64, String, String) =
+        tx.query_row("SELECT version, title, body FROM pages WHERE id = ?", [id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+    if version != changes.version {
+        return Err(conflict(
+            "Someone else changed this page while you were editing. Copy your text, then reload the page to see theirs.",
+        ));
+    }
+    set_parent(&tx, project_id, id, changes.parent_id)?;
+    // Moving a page isn't a new version of what it says.
+    if title != old_title || changes.body != old_body {
+        save(&tx, &user, id, version + 1, &title, &changes.body)?;
+    }
+    tx.commit()?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Pages underneath move up to the top level rather than being deleted.
+pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let db = app.db();
+    require_role(&db, &user, project_of_page(&db, id)?, Role::Admin)?;
+    db.execute("DELETE FROM pages WHERE id = ?", [id])?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Writes the page's words, and keeps a copy as one of its versions.
+fn save(db: &Connection, user: &User, id: i64, version: i64, title: &str, body: &str) -> Result<()> {
+    if body.len() > MAX_BODY {
+        return Err(invalid("The page is too long. Split it into several pages."));
+    }
+    db.execute(
+        &format!(
+            "UPDATE pages SET title = ?, body = ?, version = ?, updated_by = ?, updated_at = {} WHERE id = ?",
+            db::NOW
+        ),
+        params![title, body, version, user.id, id],
+    )?;
+    db.execute(
+        "INSERT INTO page_versions (page_id, version, title, body, user_id, created_at)
+         SELECT id, version, title, body, updated_by, updated_at FROM pages WHERE id = ?",
+        [id],
+    )?;
+    let key: String =
+        db.query_row("SELECT key FROM projects WHERE id = (SELECT project_id FROM pages WHERE id = ?)", [id], |row| {
+            row.get(0)
+        })?;
+    db.execute("DELETE FROM page_items WHERE page_id = ?", [id])?;
+    for number in mentioned_numbers(body, &key) {
+        db.execute(
+            "INSERT INTO page_items (page_id, item_id)
+             SELECT pages.id, items.id FROM pages JOIN items ON items.project_id = pages.project_id
+             WHERE pages.id = ? AND number = ?",
+            [id, number],
+        )?;
+    }
+    Ok(())
+}
+
+fn set_parent(db: &Connection, project_id: i64, id: i64, parent_id: Option<i64>) -> Result<()> {
+    if let Some(parent_id) = parent_id {
+        if !db::exists(db, "SELECT 1 FROM pages WHERE id = ? AND project_id = ?", [parent_id, project_id])? {
+            return Err(invalid("That parent page isn't in this project."));
+        }
+        // Walk up from the new parent, to make sure we don't meet the page itself.
+        let mut above = Some(parent_id);
+        while let Some(page) = above {
+            if page == id {
+                return Err(invalid("A page can't go underneath itself."));
+            }
+            above = db
+                .query_row("SELECT parent_id FROM pages WHERE id = ?", [page], |row| row.get(0))
+                .optional()?
+                .flatten();
+        }
+    }
+    db.execute("UPDATE pages SET parent_id = ? WHERE id = ?", params![parent_id, id])?;
+    Ok(())
+}
+
+/// Finds work item numbers in some text: "see WEB-12" gives 12 when the project's key is WEB.
+fn mentioned_numbers(text: &str, key: &str) -> BTreeSet<i64> {
+    let marker = format!("{key}-");
+    text.match_indices(&marker)
+        .filter(|(start, _)| !text[..*start].ends_with(|c: char| c.is_alphanumeric() || c == '-'))
+        .filter_map(|(start, _)| {
+            let rest = &text[start + marker.len()..];
+            let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+            let ends_cleanly = !rest[end..].starts_with(char::is_alphanumeric);
+            rest[..end].parse().ok().filter(|_| ends_cleanly)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mentioned_numbers;
+
+    #[test]
+    fn mentions_must_be_whole_keys() {
+        let text = "WEB-1, (WEB-22) and WEB-3. Not XWEB-4, A-WEB-5, WEB-6a, WEB- or OPS-7. é WEB-8é WEB-1";
+        assert_eq!(Vec::from_iter(mentioned_numbers(text, "WEB")), [1, 3, 22]);
+    }
+}

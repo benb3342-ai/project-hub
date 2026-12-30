@@ -16,6 +16,7 @@ const SUMMARY: &str = "
     SELECT items.id, projects.key || '-' || number AS key, type, title, priority, points, hours,
            start_date, due_date, state_id, team_id, sprint_id, parent_id, assignee_id, skill_id,
            items.created_at, updated_at,
+           (SELECT coalesce(sum(time_entries.hours), 0) FROM time_entries WHERE item_id = items.id) AS hours_spent,
            (SELECT group_concat(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids
     FROM items JOIN projects ON projects.id = items.project_id";
 
@@ -124,6 +125,24 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
          FROM activity JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY activity.id DESC",
         [id],
     )?);
+    let linked = "SELECT items.id, projects.key || '-' || number AS key, title, type, start_date, due_date, states.name AS state_name
+         FROM dependencies JOIN items ON items.id = LINKED JOIN projects ON projects.id = items.project_id
+         JOIN states ON states.id = state_id WHERE OWN = ? ORDER BY items.id";
+    let waits_for = linked.replace("LINKED", "waits_for_id").replace("OWN", "item_id");
+    let blocks = linked.replace("LINKED", "item_id").replace("OWN", "waits_for_id");
+    item["waits_for"] = json!(db::rows(db, &waits_for, [id])?);
+    item["blocks"] = json!(db::rows(db, &blocks, [id])?);
+    item["time"] = json!(db::rows(
+        db,
+        "SELECT time_entries.id, user_id, name AS user_name, day, hours, note
+         FROM time_entries JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY day DESC, time_entries.id DESC",
+        [id],
+    )?);
+    item["pages"] = json!(db::rows(
+        db,
+        "SELECT id, title FROM pages JOIN page_items ON page_id = id WHERE item_id = ? ORDER BY title COLLATE NOCASE",
+        [id],
+    )?);
     Ok(item)
 }
 
@@ -134,14 +153,20 @@ pub async fn create(
     Path(project_id): Path<i64>,
     Json(mut fields): Json<Map<String, Value>>,
 ) -> Result<Json<Value>> {
-    let title = match fields.remove("title") {
-        Some(Value::String(title)) => required_text(&title, "The title", 300)?,
-        _ => return Err(invalid("The title can't be empty.")),
-    };
+    let title = fields.remove("title").unwrap_or_default();
     let mut db = app.db();
     let tx = db.transaction()?;
     require_role(&tx, &user, project_id, Role::Member)?;
-    tx.execute(
+    let id = insert(&tx, &user, project_id, title.as_str().unwrap_or_default(), fields)?;
+    let item = full_item(&tx, id)?;
+    tx.commit()?;
+    Ok(Json(item))
+}
+
+/// Adds a work item at the end of the backlog and returns its id.
+pub fn insert(db: &Connection, user: &User, project_id: i64, title: &str, fields: Map<String, Value>) -> Result<i64> {
+    let title = required_text(title, "The title", 300)?;
+    db.execute(
         &format!(
             "INSERT INTO items (project_id, number, title, rank, state_id, team_id, created_by, created_at, updated_at)
              SELECT id, next_number, ?2,
@@ -155,13 +180,11 @@ pub async fn create(
         ),
         params![project_id, title, user.id],
     )?;
-    let id = tx.last_insert_rowid();
-    tx.execute("UPDATE projects SET next_number = next_number + 1 WHERE id = ?", [project_id])?;
-    record(&tx, id, user.id, "created", None, None)?;
-    apply_changes(&tx, &user, id, fields, History::Skip)?;
-    let item = full_item(&tx, id)?;
-    tx.commit()?;
-    Ok(Json(item))
+    let id = db.last_insert_rowid();
+    db.execute("UPDATE projects SET next_number = next_number + 1 WHERE id = ?", [project_id])?;
+    record(db, id, user.id, "created", None, None)?;
+    apply_changes(db, user, id, fields, History::Skip)?;
+    Ok(id)
 }
 
 /// Changes any of a work item's fields. Fields left out stay as they are.

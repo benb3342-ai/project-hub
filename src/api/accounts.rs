@@ -44,6 +44,7 @@ pub struct UserChanges {
     password: Option<String>,
     is_admin: Option<bool>,
     is_active: Option<bool>,
+    skill_ids: Option<Vec<i64>>,
 }
 
 fn clean_email(email: &str) -> Result<String> {
@@ -158,12 +159,19 @@ pub async fn change_password(
 /// Everyone can see names, so they can add people to projects.
 /// Only administrators see email addresses and account settings.
 pub async fn list_users(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
-    let sql = if user.is_admin {
-        format!("SELECT {PUBLIC_COLUMNS} FROM users ORDER BY name COLLATE NOCASE")
-    } else {
-        "SELECT id, name FROM users WHERE is_active ORDER BY name COLLATE NOCASE".to_owned()
-    };
-    Ok(Json(db::rows(&app.db(), &sql, [])?))
+    let db = app.db();
+    if !user.is_admin {
+        let sql = "SELECT id, name FROM users WHERE is_active ORDER BY name COLLATE NOCASE";
+        return Ok(Json(db::rows(&db, sql, [])?));
+    }
+    let sql = format!("SELECT {PUBLIC_COLUMNS} FROM users ORDER BY name COLLATE NOCASE");
+    let mut people = db::rows(&db, &sql, [])?;
+    for person in &mut people {
+        let mut skills = db.prepare_cached("SELECT skill_id FROM user_skills WHERE user_id = ?")?;
+        let ids = skills.query_map([person["id"].as_i64()], |row| row.get(0))?;
+        person["skill_ids"] = json!(ids.collect::<rusqlite::Result<Vec<i64>>>()?);
+    }
+    Ok(Json(people))
 }
 
 pub async fn create_user(State(app): State<App>, user: User, Json(new): Json<NewUser>) -> Result<Json<Value>> {
@@ -209,6 +217,12 @@ pub async fn update_user(
     }
     if let Some(is_active) = changes.is_active {
         tx.execute("UPDATE users SET is_active = ? WHERE id = ?", params![is_active, id])?;
+    }
+    if let Some(skill_ids) = changes.skill_ids {
+        tx.execute("DELETE FROM user_skills WHERE user_id = ?", [id])?;
+        for skill_id in skill_ids {
+            tx.execute("INSERT OR IGNORE INTO user_skills SELECT ?, id FROM skills WHERE id = ?", [id, skill_id])?;
+        }
     }
     if let Some(hash) = &hash {
         tx.execute("UPDATE users SET password_hash = ? WHERE id = ?", params![hash, id])?;
