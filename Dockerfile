@@ -9,7 +9,7 @@ RUN npm run build
 
 FROM rust:1-alpine AS server
 WORKDIR /build
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
 COPY --from=web /build/dist ./web/dist
 RUN cargo build --release --locked && mkdir /data
