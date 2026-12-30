@@ -41,7 +41,7 @@ function SignedIn({ account }: { account: Account }) {
   const { path } = useLocation();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [creating, setCreating] = useState(false);
-  const [, page = "", projectKey = "", tab = "board"] = path.split("/");
+  const [, page = "", projectKey = "", tab = "board", selected = ""] = path.split("/");
 
   const loadProjects = useCallback(async () => setProjects(await api("GET", "/projects")), []);
   useEffect(() => void loadProjects().catch(() => {}), [loadProjects]);
@@ -91,7 +91,7 @@ function SignedIn({ account }: { account: Account }) {
       <main>
         {page === "" && <Home hasProjects={projects.length > 0} onCreate={() => setCreating(true)} />}
         {page === "p" && (
-          <ProjectPage key={projectKey} projectKey={projectKey} tab={tab} account={account} onProjectChanged={loadProjects} />
+          <ProjectPage key={projectKey} projectKey={projectKey} tab={tab} selected={selected} account={account} onProjectChanged={loadProjects} />
         )}
         {page === "admin" && account.is_admin && <Admin account={account} />}
         {page === "account" && <AccountPage account={account} />}

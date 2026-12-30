@@ -48,6 +48,7 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
             <textarea name="description" rows={3} defaultValue={project.description} />
           </Field>
         </Form>
+        <WorkingHours />
         <Members />
         <Columns />
         <Teams />
@@ -56,6 +57,36 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
         <Labels />
       </fieldset>
     </div>
+  );
+}
+
+const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+function WorkingHours() {
+  const { project, refresh } = useProject();
+  const total = project.working_hours.reduce((sum, hours) => sum + hours, 0);
+  return (
+    <section>
+      <h2>Working hours</h2>
+      <p className="muted">
+        The timeline uses these to turn hours into dates, and estimates use them for day rates. They add up to {total} hours a week.
+      </p>
+      <Form
+        submit="Save working hours"
+        onSubmit={async (data) => {
+          await api("PATCH", `/projects/${project.id}`, { working_hours: WEEK.map((day) => Number(data.get(day))) });
+          await refresh();
+        }}
+      >
+        <div className="week">
+          {WEEK.map((day, index) => (
+            <Field key={day} label={day}>
+              <input name={day} type="number" min="0" max="24" step="any" required defaultValue={project.working_hours[index]} />
+            </Field>
+          ))}
+        </div>
+      </Form>
+    </section>
   );
 }
 

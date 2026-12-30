@@ -1,17 +1,19 @@
-// Settings for the whole installation: people, skills and backups.
+// Settings for the whole installation: people, skills, rates and backups.
 
 import { useCallback, useEffect, useState } from "react";
-import { type Account, type Named, api, messageOf } from "./api";
-import { ConfirmButton, Dialog, Field, Form, Problem, textFrom } from "./ui";
+import { type Account, type Skill, api, messageOf } from "./api";
+import { ConfirmButton, Dialog, Field, Form, type InstallationSettings, Problem, textFrom, useMoney } from "./ui";
 
 export function Admin({ account }: { account: Account }) {
   const [people, setPeople] = useState<Account[]>([]);
-  const [skills, setSkills] = useState<Named[]>([]);
+  const [skills, setSkills] = useState<Skill[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
+  const [editingSkill, setEditingSkill] = useState<Skill | "new" | null>(null);
+  const money = useMoney();
   const [editing, setEditing] = useState<Account | "new" | null>(null);
 
   const refresh = useCallback(async () => {
-    const [latestPeople, latestSkills] = await Promise.all([api<Account[]>("GET", "/users"), api<Named[]>("GET", "/skills")]);
+    const [latestPeople, latestSkills] = await Promise.all([api<Account[]>("GET", "/users"), api<Skill[]>("GET", "/skills")]);
     setPeople(latestPeople);
     setSkills(latestSkills);
   }, []);
@@ -41,12 +43,23 @@ export function Admin({ account }: { account: Account }) {
       </section>
 
       <section>
-        <h2>Skills</h2>
-        <p className="muted">The kinds of specialist your work needs, such as Network Engineer. Work items can say which one they need.</p>
+        <h2>Skills and rates</h2>
+        <p className="muted">
+          The kinds of specialist your work needs, such as Network Engineer. Estimates copy these rates, so changing one here doesn't alter an
+          estimate until someone asks it to use current rates. Project members see the rates in estimates; viewers never do.
+        </p>
         <ul className="settings-list">
           {skills.map((skill) => (
             <li key={skill.id}>
               <span className="grow">{skill.name}</span>
+              <span className="muted">
+                {[skill.hourly_rate != null && `${money(skill.hourly_rate)} an hour`, skill.day_rate != null && `${money(skill.day_rate)} a day`]
+                  .filter(Boolean)
+                  .join(", ") || "No rate"}
+              </span>
+              <button aria-label={`Edit ${skill.name}`} onClick={() => setEditingSkill(skill)}>
+                Edit
+              </button>
               <ConfirmButton
                 label="Delete"
                 question={`Delete the skill ${skill.name}? It will be taken off every work item.`}
@@ -58,17 +71,10 @@ export function Admin({ account }: { account: Account }) {
             </li>
           ))}
         </ul>
-        <Form
-          className="inline-form"
-          submit="Add skill"
-          clearAfter
-          onSubmit={async (data) => {
-            await api("POST", "/skills", { name: textFrom(data, "name") });
-            await refresh();
-          }}
-        >
-          <input name="name" required maxLength={100} placeholder="Skill name" aria-label="Skill name" />
-        </Form>
+        <button className="primary" onClick={() => setEditingSkill("new")}>
+          Add skill
+        </button>
+        <CurrencyChoice />
       </section>
 
       <section>
@@ -87,14 +93,83 @@ export function Admin({ account }: { account: Account }) {
           person={editing === "new" ? null : editing}
           isSelf={editing !== "new" && editing.id === account.id}
           onClose={() => setEditing(null)}
+          skills={skills}
           onSaved={refresh}
         />
+      )}
+      {editingSkill && (
+        <SkillForm skill={editingSkill === "new" ? null : editingSkill} onClose={() => setEditingSkill(null)} onSaved={refresh} />
       )}
     </div>
   );
 }
 
-function PersonForm(props: { person: Account | null; isSelf: boolean; onClose: () => void; onSaved: () => Promise<void> }) {
+/** Turns "55.50" into 5550, and an empty box into no rate at all. */
+const toHundredths = (text: string) => (text === "" ? null : Math.round(Number(text) * 100));
+
+function SkillForm({ skill, onClose, onSaved }: { skill: Skill | null; onClose: () => void; onSaved: () => Promise<void> }) {
+  const shown = (rate?: number | null) => (rate == null ? "" : (rate / 100).toFixed(2));
+  async function save(data: FormData) {
+    const fields = {
+      name: textFrom(data, "name"),
+      hourly_rate: toHundredths(textFrom(data, "hourly_rate")),
+      day_rate: toHundredths(textFrom(data, "day_rate")),
+    };
+    await (skill ? api("PATCH", `/skills/${skill.id}`, fields) : api("POST", "/skills", fields));
+    await onSaved();
+    onClose();
+  }
+  return (
+    <Dialog title={skill ? `Edit ${skill.name}` : "Add skill"} onClose={onClose}>
+      <Form submit={skill ? "Save" : "Add skill"} onSubmit={save} onCancel={onClose}>
+        <Field label="Skill name">
+          <input name="name" required maxLength={100} autoFocus defaultValue={skill?.name} />
+        </Field>
+        <div className="pair">
+          <Field label="Hourly rate (optional)">
+            <input name="hourly_rate" type="number" min="0" step="0.01" defaultValue={shown(skill?.hourly_rate)} />
+          </Field>
+          <Field label="Day rate (optional)">
+            <input name="day_rate" type="number" min="0" step="0.01" defaultValue={shown(skill?.day_rate)} />
+          </Field>
+        </div>
+      </Form>
+    </Dialog>
+  );
+}
+
+function CurrencyChoice() {
+  const [settings, setSettings] = useState<InstallationSettings | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => void api<InstallationSettings>("GET", "/settings").then(setSettings, () => {}), []);
+  if (!settings) return null;
+  return (
+    <>
+      <label className="check currency">
+        Currency
+        <select
+          value={settings.currency}
+          onChange={async (event) => {
+            try {
+              await api("PATCH", "/settings", { currency: event.target.value });
+              window.location.reload();
+            } catch (cause) {
+              setProblem(messageOf(cause));
+            }
+          }}
+        >
+          {settings.currencies.map((currency) => (
+            <option key={currency}>{currency}</option>
+          ))}
+        </select>
+        <span className="muted">Changes the symbol only. Amounts aren't converted.</span>
+      </label>
+      <Problem message={problem} />
+    </>
+  );
+}
+
+function PersonForm(props: { person: Account | null; isSelf: boolean; skills: Skill[]; onClose: () => void; onSaved: () => Promise<void> }) {
   const { person, isSelf, onClose } = props;
   async function save(data: FormData) {
     const password = textFrom(data, "password");
@@ -104,6 +179,7 @@ function PersonForm(props: { person: Account | null; isSelf: boolean; onClose: (
       ...(password && { password }),
       // Nobody can remove their own access, so those boxes aren't shown.
       ...(!isSelf && { is_admin: data.has("is_admin") }),
+      ...(person && { skill_ids: data.getAll("skill_ids").map(Number) }),
       ...(person && !isSelf && { is_active: data.has("is_active") }),
     };
     await (person ? api("PATCH", `/users/${person.id}`, fields) : api("POST", "/users", fields));
@@ -126,6 +202,18 @@ function PersonForm(props: { person: Account | null; isSelf: boolean; onClose: (
           >
             <input name="password" type="password" required={!person} minLength={10} autoComplete="new-password" />
           </Field>
+        )}
+        {person && props.skills.length > 0 && (
+          <fieldset>
+            <legend>Skills</legend>
+            <div className="checks">
+              {props.skills.map((skill) => (
+                <label key={skill.id}>
+                  <input name="skill_ids" type="checkbox" value={skill.id} defaultChecked={person.skill_ids?.includes(skill.id)} /> {skill.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
         )}
         {!isSelf && (
           <label className="check">

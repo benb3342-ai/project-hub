@@ -3,12 +3,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Backlog } from "./backlog";
 import { Board } from "./board";
+import { Estimates } from "./estimates";
 import { type Account, type Item, type ItemChanges, type Project, type State, api, messageOf } from "./api";
 import { ItemPanel } from "./item-panel";
 import { Link, navigate, useLocation, withItem } from "./router";
 import { Settings } from "./settings";
 import { Sprints } from "./sprints";
+import { Timeline } from "./timeline";
 import { Problem } from "./ui";
+import { Wiki } from "./wiki";
 
 /** How often to look for other people's changes. */
 const REFRESH_EVERY = 15_000;
@@ -17,6 +20,9 @@ const TABS = [
   ["board", "Board"],
   ["backlog", "Backlog"],
   ["sprints", "Sprints"],
+  ["timeline", "Timeline"],
+  ["estimates", "Estimates"],
+  ["wiki", "Wiki"],
   ["settings", "Settings"],
 ] as const;
 
@@ -43,8 +49,15 @@ export function useProject(): ProjectContext {
   return value;
 }
 
-export function ProjectPage(props: { projectKey: string; tab: string; account: Account; onProjectChanged: () => Promise<void> }) {
-  const { projectKey, tab, account } = props;
+export function ProjectPage(props: {
+  projectKey: string;
+  tab: string;
+  /** The page or estimate that is open, when the address names one. */
+  selected: string;
+  account: Account;
+  onProjectChanged: () => Promise<void>;
+}) {
+  const { projectKey, tab, selected, account } = props;
   const { itemKey } = useLocation();
   const [project, setProject] = useState<Project | null>(null);
   const [items, setItems] = useState<Item[]>([]);
@@ -104,7 +117,8 @@ export function ProjectPage(props: { projectKey: string; tab: string; account: A
       <header className="project-header">
         <h1>{value.project.name}</h1>
         <nav className="tabs" aria-label="Project">
-          {TABS.map(([name, title]) => (
+          {/* Estimates show rates, so viewers can't open them. */}
+          {TABS.filter(([name]) => name !== "estimates" || value.canEdit).map(([name, title]) => (
             <Link key={name} href={`/p/${projectKey}/${name}`} aria-current={tab === name ? "page" : undefined}>
               {title}
             </Link>
@@ -115,6 +129,9 @@ export function ProjectPage(props: { projectKey: string; tab: string; account: A
       {tab === "board" && <Board />}
       {tab === "backlog" && <Backlog />}
       {tab === "sprints" && <Sprints />}
+      {tab === "timeline" && <Timeline />}
+      {tab === "estimates" && value.canEdit && <Estimates selected={selected} />}
+      {tab === "wiki" && <Wiki selected={selected} />}
       {tab === "settings" && <Settings onChanged={props.onProjectChanged} />}
       {itemKey && <ItemPanel key={itemKey} itemKey={itemKey} onClose={() => navigate(withItem(null))} />}
     </Context>

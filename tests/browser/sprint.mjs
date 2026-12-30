@@ -1,47 +1,14 @@
 // Walks through a sprint in a real browser, the way a new team would.
 //
-// Usage: node tests/browser.mjs <path to project-hub> [folder for screenshots]
+// Usage: node tests/browser/sprint.mjs <path to project-hub> [folder for screenshots]
 // Needs Playwright (npm install -g playwright). Set CHROME to use a particular browser.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { day, walkthrough } from "./shared.mjs";
 
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
-const [program, pictures] = process.argv.slice(2);
-const address = "http://127.0.0.1:18080";
-const data = await mkdtemp(join(tmpdir(), "project-hub-browser-"));
-const server = spawn(program, ["serve", "--data", data, "--listen", "127.0.0.1:18080"], { stdio: ["ignore", "pipe", "inherit"] });
-await new Promise((ready) => server.stdout.once("data", ready));
-
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
-const page = await browser.newPage({ viewport: { width: 1360, height: 820 } });
-page.setDefaultTimeout(5000);
-const faults = [];
-page.on("pageerror", (error) => faults.push(String(error)));
-page.on("console", (message) => {
-  // Browsers log every refused request; the first check of who is signed in is one.
-  if (message.type() === "error" && !message.text().includes("401")) faults.push(message.text());
-});
-page.on("request", (request) => {
-  if (!request.url().startsWith(address)) faults.push(`asked for ${request.url()}`);
-});
-
-const picture = async (name) => pictures && page.screenshot({ path: join(pictures, `${name}.png`) });
-const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
-const section = (name) => page.locator(".backlog-section").filter({ has: page.getByRole("heading", { name, exact: true }) });
-const column = (name) => page.getByRole("list", { name, exact: true });
-
-try {
-  // Set up the first account.
-  await page.goto(address);
-  await page.getByLabel("Your name").fill("Ada Lovelace");
-  await page.getByLabel("Email address").fill("ada@example.com");
-  await page.getByLabel("Password").fill("correct horse battery");
-  await page.getByRole("button", { name: "Create account" }).click();
+await walkthrough("sprint", 18080, async ({ page, address, picture }) => {
+  const section = (name) => page.locator(".backlog-section").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  const column = (name) => page.getByRole("list", { name, exact: true });
 
   // Create a project and check the key is suggested.
   await page.getByRole("button", { name: "Create a project" }).click();
@@ -154,9 +121,12 @@ try {
   await page.waitForFunction(() => [...document.querySelectorAll("input")].some((input) => input.value === "Review" && !input.name));
   await picture("settings");
   await page.getByRole("link", { name: "Admin", exact: true }).click();
-  await page.getByPlaceholder("Skill name").fill("Network Engineer");
   await page.getByRole("button", { name: "Add skill" }).click();
-  await page.locator(".settings-list").getByText("Network Engineer").waitFor();
+  await page.getByLabel("Skill name").fill("Network Engineer");
+  await page.getByLabel("Hourly rate").fill("55.50");
+  await page.getByRole("dialog").getByRole("button", { name: "Add skill" }).click();
+  await page.getByText("£55.50 an hour").waitFor();
+  await page.locator(".settings-list").getByText("Network Engineer", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Add person" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Grace Hopper");
   await page.getByLabel("Email address").fill("grace@example.com");
@@ -179,15 +149,4 @@ try {
   // Signing out shows the sign-in page.
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("heading", { name: "Sign in to Project Hub" }).waitFor();
-
-  assert.deepEqual(faults, []);
-  console.log("The browser walkthrough passed.");
-} catch (problem) {
-  await picture("failure");
-  console.error("Browser messages:", faults);
-  throw problem;
-} finally {
-  await browser.close();
-  server.kill();
-  await rm(data, { recursive: true, force: true });
-}
+});

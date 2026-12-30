@@ -1,7 +1,7 @@
 // Small pieces shared by several screens.
 
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { type Activity, type ItemType, type Priority, messageOf } from "./api";
+import { type Activity, type ItemType, type Priority, api, messageOf } from "./api";
 
 export const TYPE_NAMES: Record<ItemType, string> = {
   epic: "Epic",
@@ -183,6 +183,20 @@ export function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+export interface InstallationSettings {
+  currency: string;
+  currencies: string[];
+}
+
+/** Returns a function that writes an amount, given in hundredths, in this installation's currency. */
+export function useMoney(): (amount: number) => string {
+  const [currency, setCurrency] = useState<string | null>(null);
+  useEffect(() => void api<InstallationSettings>("GET", "/settings").then((settings) => setCurrency(settings.currency), () => {}), []);
+  if (!currency) return () => "";
+  const format = new Intl.NumberFormat("en-GB", { style: "currency", currency });
+  return (amount) => format.format(amount / 100);
+}
+
 const FIELD_NAMES: Record<string, string> = {
   state_id: "status",
   team_id: "team",
@@ -195,12 +209,15 @@ const FIELD_NAMES: Record<string, string> = {
 };
 
 /** Describes one change in words, to follow the person's name. */
-export function describe({ field, old_value: before, new_value: after }: Pick<Activity, "field" | "old_value" | "new_value">): string {
+export function describe({ field, old_value, new_value }: Pick<Activity, "field" | "old_value" | "new_value">): string {
   const name = FIELD_NAMES[field] ?? field;
+  const isDate = field === "start_date" || field === "due_date";
+  const [before, after] = [old_value, new_value].map((value) => (isDate && value ? formatDate(value) : value));
   if (field === "created") return "created this";
   if (field === "description") return "edited the description";
   if (field === "attachment") return after ? `attached ${after}` : `deleted the file ${before}`;
-  if (after === null) return `removed the ${name} (was ${before})`;
-  if (before === null) return `set the ${name} to ${after}`;
+  if (field === "waits_for") return after ? `made this wait for ${after}` : `stopped this waiting for ${before}`;
+  if (after == null) return `removed the ${name} (was ${before})`;
+  if (before == null) return `set the ${name} to ${after}`;
   return `changed the ${name} from ${before} to ${after}`;
 }

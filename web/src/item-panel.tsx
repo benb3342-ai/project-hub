@@ -1,10 +1,10 @@
 // The panel that slides in beside a board or backlog to show one work item.
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { type Comment, type FullItem, type ItemChanges, type ItemType, type Named, type Priority, api, messageOf } from "./api";
+import { type Comment, type FullItem, type ItemChanges, type ItemType, type LinkedItem, type Named, type Priority, api, messageOf } from "./api";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
-import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, describe, formatSize, formatTime, textFrom } from "./ui";
+import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, describe, formatDate, formatSize, formatTime, textFrom, today } from "./ui";
 
 /** Which types can hold which: an epic holds everything below it, and so on. */
 const LEVEL: Record<ItemType, number> = { epic: 0, feature: 1, story: 2, bug: 2, task: 3 };
@@ -55,7 +55,13 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
   const save = (changes: ItemChanges) => attempt(() => api("PATCH", `/items/${item.id}`, changes));
   const children = items.filter((other) => other.parent_id === item.id);
   const possibleParents = items.filter((other) => LEVEL[other.type] < LEVEL[item.type]);
-  const assignable = project.members.filter((member) => (member.role !== "viewer" && member.is_active) || member.id === item.assignee_id);
+  const skill = skills.find((option) => option.id === item.skill_id);
+  const assignable = project.members
+    .filter((member) => (member.role !== "viewer" && member.is_active) || member.id === item.assignee_id)
+    // Point out who has the skill this work needs.
+    .map((member) => (skill && member.skill_ids.includes(skill.id) ? { ...member, name: `${member.name} (${skill.name})` } : member));
+  const waitsFor = new Set(item.waits_for.map((other) => other.id));
+  const canWaitFor = items.filter((other) => other.id !== item.id && !waitsFor.has(other.id));
   const sprints = project.sprints.filter((sprint) => sprint.status !== "completed" || sprint.id === item.sprint_id);
 
   return (
@@ -181,6 +187,83 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         </>
       )}
 
+      {(canEdit || item.waits_for.length > 0) && <h3>Waits for</h3>}
+      <LinkedItems
+        items={item.waits_for}
+        onRemove={canEdit ? (other) => attempt(() => api("DELETE", `/items/${item.id}/waits-for/${other.id}`)) : undefined}
+      />
+      {canEdit && canWaitFor.length > 0 && (
+        <select
+          aria-label="Add work this waits for"
+          value=""
+          onChange={(event) => attempt(() => api("PUT", `/items/${item.id}/waits-for/${event.target.value}`))}
+        >
+          <option value="">Add work that must finish first</option>
+          {canWaitFor.map((other) => (
+            <option key={other.id} value={other.id}>
+              {other.key} {other.title}
+            </option>
+          ))}
+        </select>
+      )}
+      {item.blocks.length > 0 && <h3>Holds up</h3>}
+      <LinkedItems items={item.blocks} />
+
+      <h3>Time</h3>
+      <p>
+        {item.hours_spent} {item.hours_spent === 1 ? "hour" : "hours"} recorded
+        {item.hours !== null && ` of ${item.hours} estimated`}
+      </p>
+      <ul className="files">
+        {item.time.map((entry) => (
+          <li key={entry.id}>
+            <span>
+              {entry.hours} h, {entry.user_name}, {formatDate(entry.day)}
+              {entry.note && <span className="muted"> {entry.note}</span>}
+            </span>
+            {canEdit && (isAdmin || entry.user_id === account.id) && (
+              <ConfirmButton
+                label="Delete time"
+                question={`Delete these ${entry.hours} hours? This can't be undone.`}
+                onConfirm={() => attempt(() => api("DELETE", `/time/${entry.id}`))}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+      {canEdit && (
+        <Form
+          className="inline-form time-form"
+          submit="Record time"
+          clearAfter
+          onSubmit={async (data) => {
+            await api("POST", `/items/${item.id}/time`, {
+              day: textFrom(data, "day"),
+              hours: Number(data.get("hours")),
+              note: textFrom(data, "note"),
+            });
+            await Promise.all([reload(), refresh()]);
+          }}
+        >
+          <input name="hours" type="number" min="0.01" max="24" step="any" required aria-label="Hours worked" placeholder="Hours" />
+          <input name="day" type="date" required aria-label="Day worked" defaultValue={today()} />
+          <input name="note" maxLength={500} aria-label="Note about the time" placeholder="Note (optional)" />
+        </Form>
+      )}
+
+      {item.pages.length > 0 && (
+        <>
+          <h3>Wiki pages that mention this</h3>
+          <ul className="files">
+            {item.pages.map((page) => (
+              <li key={page.id}>
+                <Link href={`/p/${project.key}/wiki/${page.id}`}>{page.title}</Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
       <h3>Files</h3>
       <ul className="files">
         {item.attachments.map((file) => (
@@ -251,6 +334,28 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         ))}
       </ul>
     </aside>
+  );
+}
+
+function LinkedItems({ items, onRemove }: { items: LinkedItem[]; onRemove?: (item: LinkedItem) => void }) {
+  return (
+    <ul className="rows linked">
+      {items.map((item) => (
+        <li key={item.id}>
+          <Link className="row" href={withItem(item.key)}>
+            <TypeIcon type={item.type} />
+            <span className="key">{item.key}</span>
+            <span className="title">{item.title}</span>
+            <span className="tag">{item.state_name}</span>
+          </Link>
+          {onRemove && (
+            <button className="quiet" aria-label={`Stop waiting for ${item.title}`} onClick={() => onRemove(item)}>
+              ✕
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

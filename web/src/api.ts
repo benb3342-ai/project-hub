@@ -11,6 +11,8 @@ export interface Account {
   email: string;
   is_admin: boolean;
   is_active: boolean;
+  /** Only sent to administrators, in the list of people. */
+  skill_ids?: number[];
 }
 
 export interface Named {
@@ -33,6 +35,32 @@ export interface Team extends Named {
 export interface Member extends Named {
   role: Role;
   is_active: boolean;
+  skill_ids: number[];
+}
+
+/** Rates are in hundredths, such as pence. Only administrators are sent them. */
+export interface Skill extends Named {
+  hourly_rate?: number | null;
+  day_rate?: number | null;
+}
+
+export interface LinkedItem {
+  id: number;
+  key: string;
+  title: string;
+  type: ItemType;
+  start_date: string | null;
+  due_date: string | null;
+  state_name: string;
+}
+
+export interface TimeEntry {
+  id: number;
+  user_id: number;
+  user_name: string;
+  day: string;
+  hours: number;
+  note: string;
 }
 
 export interface Sprint extends Named {
@@ -50,6 +78,8 @@ export interface ProjectSummary extends Named {
 
 export interface Project extends ProjectSummary {
   role: Role;
+  /** Hours for each day of the week, Monday first. */
+  working_hours: number[];
   states: State[];
   labels: Label[];
   teams: Team[];
@@ -65,6 +95,7 @@ export interface Item {
   priority: Priority;
   points: number | null;
   hours: number | null;
+  hours_spent: number;
   start_date: string | null;
   due_date: string | null;
   state_id: number;
@@ -109,9 +140,13 @@ export interface FullItem extends Item {
   comments: Comment[];
   attachments: Attachment[];
   activity: Activity[];
+  waits_for: LinkedItem[];
+  blocks: LinkedItem[];
+  time: TimeEntry[];
+  pages: { id: number; title: string }[];
 }
 
-export type ItemChanges = Partial<Omit<FullItem, "id" | "key" | "comments" | "attachments" | "activity">>;
+export type ItemChanges = Partial<Omit<FullItem, "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "time" | "pages">>;
 
 export interface Burndown {
   start_date: string | null;

@@ -1,0 +1,253 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, messageOf } from "./api";
+import { Markdown, type PageSummary } from "./markdown";
+import { useProject } from "./project";
+import { Link, navigate } from "./router";
+import { ConfirmButton, Dialog, Field, Form, Problem, formatTime, textFrom } from "./ui";
+
+interface Page extends PageSummary {
+  body: string;
+  version: number;
+  updated_by_name: string;
+  versions: { version: number; title: string; user_name: string; created_at: string }[];
+}
+
+export function Wiki({ selected }: { selected: string }) {
+  const { project, canEdit } = useProject();
+  const [pages, setPages] = useState<PageSummary[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [text, setText] = useState("");
+  const [found, setFound] = useState<PageSummary[] | null>(null);
+  const address = (id: number) => `/p/${project.key}/wiki/${id}`;
+
+  const reload = useCallback(async () => setPages(await api("GET", `/projects/${project.id}/pages`)), [project.id]);
+  useEffect(() => void reload().catch((cause) => setProblem(messageOf(cause))), [reload]);
+
+  useEffect(() => {
+    if (!text.trim()) {
+      setFound(null);
+      return;
+    }
+    let current = true;
+    const timer = setTimeout(async () => {
+      const matches = await api<PageSummary[]>("GET", `/projects/${project.id}/pages?q=${encodeURIComponent(text)}`).catch(() => []);
+      if (current) setFound(matches);
+    }, 200);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [text, project.id]);
+
+  if (!pages) return <Problem message={problem} />;
+  const id = Number(selected) || pages.find((page) => page.parent_id === null)?.id;
+
+  const branch = (parent: number | null) => {
+    const children = pages.filter((page) => page.parent_id === parent);
+    return children.length === 0 ? null : (
+      <ul>
+        {children.map((page) => (
+          <li key={page.id}>
+            <Link href={address(page.id)} aria-current={page.id === id ? "page" : undefined}>
+              {page.title}
+            </Link>
+            {branch(page.id)}
+          </li>
+        ))}
+      </ul>
+    );
+  };
+
+  return (
+    <div className="wiki">
+      <nav aria-label="Wiki pages">
+        <input type="search" placeholder="Search the wiki" aria-label="Search the wiki" value={text} onChange={(event) => setText(event.target.value)} />
+        {found ? (
+          <ul>
+            {found.length === 0 && <li className="muted">No pages match.</li>}
+            {found.map((page) => (
+              <li key={page.id}>
+                <Link href={address(page.id)} aria-current={page.id === id ? "page" : undefined}>
+                  {page.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          branch(null)
+        )}
+        {canEdit && (
+          <button className="quiet" onClick={() => setCreating(true)}>
+            + New page
+          </button>
+        )}
+      </nav>
+      {id ? (
+        <PageView key={id} id={id} pages={pages} onChanged={reload} />
+      ) : (
+        <p className="muted">The wiki is empty. {canEdit && "Create a page to start it."}</p>
+      )}
+      {creating && (
+        <Dialog title="New page" onClose={() => setCreating(false)}>
+          <Form
+            submit="Create page"
+            onCancel={() => setCreating(false)}
+            onSubmit={async (data) => {
+              const page = await api<{ id: number }>("POST", `/projects/${project.id}/pages`, {
+                title: textFrom(data, "title"),
+                parent_id: Number(data.get("parent_id")) || null,
+              });
+              await reload();
+              setCreating(false);
+              navigate(address(page.id));
+            }}
+          >
+            <Field label="Title">
+              <input name="title" required maxLength={200} autoFocus />
+            </Field>
+            <Field label="Goes under">
+              <ParentChoice pages={pages} value={null} />
+            </Field>
+          </Form>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function ParentChoice({ pages, value, not }: { pages: PageSummary[]; value: number | null; not?: number }) {
+  return (
+    <select name="parent_id" defaultValue={value ?? ""}>
+      <option value="">Top level</option>
+      {pages
+        .filter((page) => page.id !== not)
+        .map((page) => (
+          <option key={page.id} value={page.id}>
+            {page.title}
+          </option>
+        ))}
+    </select>
+  );
+}
+
+function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; onChanged: () => Promise<void> }) {
+  const { project, canEdit, isAdmin } = useProject();
+  const [page, setPage] = useState<Page | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [old, setOld] = useState<{ version: number; title: string; body: string } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const reload = useCallback(async () => setPage(await api<Page>("GET", `/pages/${id}`)), [id]);
+  useEffect(() => void reload().catch((cause) => setProblem(messageOf(cause))), [reload]);
+
+  // Ask before closing the tab part-way through an edit.
+  useEffect(() => {
+    if (!editing) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [editing]);
+
+  if (!page) return <Problem message={problem} />;
+
+  async function save(fields: { title: string; body: string; parent_id: number | null }) {
+    await api("PATCH", `/pages/${id}`, { ...fields, version: page!.version });
+    await Promise.all([reload(), onChanged()]);
+  }
+
+  if (editing) {
+    return (
+      <article>
+        <Form
+          submit="Save page"
+          onCancel={() => setEditing(false)}
+          onSubmit={async (data) => {
+            await save({ title: textFrom(data, "title"), body: textFrom(data, "body"), parent_id: Number(data.get("parent_id")) || null });
+            setEditing(false);
+          }}
+        >
+          <div className="pair">
+            <Field label="Title">
+              <input name="title" required maxLength={200} defaultValue={page.title} />
+            </Field>
+            <Field label="Goes under">
+              <ParentChoice pages={pages} value={page.parent_id} not={id} />
+            </Field>
+          </div>
+          <textarea name="body" className="page-editor" aria-label="Page text" autoFocus defaultValue={page.body} />
+          <details>
+            <summary>How to format text</summary>
+            <ul className="format-help">
+              <li><code># Heading</code> and <code>## Smaller heading</code></li>
+              <li><code>**bold**</code>, <code>*italic*</code> and <code>`code`</code></li>
+              <li><code>- item</code> for a list, <code>1. item</code> for a numbered one, <code>- [ ] item</code> for a checklist</li>
+              <li><code>[words](https://address)</code> for a link</li>
+              <li><code>{project.key}-1</code> links to a work item, and <code>[[Page title]]</code> to another page</li>
+              <li><code>| Column | Column |</code>, then <code>| --- | --- |</code> on the next line, starts a table</li>
+            </ul>
+          </details>
+        </Form>
+      </article>
+    );
+  }
+
+  return (
+    <article>
+      <header className="page-header">
+        <h2>{page.title}</h2>
+        <span className="space" />
+        {canEdit && <button onClick={() => setEditing(true)}>Edit</button>}
+        {isAdmin && (
+          <ConfirmButton
+            label="Delete"
+            question={`Delete "${page.title}" and all its versions? Pages under it move to the top level. This can't be undone.`}
+            onConfirm={async () => {
+              await api("DELETE", `/pages/${id}`);
+              await onChanged();
+              navigate(`/p/${project.key}/wiki`);
+            }}
+          />
+        )}
+      </header>
+      <p className="muted">
+        Last changed by {page.updated_by_name}, {formatTime(page.updated_at)}
+      </p>
+      {page.body ? <Markdown text={page.body} pages={pages} /> : <p className="muted">This page is empty.</p>}
+      <details className="versions">
+        <summary>Versions ({page.versions.length})</summary>
+        <ul className="activity">
+          {page.versions.map((entry) => (
+            <li key={entry.version}>
+              <button className="quiet" onClick={async () => setOld(await api("GET", `/pages/${id}/versions/${entry.version}`))}>
+                Version {entry.version}
+              </button>{" "}
+              {entry.user_name} <time className="muted">{formatTime(entry.created_at)}</time>
+            </li>
+          ))}
+        </ul>
+      </details>
+      {old && (
+        <Dialog title={`Version ${old.version}: ${old.title}`} onClose={() => setOld(null)}>
+          <div className="old-version">
+            <Markdown text={old.body} pages={pages} />
+          </div>
+          {canEdit && old.version !== page.version ? (
+            <Form
+              submit="Bring this version back"
+              onCancel={() => setOld(null)}
+              onSubmit={async () => {
+                await save({ title: old.title, body: old.body, parent_id: page.parent_id });
+                setOld(null);
+              }}
+            >
+              <p className="muted">This saves it as a new version, so nothing is lost.</p>
+            </Form>
+          ) : (
+            <button onClick={() => setOld(null)}>Close</button>
+          )}
+        </Dialog>
+      )}
+    </article>
+  );
+}

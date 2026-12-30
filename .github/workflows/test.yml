@@ -30,12 +30,14 @@ jobs:
         run: cargo test --locked
       - name: Build the program
         run: cargo build --release --locked
-      - name: Walk through a sprint with networking blocked
+      - name: Walk through sprints and waterfall planning with networking blocked
         run: |
           npm install --global playwright
           npx playwright install --with-deps chromium
-          sudo env "PATH=$PATH" "PLAYWRIGHT=$(npm root --global)/playwright" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
-            unshare --net python3 tests/offline.py node tests/browser.mjs target/release/project-hub
+          for walkthrough in sprint planning; do
+            sudo env "PATH=$PATH" "PLAYWRIGHT=$(npm root --global)/playwright" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
+              unshare --net python3 tests/offline.py node "tests/browser/$walkthrough.mjs" target/release/project-hub
+          done
       - name: Check 30 people can work at once
         run: python3 tests/load.py target/release/project-hub
 
