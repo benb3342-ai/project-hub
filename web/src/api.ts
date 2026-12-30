@@ -1,0 +1,157 @@
+// The shapes the server sends, and the one function that talks to it.
+
+export type Role = "admin" | "member" | "viewer";
+export type Category = "backlog" | "todo" | "in_progress" | "done" | "cancelled";
+export type ItemType = "epic" | "feature" | "story" | "bug" | "task";
+export type Priority = "urgent" | "high" | "medium" | "low" | "none";
+
+export interface Account {
+  id: number;
+  name: string;
+  email: string;
+  is_admin: boolean;
+  is_active: boolean;
+}
+
+export interface Named {
+  id: number;
+  name: string;
+}
+
+export interface State extends Named {
+  category: Category;
+}
+
+export interface Label extends Named {
+  colour: string;
+}
+
+export interface Team extends Named {
+  member_ids: number[];
+}
+
+export interface Member extends Named {
+  role: Role;
+  is_active: boolean;
+}
+
+export interface Sprint extends Named {
+  team_id: number;
+  goal: string;
+  start_date: string | null;
+  end_date: string | null;
+  status: "planned" | "active" | "completed";
+}
+
+export interface ProjectSummary extends Named {
+  key: string;
+  description: string;
+}
+
+export interface Project extends ProjectSummary {
+  role: Role;
+  states: State[];
+  labels: Label[];
+  teams: Team[];
+  members: Member[];
+  sprints: Sprint[];
+}
+
+export interface Item {
+  id: number;
+  key: string;
+  type: ItemType;
+  title: string;
+  priority: Priority;
+  points: number | null;
+  hours: number | null;
+  start_date: string | null;
+  due_date: string | null;
+  state_id: number;
+  team_id: number;
+  sprint_id: number | null;
+  parent_id: number | null;
+  assignee_id: number | null;
+  skill_id: number | null;
+  label_ids: number[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Activity {
+  id: number;
+  user_name: string;
+  field: string;
+  old_value: string | null;
+  new_value: string | null;
+  created_at: string;
+}
+
+export interface Comment {
+  id: number;
+  user_id: number;
+  user_name: string;
+  body: string;
+  created_at: string;
+  edited_at: string | null;
+}
+
+export interface Attachment extends Named {
+  user_id: number;
+  user_name: string;
+  size: number;
+  created_at: string;
+}
+
+export interface FullItem extends Item {
+  description: string;
+  created_by_name: string;
+  comments: Comment[];
+  attachments: Attachment[];
+  activity: Activity[];
+}
+
+export type ItemChanges = Partial<Omit<FullItem, "id" | "key" | "comments" | "attachments" | "activity">>;
+
+export interface Burndown {
+  start_date: string | null;
+  end_date: string | null;
+  status: Sprint["status"];
+  today: string;
+  days: { day: string; total_items: number; done_items: number; total_points: number; done_points: number }[];
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+
+/** Calls the server. A `File` is sent as it is; anything else is sent as JSON. */
+export async function api<T = unknown>(method: Method, path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      headers: body === undefined || body instanceof File ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : body instanceof File ? body : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError("Project Hub can't be reached. Check your connection and try again.", 0);
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401 && path !== "/login") window.dispatchEvent(new Event("signed-out"));
+    throw new ApiError(result?.error ?? `The request failed (${response.status}).`, response.status);
+  }
+  return result as T;
+}
+
+export function messageOf(problem: unknown): string {
+  return problem instanceof Error ? problem.message : String(problem);
+}

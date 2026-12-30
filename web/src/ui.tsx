@@ -1,0 +1,206 @@
+// Small pieces shared by several screens.
+
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type Activity, type ItemType, type Priority, messageOf } from "./api";
+
+export const TYPE_NAMES: Record<ItemType, string> = {
+  epic: "Epic",
+  feature: "Feature",
+  story: "Story",
+  bug: "Bug",
+  task: "Task",
+};
+
+export const PRIORITY_NAMES: Record<Priority, string> = {
+  urgent: "Urgent",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+  none: "No priority",
+};
+
+const TYPE_SHAPES: Record<ItemType, ReactNode> = {
+  epic: <path d="M9 1 3 9h4l-1 6 7-9H8z" />,
+  feature: <path d="m8 1 2 4.6 5 .5-3.800 3.300L12.300 14.300 8 11.700 3.700 14.300 4.800 9.400 1 6.100l5-.5z" />,
+  story: <path d="M4 1h8a1 1 0 0 1 1 1v13l-5-3.500L3 15V2a1 1 0 0 1 1-1z" />,
+  bug: <circle cx="8" cy="8" r="6" />,
+  task: <path d="M3 1.500h10A1.500 1.500 0 0 1 14.500 3v10a1.500 1.500 0 0 1-1.500 1.500H3A1.500 1.500 0 0 1 1.500 13V3A1.500 1.500 0 0 1 3 1.500zm3.900 9.900 5-5-1.200-1.200-3.800 3.800-1.700-1.700L4 8.500z" />,
+};
+
+export function TypeIcon({ type }: { type: ItemType }) {
+  return (
+    <svg className={`type-icon ${type}`} viewBox="0 0 16 16" role="img" aria-label={TYPE_NAMES[type]}>
+      <title>{TYPE_NAMES[type]}</title>
+      {TYPE_SHAPES[type]}
+    </svg>
+  );
+}
+
+/** Three bars, filled to show how pressing something is. */
+export function PriorityIcon({ priority }: { priority: Priority }) {
+  if (priority === "none") return null;
+  const filled = { urgent: 3, high: 3, medium: 2, low: 1 }[priority];
+  return (
+    <svg className={`priority-icon ${priority}`} viewBox="0 0 16 16" role="img" aria-label={`${PRIORITY_NAMES[priority]} priority`}>
+      <title>{`${PRIORITY_NAMES[priority]} priority`}</title>
+      {[0, 1, 2].map((bar) => (
+        <rect key={bar} x={2 + bar * 4.5} y={10 - bar * 4} width="3" height={4 + bar * 4} rx="1" opacity={bar < filled ? 1 : 0.25} />
+      ))}
+    </svg>
+  );
+}
+
+export function Avatar({ name }: { name: string }) {
+  const words = name.trim().split(/\s+/);
+  const initials = (words[0]?.[0] ?? "") + (words.length > 1 ? (words.at(-1)?.[0] ?? "") : "");
+  return (
+    <span className="avatar" title={name} role="img" aria-label={name}>
+      {initials.toUpperCase()}
+    </span>
+  );
+}
+
+export function Problem({ message }: { message: string | null }) {
+  return message ? (
+    <p className="problem" role="alert">
+      {message}
+    </p>
+  ) : null;
+}
+
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+
+/** A form that shows what went wrong and can't be sent twice at once. */
+export function Form(props: {
+  onSubmit: (data: FormData) => Promise<unknown>;
+  submit: string;
+  onCancel?: () => void;
+  /** Empty the form after it succeeds, ready for another entry. */
+  clearAfter?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await props.onSubmit(new FormData(form));
+      if (props.clearAfter) form.reset();
+    } catch (cause) {
+      setProblem(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className={props.className ?? "form"} onSubmit={send}>
+      {props.children}
+      <Problem message={problem} />
+      <div className="buttons">
+        <button className="primary" disabled={busy}>
+          {props.submit}
+        </button>
+        {props.onCancel && (
+          <button type="button" onClick={props.onCancel}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+export const textFrom = (data: FormData, name: string) => String(data.get(name) ?? "");
+
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-label={title}>
+      <h2>{title}</h2>
+      {children}
+    </dialog>
+  );
+}
+
+/** Asks before doing something that can't be undone. */
+export function ConfirmButton(props: { label: string; question: string; onConfirm: () => Promise<unknown> }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <button type="button" className="danger" onClick={() => setAsking(true)}>
+        {props.label}
+      </button>
+      {asking && (
+        <Dialog title={props.label} onClose={() => setAsking(false)}>
+          <Form
+            submit={props.label}
+            onCancel={() => setAsking(false)}
+            onSubmit={async () => {
+              await props.onConfirm();
+              setAsking(false);
+            }}
+          >
+            <p>{props.question}</p>
+          </Form>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const SHORT_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const DATE_TIME = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+export const formatDate = (day: string) => DATE.format(new Date(day));
+export const formatShortDate = (day: string) => SHORT_DATE.format(new Date(day));
+export const formatTime = (time: string) => DATE_TIME.format(new Date(time));
+
+/** Today's date where the person is, in the form 2027-01-31. */
+export function today(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+const FIELD_NAMES: Record<string, string> = {
+  state_id: "status",
+  team_id: "team",
+  sprint_id: "sprint",
+  parent_id: "parent",
+  assignee_id: "assignee",
+  skill_id: "skill",
+  start_date: "start date",
+  due_date: "due date",
+};
+
+/** Describes one change in words, to follow the person's name. */
+export function describe({ field, old_value: before, new_value: after }: Pick<Activity, "field" | "old_value" | "new_value">): string {
+  const name = FIELD_NAMES[field] ?? field;
+  if (field === "created") return "created this";
+  if (field === "description") return "edited the description";
+  if (field === "attachment") return after ? `attached ${after}` : `deleted the file ${before}`;
+  if (after === null) return `removed the ${name} (was ${before})`;
+  if (before === null) return `set the ${name} to ${after}`;
+  return `changed the ${name} from ${before} to ${after}`;
+}

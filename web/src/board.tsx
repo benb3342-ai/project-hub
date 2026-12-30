@@ -1,0 +1,167 @@
+import { useState } from "react";
+import type { Item, ItemChanges, State } from "./api";
+import { dragProps, useDropList } from "./drag";
+import { useFilters } from "./filters";
+import { useProject } from "./project";
+import { Link, withItem } from "./router";
+import { Avatar, PriorityIcon, TypeIcon, formatShortDate, today } from "./ui";
+
+interface Lane {
+  key: string;
+  name: string;
+  items: Item[];
+  /** What dropping a card in this lane sets, besides its column. */
+  changes: ItemChanges;
+}
+
+export function Board() {
+  const { project, items } = useProject();
+  const { bar, visible } = useFilters();
+  const running = project.sprints.filter((sprint) => sprint.status === "active");
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [groupBy, setGroupBy] = useState("");
+
+  // Start on the running sprint, if there is one.
+  const scope = chosen ?? (running[0] ? String(running[0].id) : "all");
+  const shown = visible.filter((item) => scope === "all" || item.sprint_id === Number(scope));
+  // An empty "cancelled" column is only clutter.
+  const states = project.states.filter(
+    (state) => state.category !== "cancelled" || shown.some((item) => item.state_id === state.id),
+  );
+
+  const byId = new Map(items.map((item) => [item.id, item]));
+  function epicOf(item: Item): Item | undefined {
+    let current: Item | undefined = item;
+    while (current && current.type !== "epic") current = current.parent_id === null ? undefined : byId.get(current.parent_id);
+    return current;
+  }
+
+  function lanes(): Lane[] {
+    if (groupBy === "person") {
+      const people = [...project.members.map(({ id, name }) => ({ id: id as number | null, name })), { id: null, name: "Unassigned" }];
+      return people.map(({ id, name }) => ({
+        key: String(id),
+        name,
+        items: shown.filter((item) => item.assignee_id === id),
+        changes: { assignee_id: id },
+      }));
+    }
+    if (groupBy === "epic") {
+      const work = shown.filter((item) => item.type !== "epic");
+      const epics = [...new Set(work.map(epicOf))];
+      return epics.map((epic) => ({
+        key: String(epic?.id),
+        name: epic?.title ?? "No epic",
+        items: work.filter((item) => epicOf(item) === epic),
+        changes: {},
+      }));
+    }
+    return [{ key: "all", name: "", items: shown, changes: {} }];
+  }
+
+  return (
+    <div className="board-page">
+      <div className="toolbar">
+        {bar}
+        <label>
+          Show{" "}
+          <select value={scope} onChange={(event) => setChosen(event.target.value)}>
+            <option value="all">All work</option>
+            {project.sprints
+              .filter((sprint) => sprint.status !== "completed")
+              .map((sprint) => (
+                <option key={sprint.id} value={sprint.id}>
+                  {sprint.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label>
+          Group by{" "}
+          <select value={groupBy} onChange={(event) => setGroupBy(event.target.value)}>
+            <option value="">Nothing</option>
+            <option value="person">Person</option>
+            <option value="epic">Epic</option>
+          </select>
+        </label>
+      </div>
+      {items.length === 0 && (
+        <p className="muted">
+          This board is empty. <Link href={`/p/${project.key}/backlog`}>Add some work in the backlog.</Link>
+        </p>
+      )}
+      <div className="board">
+        <div className="columns column-names">
+          {states.map((state) => (
+            <h2 key={state.id}>
+              <span className={`dot ${state.category}`} /> {state.name}{" "}
+              <span className="muted">{shown.filter((item) => item.state_id === state.id).length}</span>
+            </h2>
+          ))}
+        </div>
+        {lanes()
+          .filter((lane) => !groupBy || lane.items.length > 0)
+          .map((lane) => (
+            <section key={lane.key} aria-label={lane.name || undefined}>
+              {lane.name && <h3 className="lane-name">{lane.name}</h3>}
+              <div className="columns">
+                {states.map((state) => (
+                  <Column key={state.id} state={state} lane={lane} />
+                ))}
+              </div>
+            </section>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+function Column({ state, lane }: { state: State; lane: Lane }) {
+  const { move, canEdit } = useProject();
+  const items = lane.items.filter((item) => item.state_id === state.id);
+  const { target, listProps } = useDropList(items, (item, beforeId) =>
+    move(item, beforeId, { state_id: state.id, ...lane.changes }),
+  );
+  return (
+    <ul className={`column ${target === null ? "drop-end" : ""}`} aria-label={state.name} {...listProps}>
+      {items.map((item) => (
+        <li key={item.id} data-item={item.id} className={target === item.id ? "drop-before" : ""} {...dragProps(item, canEdit)}>
+          <Card item={item} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Card({ item }: { item: Item }) {
+  const { project, stateOf } = useProject();
+  const assignee = project.members.find((member) => member.id === item.assignee_id);
+  const labels = project.labels.filter((label) => item.label_ids.includes(label.id));
+  const finished = ["done", "cancelled"].includes(stateOf(item)?.category ?? "");
+  return (
+    <Link className="card" href={withItem(item.key)} draggable={false}>
+      <span className="card-top">
+        <TypeIcon type={item.type} /> <span className="key">{item.key}</span>
+      </span>
+      <span className="title">{item.title}</span>
+      {labels.length > 0 && (
+        <span className="labels">
+          {labels.map((label) => (
+            <span key={label.id} className="label">
+              <span className="dot" style={{ background: label.colour }} /> {label.name}
+            </span>
+          ))}
+        </span>
+      )}
+      <span className="card-end">
+        <PriorityIcon priority={item.priority} />
+        {item.due_date && (
+          <span className={!finished && item.due_date < today() ? "overdue" : "muted"}>{formatShortDate(item.due_date)}</span>
+        )}
+        <span className="space" />
+        {item.points !== null && <span className="points" title={`${item.points} points`}>{item.points}</span>}
+        {assignee && <Avatar name={assignee.name} />}
+      </span>
+    </Link>
+  );
+}

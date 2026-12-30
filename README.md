@@ -1,21 +1,118 @@
 # Project Hub
 
-Project planning, boards and a wiki for small teams, designed to run fully offline on your own server.
+Project planning for small teams, in one program you run on your own server. It works with no internet connection.
 
-"Project Hub" is a working name. The project is at the design stage, so there is nothing to install yet.
+Project Hub is at an early stage. The planning tool works today; the wiki, waterfall planning and Git links come next.
 
-## Goals
+## What it does
 
-- **Free and open source**, with code that is easy to read.
-- **Works on air-gapped systems**, with no outside services, licence checks or usage tracking.
-- **Simple to run** for teams of up to 30 people.
+- **Work items:** epics, features, stories, bugs and tasks, with comments, files, labels and a full history.
+- **Backlog and sprints:** drag work into order, plan it into sprints, and follow a burndown chart.
+- **Boards:** Kanban columns you can rename and reorder, grouped by person or epic.
+- **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look.
+- **Backups:** everything in one file, restored with one command.
+
+## Install with Docker
+
+```sh
+docker compose up --build --detach
+```
+
+Open <http://localhost:8080> and create the first administrator. Do this straight away, because until then anyone who can reach the address can do it.
+
+Everything is kept in the `project-hub-data` volume.
+
+### On a server with no internet connection
+
+Build the image on a computer that has a connection, and save it to a file:
+
+```sh
+docker build --tag project-hub .
+docker save project-hub | gzip > project-hub.tar.gz
+```
+
+Copy that file and `compose.yaml` to the server, then run:
+
+```sh
+docker load < project-hub.tar.gz
+docker compose up --no-build --detach
+```
+
+## Install without Docker
+
+You need [Rust](https://rustup.rs) 1.89 or later and [Node.js](https://nodejs.org) 22 or later to build it. The finished program needs neither.
+
+```sh
+(cd web && npm ci && npm run build)
+cargo build --release
+./target/release/project-hub serve --data /var/lib/project-hub --listen 0.0.0.0:8080
+```
+
+Run `project-hub --help` to see every option.
+
+## Use HTTPS
+
+Project Hub serves plain HTTP. If people reach it over a network you don't fully trust, put a web server such as Caddy or nginx in front to provide HTTPS, and add `--secure-cookies`.
+
+## Back up and restore
+
+An administrator can download a backup from the Admin page. You can also make one from the command line while Project Hub is running:
+
+```sh
+project-hub backup project-hub-backup.tar --data /var/lib/project-hub
+```
+
+With Docker, save it into the data volume and then copy it out:
+
+```sh
+docker compose exec project-hub /project-hub backup /data/backup.tar --data /data
+docker compose cp project-hub:/data/backup.tar .
+```
+
+To restore, give an empty data folder:
+
+```sh
+project-hub restore project-hub-backup.tar --data /var/lib/project-hub-new
+```
+
+With Docker, into a new volume:
+
+```sh
+docker run --rm --volume project-hub-new:/data --volume "$PWD/backup.tar:/backup.tar:ro" project-hub restore /backup.tar
+```
+
+A backup holds password hashes and every attached file, so keep it private.
+
+## Work on the code
+
+| Folder | What it holds |
+| --- | --- |
+| `src` | The server, in Rust. Start with `lib.rs`; `schema.sql` shows how data is stored. |
+| `src/api` | The JSON API, one file per subject. `mod.rs` lists every address. |
+| `web/src` | The web interface, in TypeScript and React, one file per screen. |
+| `tests` | API tests, a browser walkthrough, an offline check and a load test. |
+
+Run the server with `cargo run -- serve`, and the web interface with `npm run dev` in `web`. It reloads as you edit.
+
+```sh
+cargo test                                       # API tests
+node tests/browser.mjs target/release/project-hub   # browser walkthrough, needs Playwright
+python3 tests/load.py target/release/project-hub    # 30 people at once
+```
+
+To prove nothing needs the internet, run the walkthrough with networking blocked:
+
+```sh
+sudo unshare --net python3 tests/offline.py node tests/browser.mjs target/release/project-hub
+```
 
 ## Roadmap
 
-1. Agree the design and set up the repository.
+1. ~~Agree the design and set up the repository.~~
 2. Core planning: logins, projects, work items, backlog, Kanban and sprint boards.
-3. Wiki and waterfall planning: linked pages, timeline, dependencies and milestones.
-4. Git links (GitHub, and Forgejo for air-gapped sites), backups, offline upgrades and install guides.
+3. Wiki and waterfall planning: linked pages, timeline, dependencies, milestones, and a basis of estimate with hours, skills and rates.
+4. Git links (GitHub, and Forgejo for air-gapped sites), offline upgrades and the first full release.
+5. SAFe 6 planning for several teams, at the Essential level.
 
 ## Licence
 

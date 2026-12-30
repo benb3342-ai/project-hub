@@ -16,12 +16,21 @@ pub const FILES_FOLDER: &str = "files";
 pub const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
 pub fn open(data_dir: &Path) -> Result<Connection, Box<dyn std::error::Error + Send + Sync>> {
-    std::fs::create_dir_all(data_dir.join(FILES_FOLDER))?;
+    create_folders(data_dir)?;
     let mut db = Connection::open(data_dir.join(DATABASE_FILE))?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "foreign_keys", true)?;
     migrate(&mut db)?;
     Ok(db)
+}
+
+/// Makes the data folder. If it is new, only the account running the server can read it.
+pub fn create_folders(data_dir: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(data_dir.join(FILES_FOLDER))
 }
 
 fn migrate(db: &mut Connection) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

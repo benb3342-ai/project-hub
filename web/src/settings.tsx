@@ -1,0 +1,285 @@
+// Project settings: details, members, board columns, labels and teams.
+
+import { useEffect, useState } from "react";
+import { type Category, type Named, type Role, api } from "./api";
+import { useProject } from "./project";
+import { ConfirmButton, Field, Form, textFrom } from "./ui";
+
+const CATEGORY_NAMES: Record<Category, string> = {
+  backlog: "Backlog",
+  todo: "To do",
+  in_progress: "In progress",
+  done: "Done",
+  cancelled: "Cancelled",
+};
+
+const ROLE_NAMES: Record<Role, string> = {
+  admin: "Admin: can change settings",
+  member: "Member: can change work",
+  viewer: "Viewer: can only look",
+};
+
+function Options({ names }: { names: Record<string, string> }) {
+  return Object.entries(names).map(([value, name]) => (
+    <option key={value} value={value}>
+      {name}
+    </option>
+  ));
+}
+
+export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
+  const { project, isAdmin, canEdit, refresh } = useProject();
+  return (
+    <div className="page narrow">
+      {!isAdmin && <p className="muted">Only project admins can change most of these settings.</p>}
+      <fieldset disabled={!isAdmin}>
+        <h2>Details</h2>
+        <Form
+          submit="Save details"
+          onSubmit={async (data) => {
+            await api("PATCH", `/projects/${project.id}`, { name: textFrom(data, "name"), description: textFrom(data, "description") });
+            await Promise.all([refresh(), onChanged()]);
+          }}
+        >
+          <Field label="Name">
+            <input name="name" required maxLength={100} defaultValue={project.name} />
+          </Field>
+          <Field label="Description">
+            <textarea name="description" rows={3} defaultValue={project.description} />
+          </Field>
+        </Form>
+        <Members />
+        <Columns />
+        <Teams />
+      </fieldset>
+      <fieldset disabled={!canEdit}>
+        <Labels />
+      </fieldset>
+    </div>
+  );
+}
+
+function Members() {
+  const { project, attempt, refresh } = useProject();
+  const [people, setPeople] = useState<Named[]>([]);
+  useEffect(() => void api<Named[]>("GET", "/users").then(setPeople, () => {}), []);
+  const others = people.filter((person) => !project.members.some((member) => member.id === person.id));
+  const setRole = (id: number, role: string) => api("PUT", `/projects/${project.id}/members/${id}`, { role });
+
+  return (
+    <section>
+      <h2>Members</h2>
+      <ul className="settings-list">
+        {project.members.map((member) => (
+          <li key={member.id}>
+            <span className="grow">
+              {member.name}
+              {!member.is_active && <span className="muted"> (account turned off)</span>}
+            </span>
+            <select aria-label={`Role for ${member.name}`} value={member.role} onChange={(event) => attempt(() => setRole(member.id, event.target.value))}>
+              <Options names={ROLE_NAMES} />
+            </select>
+            <ConfirmButton
+              label="Remove"
+              question={`Remove ${member.name} from ${project.name}? Their unfinished work will become unassigned.`}
+              onConfirm={() => attempt(() => api("DELETE", `/projects/${project.id}/members/${member.id}`))}
+            />
+          </li>
+        ))}
+      </ul>
+      {others.length > 0 ? (
+        <Form
+          className="inline-form"
+          submit="Add member"
+          onSubmit={async (data) => {
+            await setRole(Number(data.get("person")), textFrom(data, "role"));
+            await refresh();
+          }}
+        >
+          <select name="person" aria-label="Person to add">
+            {others.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name}
+              </option>
+            ))}
+          </select>
+          <select name="role" aria-label="Role" defaultValue="member">
+            <Options names={ROLE_NAMES} />
+          </select>
+        </Form>
+      ) : (
+        <p className="muted">Everyone with an account is in this project. An administrator can add more people.</p>
+      )}
+    </section>
+  );
+}
+
+function Columns() {
+  const { project, attempt, refresh } = useProject();
+  const change = (id: number, changes: object) => attempt(() => api("PATCH", `/states/${id}`, changes));
+  return (
+    <section>
+      <h2>Board columns</h2>
+      <p className="muted">The category tells charts what a column means, so you can name columns however you like.</p>
+      <ul className="settings-list">
+        {project.states.map((state, index) => (
+          <li key={state.id}>
+            <Rename className="grow" what="Column name" value={state.name} onSave={(name) => change(state.id, { name })} />
+            <select aria-label={`Category for ${state.name}`} value={state.category} onChange={(event) => change(state.id, { category: event.target.value })}>
+              <Options names={CATEGORY_NAMES} />
+            </select>
+            <button aria-label={`Move ${state.name} left`} disabled={index === 0} onClick={() => change(state.id, { position: index - 1 })}>
+              ←
+            </button>
+            <button
+              aria-label={`Move ${state.name} right`}
+              disabled={index === project.states.length - 1}
+              onClick={() => change(state.id, { position: index + 1 })}
+            >
+              →
+            </button>
+            <ConfirmButton
+              label="Delete"
+              question={`Delete the ${state.name} column? It must be empty.`}
+              onConfirm={() => attempt(() => api("DELETE", `/states/${state.id}`))}
+            />
+          </li>
+        ))}
+      </ul>
+      <Form
+        className="inline-form"
+        submit="Add column"
+        clearAfter
+        onSubmit={async (data) => {
+          await api("POST", `/projects/${project.id}/states`, { name: textFrom(data, "name"), category: textFrom(data, "category") });
+          await refresh();
+        }}
+      >
+        <input name="name" required maxLength={50} placeholder="Column name" aria-label="Column name" />
+        <select name="category" aria-label="Category" defaultValue="in_progress">
+          <Options names={CATEGORY_NAMES} />
+        </select>
+      </Form>
+    </section>
+  );
+}
+
+function Teams() {
+  const { project, attempt, refresh } = useProject();
+  return (
+    <section>
+      <h2>Teams</h2>
+      <p className="muted">One team is enough for most projects. Add more if groups of people run separate sprints.</p>
+      {project.teams.map((team) => {
+        const save = (changes: object) => attempt(() => api("PATCH", `/teams/${team.id}`, changes));
+        return (
+          <div key={team.id} className="team">
+            <div className="settings-line">
+              <Rename className="grow" what="Team name" value={team.name} onSave={(name) => save({ name })} />
+              {project.teams.length > 1 && (
+                <ConfirmButton
+                  label="Delete"
+                  question={`Delete ${team.name}? It must have no work items or sprints.`}
+                  onConfirm={() => attempt(() => api("DELETE", `/teams/${team.id}`))}
+                />
+              )}
+            </div>
+            <div className="checks">
+              {project.members.map((member) => (
+                <label key={member.id}>
+                  <input
+                    type="checkbox"
+                    checked={team.member_ids.includes(member.id)}
+                    onChange={(event) =>
+                      save({
+                        member_ids: event.target.checked
+                          ? [...team.member_ids, member.id]
+                          : team.member_ids.filter((id) => id !== member.id),
+                      })
+                    }
+                  />{" "}
+                  {member.name}
+                </label>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      <Form
+        className="inline-form"
+        submit="Add team"
+        clearAfter
+        onSubmit={async (data) => {
+          await api("POST", `/projects/${project.id}/teams`, { name: textFrom(data, "name") });
+          await refresh();
+        }}
+      >
+        <input name="name" required maxLength={50} placeholder="Team name" aria-label="Team name" />
+      </Form>
+    </section>
+  );
+}
+
+function Labels() {
+  const { project, attempt, refresh, isAdmin } = useProject();
+  return (
+    <section>
+      <h2>Labels</h2>
+      <ul className="settings-list">
+        {project.labels.map((label) => {
+          const save = (changes: object) =>
+            attempt(() => api("PATCH", `/labels/${label.id}`, { name: label.name, colour: label.colour, ...changes }));
+          return (
+            <li key={label.id}>
+              <input
+                key={label.colour}
+                type="color"
+                aria-label={`Colour for ${label.name}`}
+                defaultValue={label.colour}
+                onBlur={(event) => event.target.value !== label.colour && save({ colour: event.target.value })}
+              />
+              <Rename className="grow" what="Label name" value={label.name} onSave={(name) => save({ name })} />
+              {isAdmin && (
+                <ConfirmButton
+                  label="Delete"
+                  question={`Delete the label ${label.name}? It will be taken off every work item.`}
+                  onConfirm={() => attempt(() => api("DELETE", `/labels/${label.id}`))}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Form
+        className="inline-form"
+        submit="Add label"
+        clearAfter
+        onSubmit={async (data) => {
+          await api("POST", `/projects/${project.id}/labels`, { name: textFrom(data, "name"), colour: textFrom(data, "colour") });
+          await refresh();
+        }}
+      >
+        <input name="colour" type="color" aria-label="Colour" defaultValue="#3a7bd5" />
+        <input name="name" required maxLength={50} placeholder="Label name" aria-label="Label name" />
+      </Form>
+    </section>
+  );
+}
+
+/** A name that saves when someone finishes editing it. */
+function Rename(props: { what: string; value: string; onSave: (name: string) => void; className?: string }) {
+  return (
+    <input
+      key={props.value}
+      className={props.className}
+      aria-label={props.what}
+      defaultValue={props.value}
+      maxLength={50}
+      onBlur={(event) => {
+        const name = event.target.value.trim();
+        if (!name) event.target.value = props.value;
+        else if (name !== props.value) props.onSave(name);
+      }}
+    />
+  );
+}

@@ -1,0 +1,81 @@
+import { useEffect, useState } from "react";
+import { type Activity, type ItemType, type Priority, api, messageOf } from "./api";
+import { Link } from "./router";
+import { PriorityIcon, Problem, TypeIcon, describe, formatShortDate, formatTime, today } from "./ui";
+
+interface HomeData {
+  assigned: {
+    key: string;
+    title: string;
+    type: ItemType;
+    priority: Priority;
+    due_date: string | null;
+    project_name: string;
+    state_name: string;
+  }[];
+  activity: (Activity & { key: string; title: string })[];
+}
+
+/** The address that opens a work item from outside its project. */
+const addressOf = (key: string) => `/p/${key.split("-")[0]}/board?item=${key}`;
+
+export function Home({ hasProjects, onCreate }: { hasProjects: boolean; onCreate: () => void }) {
+  const [data, setData] = useState<HomeData | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    api<HomeData>("GET", "/home").then(setData, (cause) => setProblem(messageOf(cause)));
+  }, []);
+
+  if (!data) return <Problem message={problem} />;
+  return (
+    <div className="page">
+      <h1>Home</h1>
+      {!hasProjects && (
+        <section className="empty">
+          <p>You aren't in any projects yet. Create one, or ask a project admin to add you to theirs.</p>
+          <button className="primary" onClick={onCreate}>
+            Create a project
+          </button>
+        </section>
+      )}
+      <div className="home-columns">
+        <section>
+          <h2>Assigned to you</h2>
+          {data.assigned.length === 0 && <p className="muted">Nothing is assigned to you.</p>}
+          <ul className="rows">
+            {data.assigned.map((item) => (
+              <li key={item.key}>
+                <Link className="row" href={addressOf(item.key)}>
+                  <TypeIcon type={item.type} />
+                  <span className="key">{item.key}</span>
+                  <span className="title">{item.title}</span>
+                  <PriorityIcon priority={item.priority} />
+                  {item.due_date && (
+                    <span className={item.due_date < today() ? "overdue" : "muted"}>Due {formatShortDate(item.due_date)}</span>
+                  )}
+                  <span className="tag">{item.state_name}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h2>Recent activity</h2>
+          {data.activity.length === 0 && <p className="muted">Changes to work items will appear here.</p>}
+          <ul className="activity">
+            {data.activity.map((entry) => (
+              <li key={entry.id}>
+                <Link href={addressOf(entry.key)}>
+                  {entry.key} {entry.title}
+                </Link>
+                <div>
+                  <strong>{entry.user_name}</strong> {describe(entry)} <time className="muted">{formatTime(entry.created_at)}</time>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}

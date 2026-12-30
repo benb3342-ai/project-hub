@@ -1,0 +1,180 @@
+import { type ReactNode, useState } from "react";
+import { type Item, type ItemType, type Sprint, api } from "./api";
+import { dragProps, useDropList } from "./drag";
+import { useFilters } from "./filters";
+import { useProject } from "./project";
+import { Link, withItem } from "./router";
+import { CompleteSprint, SprintForm, sprintDates } from "./sprints";
+import { Avatar, PriorityIcon, TYPE_NAMES, TypeIcon } from "./ui";
+
+const isLarge = (item: Item) => item.type === "epic" || item.type === "feature";
+
+export function Backlog() {
+  const { project, canEdit, stateOf } = useProject();
+  const { bar, visible, active } = useFilters();
+  const [creating, setCreating] = useState(false);
+
+  const isFinished = (item: Item) => ["done", "cancelled"].includes(stateOf(item)?.category ?? "");
+  const work = visible.filter((item) => !isLarge(item));
+  const large = visible.filter((item) => isLarge(item) && !isFinished(item));
+  const open = project.sprints
+    .filter((sprint) => sprint.status !== "completed")
+    .sort((a, b) => Number(b.status === "active") - Number(a.status === "active"));
+
+  return (
+    <div className="page">
+      <div className="toolbar">
+        {bar}
+        {canEdit && <button onClick={() => setCreating(true)}>New sprint</button>}
+      </div>
+      {open.map((sprint) => (
+        <SprintSection key={sprint.id} sprint={sprint} items={work.filter((item) => item.sprint_id === sprint.id)} />
+      ))}
+      <Section
+        title="Backlog"
+        items={work.filter((item) => item.sprint_id === null && !isFinished(item))}
+        sprintId={null}
+        empty={active ? "Nothing in the backlog matches." : "The backlog is empty. Add the first piece of work below."}
+      />
+      <Section
+        title="Epics and features"
+        items={large}
+        sprintId={null}
+        types={["epic", "feature"]}
+        empty={active ? "No epics or features match." : "Use epics and features to group related work."}
+      />
+      {creating && <SprintForm onClose={() => setCreating(false)} />}
+    </div>
+  );
+}
+
+function SprintSection({ sprint, items }: { sprint: Sprint; items: Item[] }) {
+  const { canEdit, attempt } = useProject();
+  const [dialog, setDialog] = useState<"edit" | "complete" | null>(null);
+  return (
+    <>
+      <Section
+        title={sprint.name}
+        note={[sprint.status === "active" ? "Running" : "Planned", sprintDates(sprint), sprint.goal].filter(Boolean).join(" · ")}
+        items={items}
+        sprintId={sprint.id}
+        empty="Drag work here to plan this sprint."
+        actions={
+          canEdit && (
+            <>
+              <button className="quiet" onClick={() => setDialog("edit")}>
+                Edit
+              </button>
+              {sprint.status === "planned" ? (
+                <button onClick={() => attempt(() => api("POST", `/sprints/${sprint.id}/start`))}>Start sprint</button>
+              ) : (
+                <button onClick={() => setDialog("complete")}>Complete sprint</button>
+              )}
+            </>
+          )
+        }
+      />
+      {dialog === "edit" && <SprintForm sprint={sprint} onClose={() => setDialog(null)} />}
+      {dialog === "complete" && <CompleteSprint sprint={sprint} onClose={() => setDialog(null)} />}
+    </>
+  );
+}
+
+function Section(props: {
+  title: string;
+  note?: string;
+  items: Item[];
+  sprintId: number | null;
+  empty: string;
+  types?: ItemType[];
+  actions?: ReactNode;
+}) {
+  const { items, sprintId } = props;
+  const { project, move, canEdit, attempt } = useProject();
+  const points = items.reduce((total, item) => total + (item.points ?? 0), 0);
+  const { target, listProps } = useDropList(items, (item, beforeId) => {
+    // Epics and features span many sprints, so they stay in their own list.
+    if (isLarge(item) !== Boolean(props.types)) return;
+    move(item, beforeId, item.sprint_id === sprintId ? {} : { sprint_id: sprintId });
+  });
+  return (
+    <section className="backlog-section">
+      <header>
+        <h2>{props.title}</h2>
+        <span className="muted">
+          {items.length} {items.length === 1 ? "item" : "items"}
+          {points > 0 && `, ${points} points`}
+          {props.note && ` · ${props.note}`}
+        </span>
+        <span className="space" />
+        {props.actions}
+      </header>
+      <ul className={`rows ${target === null ? "drop-end" : ""}`} {...listProps}>
+        {items.length === 0 && <li className="muted empty-row">{props.empty}</li>}
+        {items.map((item) => (
+          <li key={item.id} data-item={item.id} className={target === item.id ? "drop-before" : ""} {...dragProps(item, canEdit)}>
+            <Row item={item} />
+          </li>
+        ))}
+      </ul>
+      {canEdit && (
+        <QuickAdd
+          section={props.title}
+          types={props.types ?? ["story", "bug", "task"]}
+          onAdd={(title, type) =>
+            attempt(() => api("POST", `/projects/${project.id}/items`, { title, type, sprint_id: sprintId }))
+          }
+        />
+      )}
+    </section>
+  );
+}
+
+function Row({ item }: { item: Item }) {
+  const { project, items, stateOf } = useProject();
+  const assignee = project.members.find((member) => member.id === item.assignee_id);
+  const parent = items.find((other) => other.id === item.parent_id);
+  return (
+    <Link className="row" href={withItem(item.key)} draggable={false}>
+      <TypeIcon type={item.type} />
+      <span className="key">{item.key}</span>
+      <span className="title">{item.title}</span>
+      {parent && <span className="tag parent">{parent.title}</span>}
+      <PriorityIcon priority={item.priority} />
+      <span className="tag">{stateOf(item)?.name}</span>
+      {item.points !== null && <span className="points" title={`${item.points} points`}>{item.points}</span>}
+      {assignee && <Avatar name={assignee.name} />}
+    </Link>
+  );
+}
+
+function QuickAdd(props: { section: string; types: ItemType[]; onAdd: (title: string, type: ItemType) => Promise<void> }) {
+  const [title, setTitle] = useState("");
+  const [type, setType] = useState(props.types[0]!);
+  return (
+    <form
+      className="quick-add"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!title.trim()) return;
+        setTitle("");
+        void props.onAdd(title, type);
+      }}
+    >
+      <select aria-label="Type of new item" value={type} onChange={(event) => setType(event.target.value as ItemType)}>
+        {props.types.map((option) => (
+          <option key={option} value={option}>
+            {TYPE_NAMES[option]}
+          </option>
+        ))}
+      </select>
+      <input
+        aria-label={`Add to ${props.section}`}
+        placeholder="Type a title and press Enter to add"
+        maxLength={300}
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+      />
+    </form>
+  );
+}

@@ -1,0 +1,384 @@
+// The panel that slides in beside a board or backlog to show one work item.
+
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type Comment, type FullItem, type ItemChanges, type ItemType, type Named, type Priority, api, messageOf } from "./api";
+import { useProject } from "./project";
+import { Link, withItem } from "./router";
+import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, describe, formatSize, formatTime, textFrom } from "./ui";
+
+/** Which types can hold which: an epic holds everything below it, and so on. */
+const LEVEL: Record<ItemType, number> = { epic: 0, feature: 1, story: 2, bug: 2, task: 3 };
+
+export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () => void }) {
+  const { project, items, account, canEdit, isAdmin, refresh } = useProject();
+  const [item, setItem] = useState<FullItem | null>(null);
+  const [skills, setSkills] = useState<Named[]>([]);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const reload = useCallback(async () => setItem(await api<FullItem>("GET", `/items/by-key/${encodeURIComponent(itemKey)}`)), [itemKey]);
+  const updatedAt = items.find((other) => other.key === itemKey)?.updated_at;
+  useEffect(() => {
+    reload().catch((cause) => setProblem(messageOf(cause)));
+  }, [reload, updatedAt]);
+  useEffect(() => void api<Named[]>("GET", "/skills").then(setSkills, () => {}), []);
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector("dialog[open]")) onClose();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
+
+  /** Does something to this work item, then reloads it and the lists behind it. */
+  async function attempt(action: () => Promise<unknown>) {
+    setProblem(null);
+    try {
+      await action();
+    } catch (cause) {
+      setProblem(messageOf(cause));
+    }
+    await Promise.all([reload(), refresh()]).catch(() => {});
+  }
+
+  if (!item) {
+    return (
+      <aside className="panel" aria-label="Work item">
+        <button className="quiet close" onClick={onClose} aria-label="Close">
+          ✕
+        </button>
+        <Problem message={problem} />
+      </aside>
+    );
+  }
+
+  const save = (changes: ItemChanges) => attempt(() => api("PATCH", `/items/${item.id}`, changes));
+  const children = items.filter((other) => other.parent_id === item.id);
+  const possibleParents = items.filter((other) => LEVEL[other.type] < LEVEL[item.type]);
+  const assignable = project.members.filter((member) => (member.role !== "viewer" && member.is_active) || member.id === item.assignee_id);
+  const sprints = project.sprints.filter((sprint) => sprint.status !== "completed" || sprint.id === item.sprint_id);
+
+  return (
+    <aside className="panel" aria-label={`${item.key} ${item.title}`}>
+      <header>
+        <TypeIcon type={item.type} /> <span className="key">{item.key}</span>
+        <span className="space" />
+        {isAdmin && (
+          <ConfirmButton
+            label="Delete"
+            question={`Delete ${item.key}, with its comments and files? This can't be undone.`}
+            onConfirm={async () => {
+              await api("DELETE", `/items/${item.id}`);
+              onClose();
+              await refresh();
+            }}
+          />
+        )}
+        <button className="quiet close" onClick={onClose} aria-label="Close">
+          ✕
+        </button>
+      </header>
+      <Problem message={problem} />
+
+      <fieldset disabled={!canEdit}>
+        <SavedText key={item.title} label="Title" className="title-input" value={item.title} onSave={(title) => save({ title })} />
+        <div className="properties">
+          <Property label="Status">
+            <Choice value={item.state_id} options={project.states} onChoose={(id) => save({ state_id: id! })} />
+          </Property>
+          <Property label="Assignee">
+            <Choice value={item.assignee_id} options={assignable} none="Unassigned" onChoose={(id) => save({ assignee_id: id })} />
+          </Property>
+          <Property label="Type">
+            <select value={item.type} onChange={(event) => save({ type: event.target.value as ItemType })}>
+              {Object.entries(TYPE_NAMES).map(([value, name]) => (
+                <option key={value} value={value}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </Property>
+          <Property label="Priority">
+            <select value={item.priority} onChange={(event) => save({ priority: event.target.value as Priority })}>
+              {Object.entries(PRIORITY_NAMES).map(([value, name]) => (
+                <option key={value} value={value}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </Property>
+          <Property label="Sprint">
+            <Choice value={item.sprint_id} options={sprints} none="Backlog" onChoose={(id) => save({ sprint_id: id })} />
+          </Property>
+          {project.teams.length > 1 && (
+            <Property label="Team">
+              <Choice value={item.team_id} options={project.teams} onChoose={(id) => save({ team_id: id! })} />
+            </Property>
+          )}
+          <Property label="Parent">
+            <Choice
+              value={item.parent_id}
+              options={possibleParents.map((parent) => ({ id: parent.id, name: `${parent.key} ${parent.title}` }))}
+              none="None"
+              onChoose={(id) => save({ parent_id: id })}
+            />
+          </Property>
+          <Property label="Points">
+            <SavedNumber key={`points ${item.points}`} value={item.points} onSave={(points) => save({ points })} />
+          </Property>
+          <Property label="Hours">
+            <SavedNumber key={`hours ${item.hours}`} value={item.hours} onSave={(hours) => save({ hours })} />
+          </Property>
+          <Property label="Skill needed">
+            <Choice value={item.skill_id} options={skills} none="Any" onChoose={(id) => save({ skill_id: id })} />
+          </Property>
+          <Property label="Starts">
+            <SavedDate key={`start ${item.start_date}`} value={item.start_date} onSave={(start_date) => save({ start_date })} />
+          </Property>
+          <Property label="Due">
+            <SavedDate key={`due ${item.due_date}`} value={item.due_date} onSave={(due_date) => save({ due_date })} />
+          </Property>
+        </div>
+        {project.labels.length > 0 && (
+          <div className="label-choices" role="group" aria-label="Labels">
+            {project.labels.map((label) => {
+              const on = item.label_ids.includes(label.id);
+              const label_ids = on ? item.label_ids.filter((id) => id !== label.id) : [...item.label_ids, label.id];
+              return (
+                <button key={label.id} type="button" className="label" aria-pressed={on} onClick={() => save({ label_ids })}>
+                  <span className="dot" style={{ background: label.colour }} /> {label.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <h3>Description</h3>
+        <SavedText
+          key={`description ${item.description}`}
+          label="Description"
+          multiline
+          placeholder={canEdit ? "Add more detail" : "No description"}
+          value={item.description}
+          onSave={(description) => save({ description })}
+        />
+      </fieldset>
+
+      {children.length > 0 && (
+        <>
+          <h3>Contains</h3>
+          <ul className="rows">
+            {children.map((child) => (
+              <li key={child.id}>
+                <Link className="row" href={withItem(child.key)}>
+                  <TypeIcon type={child.type} />
+                  <span className="key">{child.key}</span>
+                  <span className="title">{child.title}</span>
+                  <span className="tag">{project.states.find((state) => state.id === child.state_id)?.name}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h3>Files</h3>
+      <ul className="files">
+        {item.attachments.map((file) => (
+          <li key={file.id}>
+            <a href={`/api/attachments/${file.id}`}>{file.name}</a>
+            <span className="muted">
+              {formatSize(file.size)}, {file.user_name}
+            </span>
+            {canEdit && (isAdmin || file.user_id === account.id) && (
+              <ConfirmButton
+                label="Delete file"
+                question={`Delete ${file.name}? This can't be undone.`}
+                onConfirm={() => attempt(() => api("DELETE", `/attachments/${file.id}`))}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+      {canEdit && (
+        <label className="file-button">
+          Attach files
+          <input
+            type="file"
+            multiple
+            onChange={(event) => {
+              const files = [...(event.target.files ?? [])];
+              event.target.value = "";
+              void attempt(async () => {
+                for (const file of files) {
+                  if (file.size > 50 * 1024 * 1024) throw new Error(`${file.name} is over the 50 MB limit.`);
+                  await api("POST", `/items/${item.id}/attachments?name=${encodeURIComponent(file.name)}`, file);
+                }
+              });
+            }}
+          />
+        </label>
+      )}
+
+      <h3>Comments</h3>
+      {item.comments.map((comment) => (
+        <CommentView
+          key={comment.id}
+          comment={comment}
+          canChange={canEdit && comment.user_id === account.id}
+          canDelete={canEdit && (isAdmin || comment.user_id === account.id)}
+          attempt={attempt}
+        />
+      ))}
+      {canEdit && (
+        <Form
+          submit="Comment"
+          clearAfter
+          onSubmit={async (data) => {
+            await api("POST", `/items/${item.id}/comments`, { body: textFrom(data, "body") });
+            await reload();
+          }}
+        >
+          <textarea name="body" required rows={3} aria-label="New comment" placeholder="Write a comment" />
+        </Form>
+      )}
+
+      <h3>History</h3>
+      <ul className="activity">
+        {item.activity.map((entry) => (
+          <li key={entry.id}>
+            <strong>{entry.user_name}</strong> {describe(entry)} <time className="muted">{formatTime(entry.created_at)}</time>
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+function CommentView(props: {
+  comment: Comment;
+  canChange: boolean;
+  canDelete: boolean;
+  attempt: (action: () => Promise<unknown>) => Promise<void>;
+}) {
+  const { comment, attempt } = props;
+  const [editing, setEditing] = useState(false);
+  return (
+    <article className="comment">
+      <header>
+        <Avatar name={comment.user_name} /> <strong>{comment.user_name}</strong>
+        <span className="muted">
+          {formatTime(comment.created_at)}
+          {comment.edited_at && " (edited)"}
+        </span>
+        <span className="space" />
+        {props.canChange && !editing && (
+          <button className="quiet" onClick={() => setEditing(true)}>
+            Edit
+          </button>
+        )}
+        {props.canDelete && !editing && (
+          <ConfirmButton
+            label="Delete comment"
+            question="Delete this comment? This can't be undone."
+            onConfirm={() => attempt(() => api("DELETE", `/comments/${comment.id}`))}
+          />
+        )}
+      </header>
+      {editing ? (
+        <Form
+          submit="Save"
+          onCancel={() => setEditing(false)}
+          onSubmit={async (data) => {
+            await attempt(() => api("PATCH", `/comments/${comment.id}`, { body: textFrom(data, "body") }));
+            setEditing(false);
+          }}
+        >
+          <textarea name="body" required rows={3} aria-label="Edit comment" defaultValue={comment.body} />
+        </Form>
+      ) : (
+        <p className="plain-text">{comment.body}</p>
+      )}
+    </article>
+  );
+}
+
+function Property({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="property">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Choice(props: { value: number | null; options: Named[]; none?: string; onChoose: (id: number | null) => void }) {
+  return (
+    <select value={props.value ?? ""} onChange={(event) => props.onChoose(event.target.value ? Number(event.target.value) : null)}>
+      {props.none && <option value="">{props.none}</option>}
+      {props.options.map((option) => (
+        <option key={option.id} value={option.id}>
+          {option.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+// These inputs save when someone moves on from them, rather than on every key press.
+// Their `key` includes the saved value, so they start afresh when it changes.
+
+function SavedText(props: {
+  label: string;
+  value: string;
+  onSave: (value: string) => void;
+  multiline?: boolean;
+  className?: string;
+  placeholder?: string;
+}) {
+  const [text, setText] = useState(props.value);
+  const common = {
+    "aria-label": props.label,
+    className: props.className,
+    placeholder: props.placeholder,
+    value: text,
+    onBlur: () => {
+      if (text !== props.value) props.onSave(text);
+    },
+  };
+  return props.multiline ? (
+    <textarea {...common} rows={Math.min(20, Math.max(4, text.split("\n").length + 1))} onChange={(event) => setText(event.target.value)} />
+  ) : (
+    <input {...common} maxLength={300} onChange={(event) => setText(event.target.value)} />
+  );
+}
+
+function SavedNumber({ value, onSave }: { value: number | null; onSave: (value: number | null) => void }) {
+  const [text, setText] = useState(value === null ? "" : String(value));
+  return (
+    <input
+      type="number"
+      min="0"
+      step="any"
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={() => {
+        const next = text === "" ? null : Number(text);
+        if (next !== value) onSave(next);
+      }}
+    />
+  );
+}
+
+function SavedDate({ value, onSave }: { value: string | null; onSave: (value: string | null) => void }) {
+  const [text, setText] = useState(value ?? "");
+  return (
+    <input
+      type="date"
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={() => {
+        if (text !== (value ?? "")) onSave(text || null);
+      }}
+    />
+  );
+}

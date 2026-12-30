@@ -45,7 +45,7 @@ pub fn restore(file: &Path, data_dir: &Path) -> Result<()> {
         )
         .into());
     }
-    std::fs::create_dir_all(data_dir.join(FILES_FOLDER))?;
+    db::create_folders(data_dir)?;
     let temporary = data_dir.join("restore.tmp");
     let mut found_database = false;
 
