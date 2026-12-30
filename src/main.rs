@@ -1,0 +1,99 @@
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use project_hub::{AppState, api, backup};
+
+const HELP: &str = "\
+Project Hub
+
+Usage:
+  project-hub serve [options]     Run the server
+  project-hub backup <file>       Save all data to one file
+  project-hub restore <file>      Load a backup into an empty data folder
+
+Options:
+  --data <folder>      Where data is kept (default: data)
+  --listen <address>   Address to serve on (default: 127.0.0.1:8080)
+  --secure-cookies     Use when people reach the server over HTTPS
+";
+
+struct Options {
+    words: Vec<String>,
+    data: PathBuf,
+    listen: String,
+    secure_cookies: bool,
+}
+
+fn read_options() -> Result<Options, String> {
+    let mut options =
+        Options { words: Vec::new(), data: "data".into(), listen: "127.0.0.1:8080".into(), secure_cookies: false };
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().ok_or(format!("{arg} needs a value"));
+        match arg.as_str() {
+            "--data" => options.data = value()?.into(),
+            "--listen" => options.listen = value()?,
+            "--secure-cookies" => options.secure_cookies = true,
+            "--help" | "-h" => options.words = vec!["help".into()],
+            other if other.starts_with('-') => return Err(format!("unknown option {other}")),
+            _ => options.words.push(arg),
+        }
+    }
+    Ok(options)
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let options = read_options()?;
+    let words: Vec<&str> = options.words.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["serve"] => serve(options).await,
+        ["backup", file] => {
+            let db = project_hub::db::open(&options.data)?;
+            backup::write(&db, &options.data, std::fs::File::create_new(file)?)?;
+            println!("Backup saved to {file}");
+            Ok(())
+        }
+        ["restore", file] => {
+            backup::restore(Path::new(file), &options.data)?;
+            println!("Restored {file} into {}", options.data.display());
+            Ok(())
+        }
+        _ => {
+            print!("{HELP}");
+            Ok(())
+        }
+    }
+}
+
+async fn serve(options: Options) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let app = AppState::new(options.data, options.secure_cookies)?;
+    let listener = tokio::net::TcpListener::bind(&options.listen).await?;
+    println!("Project Hub is running at http://{}", listener.local_addr()?);
+    axum::serve(listener, api::router(app)).with_graceful_shutdown(stop_signal()).await?;
+    Ok(())
+}
+
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = terminate.recv() => return,
+                _ = tokio::signal::ctrl_c() => return,
+            }
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(problem) => {
+            eprintln!("project-hub: {problem}");
+            ExitCode::FAILURE
+        }
+    }
+}

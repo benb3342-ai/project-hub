@@ -1,0 +1,221 @@
+//! First-time setup, signing in and out, and managing people's accounts.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::header::SET_COOKIE;
+use axum::http::request::Parts;
+use axum::response::{AppendHeaders, IntoResponse};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{in_background, required_text};
+use crate::auth::{self, User};
+use crate::error::{Result, conflict, invalid, not_found, unauthorised};
+use crate::{App, db};
+
+const PUBLIC_COLUMNS: &str = "id, name, email, is_admin, is_active";
+
+#[derive(Deserialize)]
+pub struct NewUser {
+    name: String,
+    email: String,
+    password: String,
+    #[serde(default)]
+    is_admin: bool,
+}
+
+#[derive(Deserialize)]
+pub struct Credentials {
+    email: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+pub struct PasswordChange {
+    current: String,
+    new: String,
+}
+
+#[derive(Deserialize)]
+pub struct UserChanges {
+    name: Option<String>,
+    email: Option<String>,
+    password: Option<String>,
+    is_admin: Option<bool>,
+    is_active: Option<bool>,
+}
+
+fn clean_email(email: &str) -> Result<String> {
+    let email = required_text(email, "The email address", 200)?;
+    if !email.contains('@') || email.contains(char::is_whitespace) {
+        return Err(invalid("That doesn't look like an email address."));
+    }
+    Ok(email)
+}
+
+fn insert_user(db: &Connection, name: &str, email: &str, hash: &str, is_admin: bool) -> Result<i64> {
+    if db::exists(db, "SELECT 1 FROM users WHERE email = ?", [email])? {
+        return Err(conflict("Someone already has that email address."));
+    }
+    db.execute(
+        &format!(
+            "INSERT INTO users (name, email, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?, {})",
+            db::NOW
+        ),
+        params![name, email, hash, is_admin],
+    )?;
+    Ok(db.last_insert_rowid())
+}
+
+fn needs_setup(db: &Connection) -> Result<bool> {
+    Ok(!db::exists(db, "SELECT 1 FROM users", [])?)
+}
+
+pub async fn status(State(app): State<App>) -> Result<Json<Value>> {
+    Ok(Json(json!({ "needs_setup": needs_setup(&app.db())? })))
+}
+
+/// Creates the first administrator. It only works while there are no accounts.
+pub async fn setup(State(app): State<App>, Json(new): Json<NewUser>) -> Result<impl IntoResponse> {
+    let name = required_text(&new.name, "The name", 100)?;
+    let email = clean_email(&new.email)?;
+    if !needs_setup(&app.db())? {
+        return Err(conflict("Project Hub has already been set up."));
+    }
+    let hash = in_background(move || auth::hash_password(&new.password)).await??;
+    let id = {
+        let mut db = app.db();
+        let tx = db.transaction()?;
+        // Check again now we hold the database, in case two people did this at once.
+        if !needs_setup(&tx)? {
+            return Err(conflict("Project Hub has already been set up."));
+        }
+        let id = insert_user(&tx, &name, &email, &hash, true)?;
+        tx.commit()?;
+        id
+    };
+    let cookie = app.start_session(id)?;
+    Ok((AppendHeaders([(SET_COOKIE, cookie)]), Json(json!({ "ok": true }))))
+}
+
+pub async fn login(State(app): State<App>, Json(given): Json<Credentials>) -> Result<impl IntoResponse> {
+    app.count_login_attempt(&given.email)?;
+    let account: Option<(i64, String)> = app
+        .db()
+        .query_row("SELECT id, password_hash FROM users WHERE email = ? AND is_active", [given.email.trim()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .optional()?;
+    let (id, hash) = account.unzip();
+    let correct = in_background(move || auth::password_matches(&given.password, hash.as_deref())).await?;
+    let Some(id) = id.filter(|_| correct) else {
+        return Err(unauthorised("That email address and password don't match."));
+    };
+    app.clear_failed_logins(&given.email);
+    let cookie = app.start_session(id)?;
+    Ok((AppendHeaders([(SET_COOKIE, cookie)]), Json(json!({ "ok": true }))))
+}
+
+pub async fn logout(State(app): State<App>, parts: Parts) -> Result<impl IntoResponse> {
+    if let Some(token) = auth::session_token(&parts) {
+        app.db().execute("DELETE FROM sessions WHERE token_hash = ?", [auth::hash_token(&token)])?;
+    }
+    Ok((AppendHeaders([(SET_COOKIE, app.expired_cookie())]), Json(json!({ "ok": true }))))
+}
+
+pub async fn me(State(app): State<App>, user: User) -> Result<Json<Value>> {
+    let sql = format!("SELECT {PUBLIC_COLUMNS} FROM users WHERE id = ?");
+    Ok(Json(db::row(&app.db(), &sql, [user.id])?.ok_or_else(|| not_found("Your account"))?))
+}
+
+pub async fn change_password(
+    State(app): State<App>,
+    user: User,
+    Json(change): Json<PasswordChange>,
+) -> Result<impl IntoResponse> {
+    let limit_name = format!("password change for user {}", user.id);
+    app.count_login_attempt(&limit_name)?;
+    let stored: Option<String> = db::value(&app.db(), "SELECT password_hash FROM users WHERE id = ?", [user.id])?;
+    let correct = in_background(move || auth::password_matches(&change.current, stored.as_deref())).await?;
+    if !correct {
+        return Err(invalid("Your current password isn't right."));
+    }
+    app.clear_failed_logins(&limit_name);
+    let hash = in_background(move || auth::hash_password(&change.new)).await??;
+    {
+        let mut db = app.db();
+        let tx = db.transaction()?;
+        tx.execute("UPDATE users SET password_hash = ? WHERE id = ?", params![hash, user.id])?;
+        // Sign out every other device, in case the old password had leaked.
+        tx.execute("DELETE FROM sessions WHERE user_id = ?", [user.id])?;
+        tx.commit()?;
+    }
+    let cookie = app.start_session(user.id)?;
+    Ok((AppendHeaders([(SET_COOKIE, cookie)]), Json(json!({ "ok": true }))))
+}
+
+/// Everyone can see names, so they can add people to projects.
+/// Only administrators see email addresses and account settings.
+pub async fn list_users(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
+    let sql = if user.is_admin {
+        format!("SELECT {PUBLIC_COLUMNS} FROM users ORDER BY name COLLATE NOCASE")
+    } else {
+        "SELECT id, name FROM users WHERE is_active ORDER BY name COLLATE NOCASE".to_owned()
+    };
+    Ok(Json(db::rows(&app.db(), &sql, [])?))
+}
+
+pub async fn create_user(State(app): State<App>, user: User, Json(new): Json<NewUser>) -> Result<Json<Value>> {
+    user.require_admin()?;
+    let name = required_text(&new.name, "The name", 100)?;
+    let email = clean_email(&new.email)?;
+    let hash = in_background(move || auth::hash_password(&new.password)).await??;
+    let id = insert_user(&app.db(), &name, &email, &hash, new.is_admin)?;
+    Ok(Json(json!({ "id": id })))
+}
+
+pub async fn update_user(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(changes): Json<UserChanges>,
+) -> Result<Json<Value>> {
+    user.require_admin()?;
+    if id == user.id && (changes.is_admin == Some(false) || changes.is_active == Some(false)) {
+        return Err(invalid("You can't remove your own access. Ask another administrator."));
+    }
+    let hash = match changes.password {
+        Some(password) => Some(in_background(move || auth::hash_password(&password)).await??),
+        None => None,
+    };
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    if !db::exists(&tx, "SELECT 1 FROM users WHERE id = ?", [id])? {
+        return Err(not_found("That person"));
+    }
+    if let Some(name) = changes.name {
+        tx.execute("UPDATE users SET name = ? WHERE id = ?", params![required_text(&name, "The name", 100)?, id])?;
+    }
+    if let Some(email) = changes.email {
+        let email = clean_email(&email)?;
+        if db::exists(&tx, "SELECT 1 FROM users WHERE email = ? AND id <> ?", params![email, id])? {
+            return Err(conflict("Someone already has that email address."));
+        }
+        tx.execute("UPDATE users SET email = ? WHERE id = ?", params![email, id])?;
+    }
+    if let Some(is_admin) = changes.is_admin {
+        tx.execute("UPDATE users SET is_admin = ? WHERE id = ?", params![is_admin, id])?;
+    }
+    if let Some(is_active) = changes.is_active {
+        tx.execute("UPDATE users SET is_active = ? WHERE id = ?", params![is_active, id])?;
+    }
+    if let Some(hash) = &hash {
+        tx.execute("UPDATE users SET password_hash = ? WHERE id = ?", params![hash, id])?;
+    }
+    if id != user.id && (hash.is_some() || changes.is_active == Some(false)) {
+        tx.execute("DELETE FROM sessions WHERE user_id = ?", [id])?;
+    }
+    tx.commit()?;
+    Ok(Json(json!({ "ok": true })))
+}

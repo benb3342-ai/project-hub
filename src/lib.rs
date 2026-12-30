@@ -1,0 +1,46 @@
+//! Project Hub: project planning for small teams, in one program.
+//!
+//! - `api` holds the request handlers, one file per subject.
+//! - `auth` covers passwords, sessions and permissions.
+//! - `db` opens and upgrades the SQLite database.
+//! - `backup` saves and restores everything as a single file.
+//! - `web` serves the web interface, which is built into the program.
+
+pub mod api;
+pub mod auth;
+pub mod backup;
+pub mod db;
+pub mod error;
+pub mod web;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
+
+use rusqlite::Connection;
+
+pub type App = Arc<AppState>;
+
+pub struct AppState {
+    /// One shared connection. Queries take well under a millisecond, so
+    /// taking turns is simple and fast enough for the teams we aim at.
+    db: Mutex<Connection>,
+    pub data_dir: PathBuf,
+    /// Set when the tool is served over HTTPS.
+    pub secure_cookies: bool,
+    /// Recent failed sign-ins for each email address.
+    pub failed_logins: Mutex<HashMap<String, Vec<Instant>>>,
+}
+
+impl AppState {
+    pub fn new(data_dir: PathBuf, secure_cookies: bool) -> Result<App, Box<dyn std::error::Error + Send + Sync>> {
+        let db = db::open(&data_dir)?;
+        Ok(Arc::new(AppState { db: Mutex::new(db), data_dir, secure_cookies, failed_logins: Mutex::default() }))
+    }
+
+    pub fn db(&self) -> MutexGuard<'_, Connection> {
+        // A panic elsewhere rolls its transaction back, so the connection stays usable.
+        self.db.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}

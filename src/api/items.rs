@@ -1,0 +1,551 @@
+//! Work items: creating, changing, ranking and discussing them.
+
+use axum::Json;
+use axum::extract::{Path, Query, State};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use super::{check_date_order, optional_date, required_text, sprints};
+use crate::auth::{Role, User, require_role};
+use crate::error::{Result, forbidden, internal, invalid, not_found};
+use crate::{App, db};
+
+/// What lists and boards show for each work item.
+const SUMMARY: &str = "
+    SELECT items.id, projects.key || '-' || number AS key, type, title, priority, points, hours,
+           start_date, due_date, state_id, team_id, sprint_id, parent_id, assignee_id, skill_id,
+           items.created_at, updated_at,
+           (SELECT group_concat(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids
+    FROM items JOIN projects ON projects.id = items.project_id";
+
+pub fn project_of_item(db: &Connection, item_id: i64) -> Result<i64> {
+    db::value(db, "SELECT project_id FROM items WHERE id = ?", [item_id])?.ok_or_else(|| not_found("That work item"))
+}
+
+/// Adds a line to a work item's history.
+pub fn record(
+    db: &Connection,
+    item_id: i64,
+    user_id: i64,
+    field: &str,
+    old: Option<&str>,
+    new: Option<&str>,
+) -> Result<()> {
+    db.prepare_cached(&format!(
+        "INSERT INTO activity (item_id, user_id, field, old_value, new_value, created_at)
+         VALUES (?, ?, ?, ?, ?, {})",
+        db::NOW
+    ))?
+    .execute(params![item_id, user_id, field, old, new])?;
+    Ok(())
+}
+
+/// Turns the "1,2,3" that SQLite gives us into a proper list.
+fn split_label_ids(items: &mut [Value]) {
+    for item in items {
+        let ids: Vec<i64> =
+            item["label_ids"].as_str().unwrap_or_default().split(',').filter_map(|id| id.parse().ok()).collect();
+        item["label_ids"] = json!(ids);
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Search {
+    #[serde(default)]
+    q: String,
+}
+
+pub async fn list(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Query(search): Query<Search>,
+) -> Result<Json<Vec<Value>>> {
+    let db = app.db();
+    require_role(&db, &user, project_id, Role::Viewer)?;
+    let text = search.q.trim();
+    // instr() treats what was typed as plain text, so % and _ need no special care.
+    let sql = format!(
+        "{SUMMARY} WHERE items.project_id = ?1
+           AND (?2 = '' OR instr(lower(title), lower(?2)) OR instr(lower(items.description), lower(?2))
+                OR projects.key || '-' || number = upper(?2))
+         ORDER BY rank, items.id"
+    );
+    let mut items = db::rows(&db, &sql, params![project_id, text])?;
+    split_label_ids(&mut items);
+    Ok(Json(items))
+}
+
+pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<String>) -> Result<Json<Value>> {
+    let missing = || not_found("That work item");
+    let (project_key, number) = key.rsplit_once('-').ok_or_else(missing)?;
+    let number: i64 = number.parse().map_err(|_| missing())?;
+    let db = app.db();
+    let (id, project_id): (i64, i64) = db
+        .query_row(
+            "SELECT items.id, project_id FROM items JOIN projects ON projects.id = project_id
+             WHERE key = ? AND number = ?",
+            params![project_key.to_uppercase(), number],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .ok_or_else(missing)?;
+    require_role(&db, &user, project_id, Role::Viewer)?;
+    Ok(Json(full_item(&db, id)?))
+}
+
+/// A work item with everything its side panel shows.
+fn full_item(db: &Connection, id: i64) -> Result<Value> {
+    let mut found = db::rows(db, &format!("{SUMMARY} WHERE items.id = ?"), [id])?;
+    split_label_ids(&mut found);
+    let mut item = found.pop().ok_or_else(|| not_found("That work item"))?;
+    item["description"] = json!(db::value::<String>(db, "SELECT description FROM items WHERE id = ?", [id])?);
+    item["created_by_name"] = json!(db::value::<String>(
+        db,
+        "SELECT name FROM users WHERE id = (SELECT created_by FROM items WHERE id = ?)",
+        [id],
+    )?);
+    item["comments"] = json!(db::rows(
+        db,
+        "SELECT comments.id, user_id, name AS user_name, body, comments.created_at, edited_at
+         FROM comments JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY comments.id",
+        [id],
+    )?);
+    item["attachments"] = json!(db::rows(
+        db,
+        "SELECT attachments.id, user_id, users.name AS user_name, attachments.name, size, attachments.created_at
+         FROM attachments JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY attachments.id",
+        [id],
+    )?);
+    item["activity"] = json!(db::rows(
+        db,
+        "SELECT activity.id, name AS user_name, field, old_value, new_value, activity.created_at
+         FROM activity JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY activity.id DESC",
+        [id],
+    )?);
+    Ok(item)
+}
+
+/// Creates a work item. The body holds a title, and any other fields that `update` accepts.
+pub async fn create(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Json(mut fields): Json<Map<String, Value>>,
+) -> Result<Json<Value>> {
+    let title = match fields.remove("title") {
+        Some(Value::String(title)) => required_text(&title, "The title", 300)?,
+        _ => return Err(invalid("The title can't be empty.")),
+    };
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    require_role(&tx, &user, project_id, Role::Member)?;
+    tx.execute(
+        &format!(
+            "INSERT INTO items (project_id, number, title, rank, state_id, team_id, created_by, created_at, updated_at)
+             SELECT id, next_number, ?2,
+                    (SELECT coalesce(max(rank), 0) + 1 FROM items WHERE project_id = ?1),
+                    (SELECT id FROM states WHERE project_id = ?1 AND category NOT IN ('done', 'cancelled')
+                     ORDER BY position LIMIT 1),
+                    (SELECT min(id) FROM teams WHERE project_id = ?1),
+                    ?3, {now}, {now}
+             FROM projects WHERE id = ?1",
+            now = db::NOW
+        ),
+        params![project_id, title, user.id],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.execute("UPDATE projects SET next_number = next_number + 1 WHERE id = ?", [project_id])?;
+    record(&tx, id, user.id, "created", None, None)?;
+    apply_changes(&tx, &user, id, fields, History::Skip)?;
+    let item = full_item(&tx, id)?;
+    tx.commit()?;
+    Ok(Json(item))
+}
+
+/// Changes any of a work item's fields. Fields left out stay as they are.
+pub async fn update(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(fields): Json<Map<String, Value>>,
+) -> Result<Json<Value>> {
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    require_role(&tx, &user, project_of_item(&tx, id)?, Role::Member)?;
+    apply_changes(&tx, &user, id, fields, History::Record)?;
+    let item = full_item(&tx, id)?;
+    tx.commit()?;
+    Ok(Json(item))
+}
+
+pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let stored_names: Vec<String> = {
+        let mut db = app.db();
+        let tx = db.transaction()?;
+        let project_id = project_of_item(&tx, id)?;
+        require_role(&tx, &user, project_id, Role::Admin)?;
+        let names = tx
+            .prepare("SELECT stored_name FROM attachments WHERE item_id = ?")?
+            .query_map([id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        tx.execute("DELETE FROM items WHERE id = ?", [id])?;
+        sprints::snapshot_active(&tx, project_id)?;
+        tx.commit()?;
+        names
+    };
+    for name in stored_names {
+        let _ = std::fs::remove_file(app.data_dir.join(db::FILES_FOLDER).join(name));
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum History {
+    Record,
+    Skip,
+}
+
+/// Higher levels can hold lower ones: an epic holds features, stories, bugs and tasks.
+fn level(item_type: &str) -> Option<u8> {
+    match item_type {
+        "epic" => Some(0),
+        "feature" => Some(1),
+        "story" | "bug" => Some(2),
+        "task" => Some(3),
+        _ => None,
+    }
+}
+
+/// The one place work items are changed, so the rules and the history always apply.
+pub fn apply_changes(
+    db: &Connection,
+    user: &User,
+    id: i64,
+    mut fields: Map<String, Value>,
+    history: History,
+) -> Result<()> {
+    let project_id = project_of_item(db, id)?;
+    let current = db::row(db, "SELECT * FROM items WHERE id = ?", [id])?.ok_or_else(|| not_found("That work item"))?;
+
+    // A sprint belongs to a team, so the two must agree.
+    if let Some(sprint_id) = fields.get("sprint_id").and_then(Value::as_i64) {
+        let team: Option<i64> = db::value(
+            db,
+            "SELECT team_id FROM sprints WHERE id = ? AND project_id = ? AND status <> 'completed'",
+            [sprint_id, project_id],
+        )?;
+        let team = team.ok_or_else(|| invalid("Choose a sprint that hasn't finished."))?;
+        fields.insert("team_id".into(), json!(team));
+    } else if fields.get("team_id").is_some_and(|team| *team != current["team_id"]) {
+        fields.insert("sprint_id".into(), Value::Null);
+    }
+
+    let mut changed = false;
+    for (field, given) in &fields {
+        if field == "label_ids" {
+            changed |= change_labels(db, user, id, project_id, given, history)?;
+            continue;
+        }
+        let new = checked_value(db, project_id, field, given)?;
+        let old = &current[field.as_str()];
+        // Compare as numbers so that 3 and 3.0 count as the same.
+        if *old == new || (old.is_number() && old.as_f64() == new.as_f64()) {
+            continue;
+        }
+        changed = true;
+        // `checked_value` has already refused any name that isn't one of our columns.
+        db.prepare_cached(&format!("UPDATE items SET {field} = ? WHERE id = ?"))?.execute(params![to_sql(&new), id])?;
+        if history == History::Record {
+            let (old, new) = if field == "description" {
+                (None, None)
+            } else {
+                (readable(db, field, old)?, readable(db, field, &new)?)
+            };
+            record(db, id, user.id, field, old.as_deref(), new.as_deref())?;
+        }
+    }
+    if changed {
+        check_dates_and_family(db, id)?;
+        db.execute(&format!("UPDATE items SET updated_at = {} WHERE id = ?", db::NOW), [id])?;
+        sprints::snapshot_active(db, project_id)?;
+    }
+    Ok(())
+}
+
+/// Checks a new value for a field, and returns it in the form we store.
+fn checked_value(db: &Connection, project_id: i64, field: &str, value: &Value) -> Result<Value> {
+    let one_of = |allowed: &[&str]| match value.as_str() {
+        Some(text) if allowed.contains(&text) => Ok(value.clone()),
+        _ => Err(invalid(format!("That isn't a {field} we recognise."))),
+    };
+    // Checks that something chosen from a list exists and belongs to this project.
+    let reference = |sql: &str, what: &str| match value {
+        Value::Null => Ok(Value::Null),
+        _ => match value.as_i64() {
+            Some(id) if db::exists(db, sql, [id, project_id])? => Ok(json!(id)),
+            _ => Err(invalid(format!("That {what} isn't available in this project."))),
+        },
+    };
+    let required = |checked: Value| {
+        if checked.is_null() {
+            Err(invalid(format!("Choose a {}.", field.trim_end_matches("_id"))))
+        } else {
+            Ok(checked)
+        }
+    };
+    match field {
+        "title" => Ok(json!(required_text(value.as_str().unwrap_or_default(), "The title", 300)?)),
+        "description" => match value.as_str() {
+            Some(text) if text.len() <= 200_000 => Ok(value.clone()),
+            Some(_) => Err(invalid("The description is too long.")),
+            None => Err(invalid("The description must be text.")),
+        },
+        "type" => one_of(&["epic", "feature", "story", "bug", "task"]),
+        "priority" => one_of(&["urgent", "high", "medium", "low", "none"]),
+        "points" | "hours" => match value {
+            Value::Null => Ok(Value::Null),
+            _ => match value.as_f64() {
+                Some(number) if (0.0..=100_000.0).contains(&number) => Ok(json!(number)),
+                _ => Err(invalid(format!("The {field} must be a number, 0 or more."))),
+            },
+        },
+        "start_date" | "due_date" => Ok(json!(optional_date(value)?)),
+        "state_id" => required(reference("SELECT 1 FROM states WHERE id = ? AND project_id = ?", "column")?),
+        "team_id" => required(reference("SELECT 1 FROM teams WHERE id = ? AND project_id = ?", "team")?),
+        "sprint_id" => reference("SELECT 1 FROM sprints WHERE id = ? AND project_id = ?", "sprint"),
+        "parent_id" => reference("SELECT 1 FROM items WHERE id = ? AND project_id = ?", "parent"),
+        "assignee_id" => {
+            reference("SELECT 1 FROM memberships WHERE user_id = ? AND project_id = ? AND role <> 'viewer'", "person")
+        }
+        "skill_id" => reference("SELECT 1 FROM skills WHERE id = ?1 AND ?2 IS NOT NULL", "skill"),
+        _ => Err(invalid(format!("Work items have no field called {field}."))),
+    }
+}
+
+/// Rules that depend on several fields at once, checked after they have all been saved.
+fn check_dates_and_family(db: &Connection, id: i64) -> Result<()> {
+    let (item_type, start, due, parent_type): (String, Option<String>, Option<String>, Option<String>) = db.query_row(
+        "SELECT items.type, items.start_date, items.due_date, parents.type
+         FROM items LEFT JOIN items AS parents ON parents.id = items.parent_id WHERE items.id = ?",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    check_date_order(start.as_deref(), due.as_deref())?;
+    // A parent is always a higher level than its children, which also rules out loops.
+    if let Some(parent_type) = parent_type
+        && level(&parent_type) >= level(&item_type)
+    {
+        return Err(invalid(format!("A {item_type} can't go inside a {parent_type}.")));
+    }
+    let mut children = db.prepare_cached("SELECT DISTINCT type FROM items WHERE parent_id = ?")?;
+    for child_type in children.query_map([id], |row| row.get::<_, String>(0))? {
+        let child_type = child_type?;
+        if level(&item_type) >= level(&child_type) {
+            return Err(invalid(format!("This holds a {child_type}, so it can't become a {item_type}.")));
+        }
+    }
+    Ok(())
+}
+
+fn change_labels(
+    db: &Connection,
+    user: &User,
+    id: i64,
+    project_id: i64,
+    given: &Value,
+    history: History,
+) -> Result<bool> {
+    let mut new: Vec<i64> =
+        serde_json::from_value(given.clone()).map_err(|_| invalid("Labels must be a list of numbers."))?;
+    new.sort_unstable();
+    new.dedup();
+    let names = || -> Result<Option<String>> {
+        Ok(db::value(
+            db,
+            "SELECT group_concat(name, ', ' ORDER BY name)
+             FROM item_labels JOIN labels ON labels.id = label_id WHERE item_id = ?",
+            [id],
+        )?
+        .flatten())
+    };
+    let old_names = names()?;
+    db.execute("DELETE FROM item_labels WHERE item_id = ?", [id])?;
+    for label_id in new {
+        let added = db.execute(
+            "INSERT INTO item_labels (item_id, label_id) SELECT ?, id FROM labels WHERE id = ? AND project_id = ?",
+            [id, label_id, project_id],
+        )?;
+        if added == 0 {
+            return Err(invalid("That label isn't available in this project."));
+        }
+    }
+    let new_names = names()?;
+    let changed = old_names != new_names;
+    if changed && history == History::Record {
+        record(db, id, user.id, "labels", old_names.as_deref(), new_names.as_deref())?;
+    }
+    Ok(changed)
+}
+
+fn to_sql(value: &Value) -> rusqlite::types::Value {
+    match value {
+        Value::Number(number) if number.is_i64() => number.as_i64().into(),
+        Value::Number(number) => number.as_f64().into(),
+        Value::String(text) => text.clone().into(),
+        _ => rusqlite::types::Value::Null,
+    }
+}
+
+/// How a value reads in the history: names rather than numbers.
+fn readable(db: &Connection, field: &str, value: &Value) -> Result<Option<String>> {
+    let sql = match field {
+        "state_id" => "SELECT name FROM states WHERE id = ?",
+        "team_id" => "SELECT name FROM teams WHERE id = ?",
+        "sprint_id" => "SELECT name FROM sprints WHERE id = ?",
+        "assignee_id" => "SELECT name FROM users WHERE id = ?",
+        "skill_id" => "SELECT name FROM skills WHERE id = ?",
+        "parent_id" => {
+            "SELECT key || '-' || number || ' ' || title FROM items
+             JOIN projects ON projects.id = project_id WHERE items.id = ?"
+        }
+        _ => {
+            return Ok(match value {
+                Value::Null => None,
+                Value::String(text) => Some(text.clone()),
+                Value::Number(number) => number.as_f64().map(|number| number.to_string()),
+                other => Some(other.to_string()),
+            });
+        }
+    };
+    match value.as_i64() {
+        Some(id) => Ok(db::value(db, sql, [id])?),
+        None => Ok(None),
+    }
+}
+
+/// Where a dragged card landed.
+#[derive(Deserialize)]
+pub struct Move {
+    /// The card it was dropped in front of, or nothing for the end of the list.
+    before_id: Option<i64>,
+    /// Other fields that changed with the move, such as `state_id` or `sprint_id`.
+    #[serde(default)]
+    changes: Map<String, Value>,
+}
+
+pub async fn move_item(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(to): Json<Move>,
+) -> Result<Json<Value>> {
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let project_id = project_of_item(&tx, id)?;
+    require_role(&tx, &user, project_id, Role::Member)?;
+    apply_changes(&tx, &user, id, to.changes, History::Record)?;
+    if to.before_id != Some(id) {
+        let rank = match rank_before(&tx, project_id, id, to.before_id)? {
+            Some(rank) => rank,
+            // Repeated moves into the same gap eventually use it up, so space everything out again.
+            None => {
+                tx.execute(
+                    "UPDATE items SET rank = spaced.position FROM
+                       (SELECT id, row_number() OVER (ORDER BY rank, id) AS position
+                        FROM items WHERE project_id = ?1) AS spaced
+                     WHERE items.id = spaced.id",
+                    [project_id],
+                )?;
+                rank_before(&tx, project_id, id, to.before_id)?.ok_or_else(|| internal("no room to rank item"))?
+            }
+        };
+        tx.execute("UPDATE items SET rank = ? WHERE id = ?", params![rank, id])?;
+    }
+    tx.commit()?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// A rank that sorts just before another item, or None if there is no space left there.
+fn rank_before(db: &Connection, project_id: i64, moving: i64, before_id: Option<i64>) -> Result<Option<f64>> {
+    let Some(before_id) = before_id else {
+        let last: Option<f64> = db::value(
+            db,
+            "SELECT coalesce(max(rank), 0) FROM items WHERE project_id = ? AND id <> ?",
+            [project_id, moving],
+        )?;
+        return Ok(last.map(|rank| rank + 1.0));
+    };
+    let after: f64 = db::value(db, "SELECT rank FROM items WHERE id = ? AND project_id = ?", [before_id, project_id])?
+        .ok_or_else(|| not_found("The card you dropped this next to"))?;
+    let before: Option<f64> = db::value::<Option<f64>>(
+        db,
+        "SELECT max(rank) FROM items WHERE project_id = ?1 AND id <> ?2 AND id <> ?3
+           AND (rank < ?4 OR (rank = ?4 AND id < ?3))",
+        params![project_id, moving, before_id, after],
+    )?
+    .flatten();
+    let before = before.unwrap_or(after - 2.0);
+    let middle = before + (after - before) / 2.0;
+    Ok((before < middle && middle < after).then_some(middle))
+}
+
+// Comments
+
+#[derive(Deserialize)]
+pub struct CommentText {
+    body: String,
+}
+
+pub async fn add_comment(
+    State(app): State<App>,
+    user: User,
+    Path(item_id): Path<i64>,
+    Json(comment): Json<CommentText>,
+) -> Result<Json<Value>> {
+    let body = required_text(&comment.body, "The comment", 20_000)?;
+    let db = app.db();
+    require_role(&db, &user, project_of_item(&db, item_id)?, Role::Member)?;
+    db.execute(
+        &format!("INSERT INTO comments (item_id, user_id, body, created_at) VALUES (?, ?, ?, {})", db::NOW),
+        params![item_id, user.id, body],
+    )?;
+    Ok(Json(json!({ "id": db.last_insert_rowid() })))
+}
+
+/// Finds a comment and checks the person can still work in its project.
+fn comment_access(db: &Connection, user: &User, id: i64) -> Result<(i64, Role)> {
+    let (item_id, author): (i64, i64) = db
+        .query_row("SELECT item_id, user_id FROM comments WHERE id = ?", [id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?
+        .ok_or_else(|| not_found("That comment"))?;
+    let role = require_role(db, user, project_of_item(db, item_id)?, Role::Member)?;
+    Ok((author, role))
+}
+
+pub async fn edit_comment(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(comment): Json<CommentText>,
+) -> Result<Json<Value>> {
+    let body = required_text(&comment.body, "The comment", 20_000)?;
+    let db = app.db();
+    let (author, _) = comment_access(&db, &user, id)?;
+    if author != user.id {
+        return Err(forbidden("You can only edit your own comments."));
+    }
+    db.execute(&format!("UPDATE comments SET body = ?, edited_at = {} WHERE id = ?", db::NOW), params![body, id])?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+pub async fn delete_comment(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let db = app.db();
+    let (author, role) = comment_access(&db, &user, id)?;
+    if author != user.id && role < Role::Admin {
+        return Err(forbidden("Only the person who wrote a comment, or a project admin, can delete it."));
+    }
+    db.execute("DELETE FROM comments WHERE id = ?", [id])?;
+    Ok(Json(json!({ "ok": true })))
+}

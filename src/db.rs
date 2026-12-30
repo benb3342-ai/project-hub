@@ -1,0 +1,86 @@
+//! Opening the database, upgrading it, and small query helpers.
+
+use std::path::Path;
+
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OptionalExtension, Params};
+use serde_json::{Map, Value, json};
+
+/// Each entry upgrades the database by one version. Only ever add to the end.
+const MIGRATIONS: &[&str] = &[include_str!("schema.sql")];
+
+pub const DATABASE_FILE: &str = "data.db";
+pub const FILES_FOLDER: &str = "files";
+
+/// The current time, as every table stores it (UTC, e.g. 2027-01-04T09:30:00Z).
+pub const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
+
+pub fn open(data_dir: &Path) -> Result<Connection, Box<dyn std::error::Error + Send + Sync>> {
+    std::fs::create_dir_all(data_dir.join(FILES_FOLDER))?;
+    let mut db = Connection::open(data_dir.join(DATABASE_FILE))?;
+    db.pragma_update(None, "journal_mode", "WAL")?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    migrate(&mut db)?;
+    Ok(db)
+}
+
+fn migrate(db: &mut Connection) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let version = schema_version(db)?;
+    if version > MIGRATIONS.len() {
+        return Err("this data was created by a newer version of Project Hub".into());
+    }
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(version) {
+        let tx = db.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", index as i64 + 1)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+pub fn schema_version(db: &Connection) -> rusqlite::Result<usize> {
+    db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0)).map(|version| version as usize)
+}
+
+/// Runs a query and returns each row as a JSON object keyed by column name.
+/// Columns whose names start with `is_` become true or false.
+pub fn rows(db: &Connection, sql: &str, params: impl Params) -> rusqlite::Result<Vec<Value>> {
+    let mut statement = db.prepare_cached(sql)?;
+    let names: Vec<String> = statement.column_names().map(|n| n.to_string()).collect();
+    let mut found = statement.query(params)?;
+    let mut result = Vec::new();
+    while let Some(row) = found.next()? {
+        let mut object = Map::new();
+        for (index, name) in names.iter().enumerate() {
+            let value = match row.get_ref(index)? {
+                ValueRef::Integer(number) if name.starts_with("is_") => json!(number != 0),
+                ValueRef::Integer(number) => json!(number),
+                ValueRef::Real(number) => json!(number),
+                ValueRef::Text(text) => json!(String::from_utf8_lossy(text)),
+                ValueRef::Null | ValueRef::Blob(_) => Value::Null,
+            };
+            object.insert(name.clone(), value);
+        }
+        result.push(Value::Object(object));
+    }
+    Ok(result)
+}
+
+/// Like [`rows`], for a query that finds one row or none.
+pub fn row(db: &Connection, sql: &str, params: impl Params) -> rusqlite::Result<Option<Value>> {
+    Ok(rows(db, sql, params)?.into_iter().next())
+}
+
+/// Reads the first column of the first row, if there is one.
+pub fn value<T: rusqlite::types::FromSql>(
+    db: &Connection,
+    sql: &str,
+    params: impl Params,
+) -> rusqlite::Result<Option<T>> {
+    db.prepare_cached(sql)?.query_row(params, |row| row.get(0)).optional()
+}
+
+/// True if the query finds at least one row.
+pub fn exists(db: &Connection, sql: &str, params: impl Params) -> rusqlite::Result<bool> {
+    db.prepare_cached(sql)?.exists(params)
+}

@@ -1,0 +1,454 @@
+//! Projects and their settings: members, board columns, labels and teams.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use rusqlite::{Connection, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::required_text;
+use crate::auth::{Role, User, require_role};
+use crate::error::{Result, conflict, invalid, not_found};
+use crate::{App, db};
+
+/// The columns a new project starts with.
+const FIRST_STATES: [(&str, &str); 5] = [
+    ("Backlog", "backlog"),
+    ("To do", "todo"),
+    ("In progress", "in_progress"),
+    ("Done", "done"),
+    ("Cancelled", "cancelled"),
+];
+const CATEGORIES: [&str; 5] = ["backlog", "todo", "in_progress", "done", "cancelled"];
+
+#[derive(Deserialize)]
+pub struct NewProject {
+    name: String,
+    key: String,
+    #[serde(default)]
+    description: String,
+}
+
+#[derive(Deserialize)]
+pub struct ProjectChanges {
+    name: Option<String>,
+    description: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct Membership {
+    role: String,
+}
+
+#[derive(Deserialize)]
+pub struct NewState {
+    name: String,
+    category: String,
+}
+
+#[derive(Deserialize)]
+pub struct StateChanges {
+    name: Option<String>,
+    category: Option<String>,
+    /// Where the column should sit, counting from 0.
+    position: Option<usize>,
+}
+
+#[derive(Deserialize)]
+pub struct LabelFields {
+    name: String,
+    colour: String,
+}
+
+#[derive(Deserialize)]
+pub struct NewTeam {
+    name: String,
+}
+
+#[derive(Deserialize)]
+pub struct TeamChanges {
+    name: Option<String>,
+    member_ids: Option<Vec<i64>>,
+}
+
+fn done() -> Result<Json<Value>> {
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Finds which project a state, label or team belongs to.
+/// `table` is always one of our own table names, never something a person typed.
+fn project_of(db: &Connection, table: &str, id: i64, what: &str) -> Result<i64> {
+    db::value(db, &format!("SELECT project_id FROM {table} WHERE id = ?"), [id])?.ok_or_else(|| not_found(what))
+}
+
+pub async fn list(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
+    Ok(Json(db::rows(
+        &app.db(),
+        "SELECT id, name, key, description FROM projects
+         WHERE ?2 OR id IN (SELECT project_id FROM memberships WHERE user_id = ?1)
+         ORDER BY name COLLATE NOCASE",
+        (user.id, user.is_admin),
+    )?))
+}
+
+pub async fn create(State(app): State<App>, user: User, Json(new): Json<NewProject>) -> Result<Json<Value>> {
+    let name = required_text(&new.name, "The project name", 100)?;
+    let key = new.key.trim().to_uppercase();
+    let starts_with_letter = key.starts_with(|c: char| c.is_ascii_uppercase());
+    if !(2..=10).contains(&key.len()) || !starts_with_letter || !key.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(invalid("The key must be 2 to 10 letters or numbers, starting with a letter."));
+    }
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    if db::exists(&tx, "SELECT 1 FROM projects WHERE key = ?", [&key])? {
+        return Err(conflict("Another project already uses that key."));
+    }
+    tx.execute(
+        &format!("INSERT INTO projects (name, key, description, created_at) VALUES (?, ?, ?, {})", db::NOW),
+        params![name, key, new.description.trim()],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.execute("INSERT INTO memberships (project_id, user_id, role) VALUES (?, ?, 'admin')", [id, user.id])?;
+    for (position, (name, category)) in FIRST_STATES.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO states (project_id, name, category, position) VALUES (?, ?, ?, ?)",
+            params![id, name, category, position as i64],
+        )?;
+    }
+    tx.execute("INSERT INTO teams (project_id, name) VALUES (?, 'Main team')", [id])?;
+    tx.execute("INSERT INTO team_members (team_id, user_id) VALUES (?, ?)", [tx.last_insert_rowid(), user.id])?;
+    tx.commit()?;
+    Ok(Json(json!({ "id": id, "key": key })))
+}
+
+/// Everything the screens need to know about a project, apart from its work items.
+pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<String>) -> Result<Json<Value>> {
+    let db = app.db();
+    let mut project =
+        db::row(&db, "SELECT id, name, key, description FROM projects WHERE key = ?", [key.to_uppercase()])?
+            .ok_or_else(|| not_found("That project"))?;
+    let id = project["id"].as_i64().unwrap_or_default();
+    let role = require_role(&db, &user, id, Role::Viewer)?;
+
+    let mut teams = db::rows(&db, "SELECT id, name FROM teams WHERE project_id = ? ORDER BY id", [id])?;
+    for team in &mut teams {
+        let mut members = db.prepare_cached("SELECT user_id FROM team_members WHERE team_id = ?")?;
+        let ids: Vec<i64> =
+            members.query_map([team["id"].as_i64()], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        team["member_ids"] = json!(ids);
+    }
+    project["role"] = json!(role.name());
+    project["teams"] = json!(teams);
+    project["members"] = json!(db::rows(
+        &db,
+        "SELECT users.id, name, role, is_active FROM memberships JOIN users ON users.id = user_id
+         WHERE project_id = ? ORDER BY name COLLATE NOCASE",
+        [id],
+    )?);
+    project["states"] =
+        json!(db::rows(&db, "SELECT id, name, category FROM states WHERE project_id = ? ORDER BY position", [id],)?);
+    project["labels"] = json!(db::rows(
+        &db,
+        "SELECT id, name, colour FROM labels WHERE project_id = ? ORDER BY name COLLATE NOCASE",
+        [id],
+    )?);
+    project["sprints"] = json!(db::rows(
+        &db,
+        "SELECT id, team_id, name, goal, start_date, end_date, status FROM sprints WHERE project_id = ? ORDER BY id",
+        [id],
+    )?);
+    Ok(Json(project))
+}
+
+pub async fn update(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(changes): Json<ProjectChanges>,
+) -> Result<Json<Value>> {
+    let db = app.db();
+    require_role(&db, &user, id, Role::Admin)?;
+    let name = changes.name.map(|name| required_text(&name, "The project name", 100)).transpose()?;
+    db.execute(
+        "UPDATE projects SET name = coalesce(?, name), description = coalesce(?, description) WHERE id = ?",
+        params![name, changes.description, id],
+    )?;
+    done()
+}
+
+// Members
+
+/// Adds someone to the project, or changes their role if they are already in it.
+pub async fn set_member(
+    State(app): State<App>,
+    user: User,
+    Path((project_id, user_id)): Path<(i64, i64)>,
+    Json(membership): Json<Membership>,
+) -> Result<Json<Value>> {
+    let role = Role::parse(&membership.role)?;
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    require_role(&tx, &user, project_id, Role::Admin)?;
+    if !db::exists(&tx, "SELECT 1 FROM users WHERE id = ? AND is_active", [user_id])? {
+        return Err(not_found("That person"));
+    }
+    let is_new =
+        !db::exists(&tx, "SELECT 1 FROM memberships WHERE project_id = ? AND user_id = ?", [project_id, user_id])?;
+    tx.execute(
+        "INSERT INTO memberships (project_id, user_id, role) VALUES (?, ?, ?)
+         ON CONFLICT DO UPDATE SET role = excluded.role",
+        params![project_id, user_id, role.name()],
+    )?;
+    // While a project has a single team, everyone who joins is in it.
+    let team_count: Option<i64> = db::value(&tx, "SELECT count(*) FROM teams WHERE project_id = ?", [project_id])?;
+    if is_new && team_count == Some(1) {
+        tx.execute(
+            "INSERT OR IGNORE INTO team_members (team_id, user_id) SELECT id, ? FROM teams WHERE project_id = ?",
+            [user_id, project_id],
+        )?;
+    }
+    require_an_admin(&tx, project_id)?;
+    tx.commit()?;
+    done()
+}
+
+pub async fn remove_member(
+    State(app): State<App>,
+    user: User,
+    Path((project_id, user_id)): Path<(i64, i64)>,
+) -> Result<Json<Value>> {
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    require_role(&tx, &user, project_id, Role::Admin)?;
+    tx.execute("DELETE FROM memberships WHERE project_id = ? AND user_id = ?", [project_id, user_id])?;
+    tx.execute(
+        "DELETE FROM team_members WHERE user_id = ? AND team_id IN (SELECT id FROM teams WHERE project_id = ?)",
+        [user_id, project_id],
+    )?;
+    // Give up their unfinished work, so it doesn't look as if someone has it in hand.
+    tx.execute(
+        "UPDATE items SET assignee_id = NULL WHERE assignee_id = ? AND project_id = ?
+         AND state_id IN (SELECT id FROM states WHERE category NOT IN ('done', 'cancelled'))",
+        [user_id, project_id],
+    )?;
+    require_an_admin(&tx, project_id)?;
+    tx.commit()?;
+    done()
+}
+
+fn require_an_admin(db: &Connection, project_id: i64) -> Result<()> {
+    if db::exists(db, "SELECT 1 FROM memberships WHERE project_id = ? AND role = 'admin'", [project_id])? {
+        Ok(())
+    } else {
+        Err(invalid("A project needs at least one admin."))
+    }
+}
+
+// Board columns
+
+pub async fn create_state(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Json(new): Json<NewState>,
+) -> Result<Json<Value>> {
+    let name = required_text(&new.name, "The column name", 50)?;
+    check_category(&new.category)?;
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    require_role(&tx, &user, project_id, Role::Admin)?;
+    // Put it after the last column of the same or an earlier category.
+    let mut order = state_ids(&tx, project_id)?;
+    let place = CATEGORIES.iter().position(|c| *c == new.category).unwrap_or_default();
+    let mut index = 0;
+    for (position, id) in order.iter().enumerate() {
+        let category: Option<String> = db::value(&tx, "SELECT category FROM states WHERE id = ?", [id])?;
+        if CATEGORIES.iter().position(|c| Some(*c) == category.as_deref()) <= Some(place) {
+            index = position + 1;
+        }
+    }
+    tx.execute(
+        "INSERT INTO states (project_id, name, category, position) VALUES (?, ?, ?, 0)",
+        params![project_id, name, new.category],
+    )?;
+    let id = tx.last_insert_rowid();
+    order.insert(index, id);
+    save_order(&tx, &order)?;
+    tx.commit()?;
+    Ok(Json(json!({ "id": id })))
+}
+
+pub async fn update_state(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(changes): Json<StateChanges>,
+) -> Result<Json<Value>> {
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let project_id = project_of(&tx, "states", id, "That column")?;
+    require_role(&tx, &user, project_id, Role::Admin)?;
+    if let Some(name) = changes.name {
+        let name = required_text(&name, "The column name", 50)?;
+        tx.execute("UPDATE states SET name = ? WHERE id = ?", params![name, id])?;
+    }
+    if let Some(category) = changes.category {
+        check_category(&category)?;
+        tx.execute("UPDATE states SET category = ? WHERE id = ?", params![category, id])?;
+        require_usable_states(&tx, project_id)?;
+        super::sprints::snapshot_active(&tx, project_id)?;
+    }
+    if let Some(position) = changes.position {
+        let mut order = state_ids(&tx, project_id)?;
+        order.retain(|other| *other != id);
+        order.insert(position.min(order.len()), id);
+        save_order(&tx, &order)?;
+    }
+    tx.commit()?;
+    done()
+}
+
+pub async fn delete_state(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let project_id = project_of(&tx, "states", id, "That column")?;
+    require_role(&tx, &user, project_id, Role::Admin)?;
+    if db::exists(&tx, "SELECT 1 FROM items WHERE state_id = ?", [id])? {
+        return Err(conflict("Move the work items out of this column first."));
+    }
+    tx.execute("DELETE FROM states WHERE id = ?", [id])?;
+    require_usable_states(&tx, project_id)?;
+    tx.commit()?;
+    done()
+}
+
+fn check_category(category: &str) -> Result<()> {
+    if CATEGORIES.contains(&category) { Ok(()) } else { Err(invalid("That isn't a column category.")) }
+}
+
+/// New work needs somewhere to start, and finished work needs somewhere to go.
+fn require_usable_states(db: &Connection, project_id: i64) -> Result<()> {
+    let open = "SELECT 1 FROM states WHERE project_id = ? AND category NOT IN ('done', 'cancelled')";
+    let finished = "SELECT 1 FROM states WHERE project_id = ? AND category = 'done'";
+    if db::exists(db, open, [project_id])? && db::exists(db, finished, [project_id])? {
+        Ok(())
+    } else {
+        Err(invalid("A project needs at least one open column and one done column."))
+    }
+}
+
+fn state_ids(db: &Connection, project_id: i64) -> Result<Vec<i64>> {
+    let mut statement = db.prepare("SELECT id FROM states WHERE project_id = ? ORDER BY position")?;
+    Ok(statement.query_map([project_id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
+fn save_order(db: &Connection, state_ids: &[i64]) -> Result<()> {
+    for (position, id) in state_ids.iter().enumerate() {
+        db.execute("UPDATE states SET position = ? WHERE id = ?", [position as i64, *id])?;
+    }
+    Ok(())
+}
+
+// Labels
+
+fn check_colour(colour: &str) -> Result<()> {
+    let valid = colour.len() == 7 && colour.starts_with('#') && colour[1..].bytes().all(|b| b.is_ascii_hexdigit());
+    if valid { Ok(()) } else { Err(invalid("Colours must look like #3366cc.")) }
+}
+
+pub async fn create_label(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Json(new): Json<LabelFields>,
+) -> Result<Json<Value>> {
+    let name = required_text(&new.name, "The label name", 50)?;
+    check_colour(&new.colour)?;
+    let db = app.db();
+    require_role(&db, &user, project_id, Role::Member)?;
+    db.execute(
+        "INSERT INTO labels (project_id, name, colour) VALUES (?, ?, ?)",
+        params![project_id, name, new.colour],
+    )?;
+    Ok(Json(json!({ "id": db.last_insert_rowid() })))
+}
+
+pub async fn update_label(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(label): Json<LabelFields>,
+) -> Result<Json<Value>> {
+    let name = required_text(&label.name, "The label name", 50)?;
+    check_colour(&label.colour)?;
+    let db = app.db();
+    require_role(&db, &user, project_of(&db, "labels", id, "That label")?, Role::Member)?;
+    db.execute("UPDATE labels SET name = ?, colour = ? WHERE id = ?", params![name, label.colour, id])?;
+    done()
+}
+
+pub async fn delete_label(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let db = app.db();
+    require_role(&db, &user, project_of(&db, "labels", id, "That label")?, Role::Admin)?;
+    db.execute("DELETE FROM labels WHERE id = ?", [id])?;
+    done()
+}
+
+// Teams
+
+pub async fn create_team(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Json(new): Json<NewTeam>,
+) -> Result<Json<Value>> {
+    let name = required_text(&new.name, "The team name", 50)?;
+    let db = app.db();
+    require_role(&db, &user, project_id, Role::Admin)?;
+    db.execute("INSERT INTO teams (project_id, name) VALUES (?, ?)", params![project_id, name])?;
+    Ok(Json(json!({ "id": db.last_insert_rowid() })))
+}
+
+pub async fn update_team(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(changes): Json<TeamChanges>,
+) -> Result<Json<Value>> {
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let project_id = project_of(&tx, "teams", id, "That team")?;
+    require_role(&tx, &user, project_id, Role::Admin)?;
+    if let Some(name) = changes.name {
+        let name = required_text(&name, "The team name", 50)?;
+        tx.execute("UPDATE teams SET name = ? WHERE id = ?", params![name, id])?;
+    }
+    if let Some(member_ids) = changes.member_ids {
+        tx.execute("DELETE FROM team_members WHERE team_id = ?", [id])?;
+        for member_id in member_ids {
+            // Only people already in the project can join its teams.
+            tx.execute(
+                "INSERT OR IGNORE INTO team_members (team_id, user_id)
+                 SELECT ?, user_id FROM memberships WHERE project_id = ? AND user_id = ?",
+                [id, project_id, member_id],
+            )?;
+        }
+    }
+    tx.commit()?;
+    done()
+}
+
+pub async fn delete_team(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let db = app.db();
+    let project_id = project_of(&db, "teams", id, "That team")?;
+    require_role(&db, &user, project_id, Role::Admin)?;
+    let in_use = "SELECT 1 FROM items WHERE team_id = ?1 UNION SELECT 1 FROM sprints WHERE team_id = ?1";
+    if db::exists(&db, in_use, [id])? {
+        return Err(conflict("Move this team's work items and sprints to another team first."));
+    }
+    if !db::exists(&db, "SELECT 1 FROM teams WHERE project_id = ? AND id <> ?", [project_id, id])? {
+        return Err(invalid("A project needs at least one team."));
+    }
+    db.execute("DELETE FROM teams WHERE id = ?", [id])?;
+    done()
+}
