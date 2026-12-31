@@ -25,5 +25,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Project Hub ${GITHUB_REF_NAME#v}" --generate-notes \
-            target/release-files/*.tar.gz target/release-files/*.sha256
+          # The release already exists if someone made the tag on GitHub's own release page.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Project Hub ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" --clobber target/release-files/*.tar.gz target/release-files/*.sha256

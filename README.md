@@ -101,7 +101,7 @@ sudo unshare --net python3 tests/offline.py node tests/browser/planning.mjs targ
 
 ## Make a release
 
-Set the new version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, merge that, then push a tag such as `v1.1.0`. GitHub builds the release file and publishes it. To build one yourself, run `release/build.sh`.
+Set the new version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, merge that, then make a release on GitHub with a new tag such as `v1.1.0`, or push the tag. GitHub builds the release file and adds it to the release. To build one yourself, run `release/build.sh`.
 
 ## Roadmap
 
