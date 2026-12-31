@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { type Item, type ItemType, type Sprint, api } from "./api";
 import { dragProps, useDropList } from "./drag";
+import { isLarge } from "./choices";
 import { Tick, useChosen } from "./choosing";
 import { asksFor, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
@@ -8,8 +9,6 @@ import { useProject } from "./project";
 import { Link, withItem } from "./router";
 import { CompleteSprint, STATUS_NAMES, SprintForm, sprintDates, sprintName } from "./sprints";
 import { Avatar, PriorityIcon, TYPE_NAMES, TypeIcon } from "./ui";
-
-const isLarge = (item: Item) => item.type === "epic" || item.type === "feature";
 
 type Choosing = Pick<ReturnType<typeof useChosen>, "chosen" | "choose">;
 

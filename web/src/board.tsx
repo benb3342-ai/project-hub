@@ -1,7 +1,9 @@
 import { useState } from "react";
-import type { Item, ItemChanges, State } from "./api";
+import { AddWork } from "./add-work";
+import { type FullItem, type Item, type ItemChanges, type State, api } from "./api";
+import { isLarge } from "./choices";
 import { dragProps, useDropList } from "./drag";
-import { activeRules, teamsShown } from "./filter-rules";
+import { type Filters, activeRules, asksFor, fieldsToMatch, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
@@ -14,15 +16,25 @@ interface Lane {
   items: Item[];
   /** What dropping a card in this lane sets, besides its column. */
   changes: ItemChanges;
+  /** The epic that work added in this lane belongs to. */
+  epicId?: number;
+}
+
+/** The last work item added here, and what the board was showing at the time. */
+interface Added {
+  item: Item;
+  filters: Filters;
+  scope: string;
 }
 
 export function Board() {
-  const { project, items } = useProject();
+  const { project, items, account, canEdit, attempt } = useProject();
   const { bar, visible, filters } = useFilters();
   const teams = teamsShown(filters, project);
   const running = project.sprints.filter((sprint) => sprint.status === "active" && teams.includes(sprint.team_id));
   const [chosen, setChosen] = useState<string | null>(null);
   const [groupBy, setGroupBy] = useState("");
+  const [added, setAdded] = useState<Added | null>(null);
 
   // Start on the running sprints, if there are any. Filtering by sprint takes over from this.
   const hasSprintFilter = activeRules(filters).some((rule) => rule.field === "sprint");
@@ -36,6 +48,48 @@ export function Board() {
   const states = project.states.filter(
     (state) => state.category !== "cancelled" || shown.some((item) => item.state_id === state.id),
   );
+
+  /** The sprint that new work must join to be on show, if it needs one. */
+  function sprintForNewWork() {
+    const open = project.sprints.filter((sprint) => sprint.status !== "completed" && teams.includes(sprint.team_id));
+    const isRunning = scope === "running" || asksFor(filters, "sprint", "running");
+    const choices = hasSprintFilter
+      ? asksFor(filters, "sprint") && !asksFor(filters, "sprint", "none")
+        ? open.filter((sprint) => asksFor(filters, "sprint", String(sprint.id)) || (isRunning && sprint.status === "active"))
+        : []
+      : isRunning
+        ? running
+        : open.filter((sprint) => String(sprint.id) === scope);
+    // When several teams have a sprint running, prefer the person's own.
+    const isMine = (teamId: number) => project.teams.some((team) => team.id === teamId && team.member_ids.includes(account.id));
+    return choices.find((sprint) => isMine(sprint.team_id)) ?? choices[0];
+  }
+  const newSprint = sprintForNewWork();
+
+  /** Says whether it worked. */
+  async function add(state: State, lane: Lane, title: string, type: Item["type"]): Promise<boolean> {
+    const matching = fieldsToMatch(filters, account);
+    let isAdded = false;
+    await attempt(async () => {
+      const item = await api<FullItem>("POST", `/projects/${project.id}/items`, {
+        ...matching,
+        ...lane.changes,
+        parent_id: matching.parent_id ?? lane.epicId ?? null,
+        ...(newSprint ? { sprint_id: newSprint.id } : teams.length === 1 && { team_id: teams[0] }),
+        title,
+        type,
+        state_id: state.id,
+      });
+      setAdded({ item, filters, scope });
+      isAdded = true;
+    });
+    return isAdded;
+  }
+  const isAddedHidden =
+    added?.filters === filters &&
+    added.scope === scope &&
+    items.some((item) => item.id === added.item.id) &&
+    !shown.some((item) => item.id === added.item.id);
 
   const byId = new Map(items.map((item) => [item.id, item]));
   function epicOf(item: Item): Item | undefined {
@@ -62,6 +116,7 @@ export function Board() {
         name: epic?.title ?? "No epic",
         items: work.filter((item) => epicOf(item) === epic),
         changes: {},
+        epicId: epic?.id,
       }));
     }
     return [{ key: "all", name: "", items: shown, changes: {} }];
@@ -96,17 +151,21 @@ export function Board() {
           </select>
         </label>
       </div>
-      {items.length === 0 && (
-        <p className="muted">
-          This board is empty. <Link href={`/p/${project.key}/backlog`}>Add some work in the backlog.</Link>
-        </p>
-      )}
+      {items.length === 0 && <p className="muted">This board is empty.{canEdit && " Choose “Add work” in a column to start."}</p>}
+      <p role="status" className="hidden-work">
+        {isAddedHidden && (
+          <>
+            <Link href={withItem(added.item.key)}>{added.item.key}</Link> was added, but what you've chosen to show leaves it out.
+          </>
+        )}
+      </p>
       <div className="board">
         <div className="columns column-names">
           {states.map((state) => (
             <h2 key={state.id}>
               <span className={`dot ${state.category}`} /> {state.name}{" "}
-              <span className="muted">{shown.filter((item) => item.state_id === state.id).length}</span>
+              <span className="muted">{shown.filter((item) => item.state_id === state.id).length}</span>{" "}
+              <LimitCount state={state} />
             </h2>
           ))}
         </div>
@@ -117,7 +176,13 @@ export function Board() {
               {lane.name && <h3 className="lane-name">{lane.name}</h3>}
               <div className="columns">
                 {states.map((state) => (
-                  <Column key={state.id} state={state} lane={lane} />
+                  <Column
+                    key={state.id}
+                    state={state}
+                    lane={lane}
+                    sprint={newSprint && sprintName(newSprint, project)}
+                    onAdd={(title, type) => add(state, lane, title, type)}
+                  />
                 ))}
               </div>
             </section>
@@ -127,19 +192,50 @@ export function Board() {
   );
 }
 
-function Column({ state, lane }: { state: State; lane: Lane }) {
-  const { move, canEdit } = useProject();
+/**
+ * How much work counts towards a column's limit. It covers the whole project, whatever the board is showing,
+ * and leaves out epics and features, which stay open while the work in them moves.
+ */
+const countIn = (state: State, items: Item[]) => items.filter((item) => item.state_id === state.id && !isLarge(item)).length;
+
+const isOverLimit = (state: State, items: Item[]) => state.wip_limit !== null && countIn(state, items) > state.wip_limit;
+
+function LimitCount({ state }: { state: State }) {
+  const { items } = useProject();
+  if (state.wip_limit === null) return null;
+  const count = countIn(state, items);
+  const isOver = isOverLimit(state, items);
+  return (
+    <span
+      className={`limit-count ${isOver ? "over" : ""}`}
+      title={`${count} stories, bugs and tasks in this column across the whole project. The limit is ${state.wip_limit}.`}
+    >
+      {isOver ? "Over limit" : "Limit"} {count}/{state.wip_limit}
+    </span>
+  );
+}
+
+function Column(props: {
+  state: State;
+  lane: Lane;
+  /** The name of the sprint that added work goes into, if any. */
+  sprint?: string;
+  onAdd: (title: string, type: Item["type"]) => Promise<boolean>;
+}) {
+  const { state, lane } = props;
+  const { items: everything, move, canEdit } = useProject();
   const items = lane.items.filter((item) => item.state_id === state.id);
   const { target, listProps } = useDropList(items, (item, beforeId) =>
     move(item, beforeId, { state_id: state.id, ...lane.changes }),
   );
   return (
-    <ul className={`column ${target === null ? "drop-end" : ""}`} aria-label={state.name} {...listProps}>
+    <ul className={`column ${target === null ? "drop-end" : ""} ${isOverLimit(state, everything) ? "over-limit" : ""}`} aria-label={state.name} {...listProps}>
       {items.map((item) => (
         <li key={item.id} data-item={item.id} className={target === item.id ? "drop-before" : ""} {...dragProps(item, canEdit)}>
           <Card item={item} />
         </li>
       ))}
+      {canEdit && <AddWork column={state.name} count={items.length} sprint={props.sprint} onAdd={props.onAdd} />}
     </ul>
   );
 }

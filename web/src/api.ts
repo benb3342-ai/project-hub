@@ -24,6 +24,8 @@ export interface Named {
 
 export interface State extends Named {
   category: Category;
+  /** How many stories, bugs and tasks the column should hold at once. */
+  wip_limit: number | null;
 }
 
 export interface Label extends Named {

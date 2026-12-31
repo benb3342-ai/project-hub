@@ -294,6 +294,42 @@ async fn columns_can_be_added_moved_and_removed_safely() {
 }
 
 #[tokio::test]
+async fn columns_can_have_a_limit_that_never_blocks_work() {
+    let server = Server::new();
+    let ada = server.set_up().await;
+    let project = ada.project("WEB").await;
+    ada.add_person("Grace", &project, "member").await;
+    let doing = state(&project, "In progress");
+    let column = format!("/states/{doing}");
+    let limit = async || state_limit(&ada.get("/projects/WEB").await, "In progress");
+    assert_eq!(limit().await, json!(null));
+
+    ada.call("PATCH", &column, json!({ "wip_limit": 1 })).await;
+    assert_eq!(limit().await, 1);
+    // Other changes leave it alone.
+    ada.call("PATCH", &column, json!({ "position": 1 })).await;
+    assert_eq!(limit().await, 1);
+    for title in ["A", "B"] {
+        let item = ada.item(&project, json!({ "title": title, "state_id": doing })).await;
+        assert_eq!(item["state_id"], doing);
+    }
+
+    let wrong = StatusCode::UNPROCESSABLE_ENTITY;
+    for number in [-1, 1000] {
+        ada.refused("PATCH", &column, json!({ "wip_limit": number }), wrong, "from 1 to 999").await;
+    }
+    let grace = server.sign_in("grace@example.com").await;
+    grace.refused("PATCH", &column, json!({ "wip_limit": 5 }), StatusCode::FORBIDDEN, "").await;
+    ada.call("PATCH", &column, json!({ "wip_limit": 0 })).await;
+    assert_eq!(limit().await, json!(null));
+}
+
+fn state_limit(project: &Value, name: &str) -> Value {
+    let states = project["states"].as_array().unwrap();
+    states.iter().find(|state| state["name"] == name).unwrap()["wip_limit"].clone()
+}
+
+#[tokio::test]
 async fn a_project_always_keeps_an_admin() {
     let server = Server::new();
     let ada = server.set_up().await;
