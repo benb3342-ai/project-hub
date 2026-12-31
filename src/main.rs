@@ -3,6 +3,10 @@ use std::process::ExitCode;
 
 use project_hub::{AppState, api, backup};
 
+/// The Docker image is built on musl, whose own allocator slows down badly when many people work at once.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const HELP: &str = "\
 Project Hub
 

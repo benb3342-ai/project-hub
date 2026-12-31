@@ -47,3 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build --tag project-hub .
+      - name: Check 30 people can work at once with the image's own program
+        run: |
+          docker cp "$(docker create project-hub):/project-hub" ./project-hub-from-image
+          python3 tests/load.py ./project-hub-from-image
