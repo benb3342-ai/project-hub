@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { type Item, type ItemType, type Sprint, api } from "./api";
 import { dragProps, useDropList } from "./drag";
+import { Tick, useChosen } from "./choosing";
 import { asksFor, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
 import { useProject } from "./project";
@@ -10,9 +11,11 @@ import { Avatar, PriorityIcon, TYPE_NAMES, TypeIcon } from "./ui";
 
 const isLarge = (item: Item) => item.type === "epic" || item.type === "feature";
 
+type Choosing = Pick<ReturnType<typeof useChosen>, "chosen" | "choose">;
+
 export function Backlog() {
   const { project, canEdit, stateOf } = useProject();
-  const { bar, visible, active, filters } = useFilters();
+  const { bar, visible, active, filters, skills } = useFilters();
   const [creating, setCreating] = useState(false);
 
   const teams = teamsShown(filters, project);
@@ -26,18 +29,24 @@ export function Backlog() {
     .filter((sprint) => teams.includes(sprint.team_id) && (sprint.status !== "completed" || asksFor(filters, "sprint", String(sprint.id))))
     .sort((a, b) => Number(b.status === "active") - Number(a.status === "active"));
 
+  const inSprints = open.map((sprint) => work.filter((item) => item.sprint_id === sprint.id));
+  const waiting = work.filter((item) => item.sprint_id === null && !isHidden(item));
+  const { chosen, choose, chosenBar } = useChosen([...inSprints.flat(), ...waiting, ...large], skills);
+
   return (
     <div className="page">
       <div className="toolbar">
         {bar}
         {canEdit && <button onClick={() => setCreating(true)}>New sprint</button>}
       </div>
-      {open.map((sprint) => (
-        <SprintSection key={sprint.id} sprint={sprint} items={work.filter((item) => item.sprint_id === sprint.id)} />
+      {open.map((sprint, index) => (
+        <SprintSection key={sprint.id} sprint={sprint} items={inSprints[index]!} chosen={chosen} choose={choose} />
       ))}
       <Section
         title="Backlog"
-        items={work.filter((item) => item.sprint_id === null && !isHidden(item))}
+        items={waiting}
+        chosen={chosen}
+        choose={choose}
         sprintId={null}
         teamId={teamId}
         empty={active ? "Nothing in the backlog matches." : "The backlog is empty. Add the first piece of work below."}
@@ -45,17 +54,20 @@ export function Backlog() {
       <Section
         title="Epics and features"
         items={large}
+        chosen={chosen}
+        choose={choose}
         sprintId={null}
         teamId={teamId}
         types={["epic", "feature"]}
         empty={active ? "No epics or features match." : "Use epics and features to group related work."}
       />
       {creating && <SprintForm onClose={() => setCreating(false)} />}
+      {chosenBar}
     </div>
   );
 }
 
-function SprintSection({ sprint, items }: { sprint: Sprint; items: Item[] }) {
+function SprintSection({ sprint, ...list }: { sprint: Sprint; items: Item[] } & Choosing) {
   const { project, canEdit, attempt } = useProject();
   const [dialog, setDialog] = useState<"edit" | "complete" | null>(null);
   return (
@@ -64,7 +76,7 @@ function SprintSection({ sprint, items }: { sprint: Sprint; items: Item[] }) {
         title={sprintName(sprint, project)}
         isClosed={sprint.status === "completed"}
         note={[STATUS_NAMES[sprint.status], sprintDates(sprint), sprint.goal].filter(Boolean).join(" · ")}
-        items={items}
+        {...list}
         sprintId={sprint.id}
         empty="Drag work here to plan this sprint."
         actions={
@@ -88,7 +100,7 @@ function SprintSection({ sprint, items }: { sprint: Sprint; items: Item[] }) {
   );
 }
 
-function Section(props: {
+function Section(props: Choosing & {
   title: string;
   note?: string;
   items: Item[];
@@ -125,6 +137,7 @@ function Section(props: {
         {items.length === 0 && <li className="muted empty-row">{props.empty}</li>}
         {items.map((item) => (
           <li key={item.id} data-item={item.id} className={target === item.id ? "drop-before" : ""} {...dragProps(item, canEdit)}>
+            {canEdit && <Tick item={item} isChosen={props.chosen.has(item.id)} choose={props.choose} />}
             <Row item={item} />
           </li>
         ))}

@@ -67,6 +67,7 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/teams", post(projects::create_team))
         .route("/projects/{id}/sprints", post(sprints::create))
         .route("/projects/{id}/items", get(items::list).post(items::create))
+        .route("/projects/{id}/items/change", post(items::update_many))
         .route("/projects/{id}/views", post(views::create))
         .route("/views/{id}", patch(views::update).delete(views::delete))
         .route("/states/{id}", patch(projects::update_state).delete(projects::delete_state))

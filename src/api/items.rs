@@ -1,5 +1,7 @@
 //! Work items: creating, changing, ranking and discussing them.
 
+use std::collections::BTreeSet;
+
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -9,9 +11,12 @@ use serde_json::{Map, Value, json};
 use super::notifications::has_unread;
 use super::{check_date_order, optional_date, required_text, safe, sprints};
 use crate::auth::{Role, User, require_role};
-use crate::error::{Result, forbidden, internal, invalid, not_found};
+use crate::error::{AppError, Result, forbidden, internal, invalid, not_found};
 use crate::notifications::{self, Subject};
 use crate::{App, db};
+
+/// Keeps one request from holding up everyone else for long.
+const MOST_AT_ONCE: usize = 1000;
 
 /// What lists and boards show for each work item.
 const SUMMARY: &str = "
@@ -215,6 +220,62 @@ pub async fn update(
     Ok(Json(item))
 }
 
+/// The same change to several work items.
+#[derive(Deserialize)]
+pub struct ChangeToMany {
+    item_ids: BTreeSet<i64>,
+    /// Any fields that `update` accepts, except `label_ids`.
+    #[serde(default)]
+    changes: Map<String, Value>,
+    #[serde(default)]
+    add_label_ids: BTreeSet<i64>,
+    #[serde(default)]
+    remove_label_ids: BTreeSet<i64>,
+}
+
+/// Changes several work items together. If any of them can't be changed, none are.
+pub async fn update_many(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Json(change): Json<ChangeToMany>,
+) -> Result<Json<Value>> {
+    if change.item_ids.len() > MOST_AT_ONCE {
+        return Err(invalid(format!("Change at most {MOST_AT_ONCE} work items at once.")));
+    }
+    if change.changes.contains_key("label_ids") {
+        return Err(invalid("Say which labels to add or remove instead."));
+    }
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    require_role(&tx, &user, project_id, Role::Member)?;
+    for &id in &change.item_ids {
+        let key: String = db::value(
+            &tx,
+            "SELECT key || '-' || number FROM items JOIN projects ON projects.id = project_id
+             WHERE items.id = ? AND project_id = ?",
+            [id, project_id],
+        )?
+        .ok_or_else(|| not_found("One of those work items"))?;
+        let mut fields = change.changes.clone();
+        if !change.add_label_ids.is_empty() || !change.remove_label_ids.is_empty() {
+            let current: BTreeSet<i64> = tx
+                .prepare_cached("SELECT label_id FROM item_labels WHERE item_id = ?")?
+                .query_map([id], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let labels = &(&current | &change.add_label_ids) - &change.remove_label_ids;
+            fields.insert("label_ids".into(), json!(labels));
+        }
+        change_fields(&tx, &user, id, fields, History::Record).map_err(|problem| AppError {
+            message: format!("Nothing was changed, because of {key}. {}", problem.message),
+            ..problem
+        })?;
+    }
+    sprints::snapshot_active(&tx, project_id)?;
+    tx.commit()?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
     let stored_names: Vec<String> = {
         let mut db = app.db();
@@ -258,9 +319,23 @@ pub fn apply_changes(
     db: &Connection,
     user: &User,
     id: i64,
-    mut fields: Map<String, Value>,
+    fields: Map<String, Value>,
     history: History,
 ) -> Result<()> {
+    if change_fields(db, user, id, fields, history)? {
+        sprints::snapshot_active(db, project_of_item(db, id)?)?;
+    }
+    Ok(())
+}
+
+/// Does the work of `apply_changes`, except for today's burndown figures. Says whether anything changed.
+fn change_fields(
+    db: &Connection,
+    user: &User,
+    id: i64,
+    mut fields: Map<String, Value>,
+    history: History,
+) -> Result<bool> {
     let project_id = project_of_item(db, id)?;
     let current = db::row(db, "SELECT * FROM items WHERE id = ?", [id])?.ok_or_else(|| not_found("That work item"))?;
 
@@ -315,9 +390,8 @@ pub fn apply_changes(
     if changed {
         check_dates_and_family(db, id)?;
         db.execute(&format!("UPDATE items SET updated_at = {} WHERE id = ?", db::NOW), [id])?;
-        sprints::snapshot_active(db, project_id)?;
     }
-    Ok(())
+    Ok(changed)
 }
 
 /// Checks a new value for a field, and returns it in the form we store.
