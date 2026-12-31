@@ -80,6 +80,7 @@ pub fn router(app: App) -> Router {
         .route("/comments/{id}", patch(items::edit_comment).delete(items::delete_comment))
         .route("/items/{id}/attachments", post(attachments::upload).layer(DefaultBodyLimit::max(attachments::MAX_SIZE)))
         .route("/attachments/{id}", get(attachments::download).delete(attachments::delete))
+        .route("/attachments/{id}/picture", get(attachments::picture))
         .route("/items/{id}/time", post(timeline::record_time))
         .route("/time/{id}", delete(timeline::delete_time))
         // Timeline

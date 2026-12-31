@@ -4,7 +4,7 @@ Project planning for small teams, in one program you run on your own server. It 
 
 ## What it does
 
-- **Work items:** epics, features, stories, bugs and tasks, with comments, files, labels and a full history.
+- **Work items:** epics, features, stories, bugs and tasks, with comments, files, labels and a full history. Descriptions and comments can hold lists, tables, links and pasted screenshots.
 - **Backlog and sprints:** drag work into order, plan it into sprints, and follow a burndown chart.
 - **Boards:** Kanban columns you can rename and reorder, grouped by person or epic.
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week.
@@ -94,6 +94,7 @@ node tests/browser/planning.mjs target/release/project-hub
 node tests/browser/git.mjs target/release/project-hub
 node tests/browser/safe.mjs target/release/project-hub
 node tests/browser/inbox.mjs target/release/project-hub
+node tests/browser/writing.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once
 ```
 
