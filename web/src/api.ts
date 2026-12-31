@@ -187,9 +187,12 @@ export interface FullItem extends Item {
   time: TimeEntry[];
   pages: { id: number; title: string }[];
   git: GitLink[];
+  followers: Named[];
+  /** Whether the person's inbox has something new about it. */
+  is_unread: boolean;
 }
 
-export type ItemChanges = Partial<Omit<FullItem, "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "time" | "pages" | "git">>;
+export type ItemChanges = Partial<Omit<FullItem, "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "time" | "pages" | "git" | "followers" | "is_unread">>;
 
 export interface Burndown {
   start_date: string | null;

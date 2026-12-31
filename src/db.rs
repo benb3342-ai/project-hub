@@ -12,6 +12,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema/2-wiki-timeline-estimates.sql"),
     include_str!("schema/3-git.sql"),
     include_str!("schema/4-safe.sql"),
+    include_str!("schema/5-notifications.sql"),
 ];
 
 pub const DATABASE_FILE: &str = "data.db";

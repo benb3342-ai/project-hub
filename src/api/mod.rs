@@ -7,6 +7,7 @@ mod estimates;
 mod git;
 mod home;
 mod items;
+mod notifications;
 mod pages;
 mod projects;
 mod safe;
@@ -47,6 +48,12 @@ pub fn router(app: App) -> Router {
         .route("/library/{id}", patch(estimates::update_library).delete(estimates::delete_from_library))
         .route("/admin/backup", get(admin::backup))
         .route("/home", get(home::home))
+        // The inbox
+        .route("/notifications", get(notifications::list))
+        .route("/notifications/count", get(notifications::count))
+        .route("/notifications/read", post(notifications::mark_read))
+        .route("/items/{id}/follow", put(notifications::follow_item).delete(notifications::unfollow_item))
+        .route("/pages/{id}/follow", put(notifications::follow_page).delete(notifications::unfollow_page))
         // Projects
         .route("/projects", get(projects::list).post(projects::create))
         // Reading a project uses its key (WEB); everything else uses its number.

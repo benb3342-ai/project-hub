@@ -11,6 +11,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Turn an approved estimate into work items and compare it with the time recorded.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
 - **Wiki:** Markdown pages with version history and links to work items.
+- **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
 - **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look.
 - **Backups:** everything in one file, restored with one command.
@@ -92,6 +93,7 @@ node tests/browser/sprint.mjs target/release/project-hub     # browser walkthrou
 node tests/browser/planning.mjs target/release/project-hub
 node tests/browser/git.mjs target/release/project-hub
 node tests/browser/safe.mjs target/release/project-hub
+node tests/browser/inbox.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once
 ```
 

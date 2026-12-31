@@ -237,6 +237,24 @@ main { overflow: auto; padding: 20px 24px; min-width: 0; display: flex; flex-dir
 .activity time { font-size: 12px; white-space: nowrap; }
 .panel .activity { font-size: 13px; }
 
+/* Inbox, following and mentions */
+
+.count { margin-left: auto; padding: 0 7px; border-radius: 10px; font-size: 12px; font-weight: 600; background: var(--accent); color: var(--on-accent); }
+.inbox > li { padding: 10px 14px 6px; }
+.inbox header { display: flex; gap: 8px; align-items: center; min-height: 28px; }
+.inbox .title { flex: 1; min-width: 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.inbox .title:hover { text-decoration: underline; }
+.inbox .unread .title { font-weight: 600; }
+.inbox .unread { box-shadow: inset 3px 0 0 var(--accent); }
+.inbox blockquote { margin: 4px 0; padding-left: 10px; border-left: 3px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.follow[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.mention { padding: 0 3px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.mention-box { position: relative; }
+.mention-box textarea { display: block; }
+.suggestions { position: absolute; z-index: 3; min-width: 200px; margin: 2px 0 0; padding: 4px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.16); }
+.suggestions li { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.suggestions [aria-selected="true"] { background: var(--accent-soft); }
+
 /* Settings */
 
 .settings-list { margin-bottom: 12px; }

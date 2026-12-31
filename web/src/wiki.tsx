@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, messageOf } from "./api";
+import { type Named, api, messageOf } from "./api";
+import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Markdown, type PageSummary } from "./markdown";
+import { MentionBox } from "./mentions";
 import { useProject } from "./project";
 import { Link, navigate } from "./router";
 import { ConfirmButton, Dialog, Field, Form, Problem, formatTime, textFrom } from "./ui";
@@ -9,6 +11,8 @@ interface Page extends PageSummary {
   body: string;
   version: number;
   updated_by_name: string;
+  followers: Named[];
+  is_unread: boolean;
   versions: { version: number; title: string; user_name: string; created_at: string }[];
 }
 
@@ -132,7 +136,7 @@ function ParentChoice({ pages, value, not }: { pages: PageSummary[]; value: numb
 }
 
 function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; onChanged: () => Promise<void> }) {
-  const { project, canEdit, isAdmin } = useProject();
+  const { project, account, canEdit, isAdmin } = useProject();
   const [page, setPage] = useState<Page | null>(null);
   const [editing, setEditing] = useState(false);
   const [old, setOld] = useState<{ version: number; title: string; body: string } | null>(null);
@@ -140,6 +144,11 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
 
   const reload = useCallback(async () => setPage(await api<Page>("GET", `/pages/${id}`)), [id]);
   useEffect(() => void reload().catch((cause) => setProblem(messageOf(cause))), [reload]);
+
+  const isUnread = page?.is_unread;
+  useEffect(() => {
+    if (isUnread) void markRead({ page_id: id }).catch(() => {});
+  }, [id, isUnread]);
 
   // Ask before closing the tab part-way through an edit.
   useEffect(() => {
@@ -175,7 +184,7 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
               <ParentChoice pages={pages} value={page.parent_id} not={id} />
             </Field>
           </div>
-          <textarea name="body" className="page-editor" aria-label="Page text" autoFocus defaultValue={page.body} />
+          <MentionBox name="body" className="page-editor" aria-label="Page text" autoFocus defaultValue={page.body} />
           <details>
             <summary>How to format text</summary>
             <ul className="format-help">
@@ -184,6 +193,7 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
               <li><code>- item</code> for a list, <code>1. item</code> for a numbered one, <code>- [ ] item</code> for a checklist</li>
               <li><code>[words](https://address)</code> for a link</li>
               <li><code>{project.key}-1</code> links to a work item, and <code>[[Page title]]</code> to another page</li>
+              <li><code>@Someone's Name</code> tells that person they were mentioned</li>
               <li><code>| Column | Column |</code>, then <code>| --- | --- |</code> on the next line, starts a table</li>
             </ul>
           </details>
@@ -197,6 +207,7 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
       <header className="page-header">
         <h2>{page.title}</h2>
         <span className="space" />
+        <FollowButton path={`/pages/${id}`} followers={page.followers} accountId={account.id} onChanged={reload} />
         {canEdit && <button onClick={() => setEditing(true)}>Edit</button>}
         {isAdmin && (
           <ConfirmButton
@@ -214,6 +225,7 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
         Last changed by {page.updated_by_name}, {formatTime(page.updated_at)}
       </p>
       {page.body ? <Markdown text={page.body} pages={pages} /> : <p className="muted">This page is empty.</p>}
+      <FollowerNames followers={page.followers} />
       <details className="versions">
         <summary>Versions ({page.versions.length})</summary>
         <ul className="activity">

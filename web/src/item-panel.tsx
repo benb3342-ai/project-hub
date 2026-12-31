@@ -3,6 +3,8 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type Comment, type FullItem, type ItemChanges, type ItemType, type LinkedItem, type Named, type Priority, api, messageOf } from "./api";
 import { GitLinks } from "./git";
+import { FollowButton, FollowerNames, markRead } from "./inbox";
+import { MentionBox, MentionText } from "./mentions";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
 import { sprintName } from "./sprints";
@@ -22,6 +24,10 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
   useEffect(() => {
     reload().catch((cause) => setProblem(messageOf(cause)));
   }, [reload, updatedAt]);
+  const unreadId = item?.is_unread ? item.id : null;
+  useEffect(() => {
+    if (unreadId) void markRead({ item_id: unreadId }).catch(() => {});
+  }, [unreadId]);
   useEffect(() => void api<Named[]>("GET", "/skills").then(setSkills, () => {}), []);
 
   useEffect(() => {
@@ -71,6 +77,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
       <header>
         <TypeIcon type={item.type} /> <span className="key">{item.key}</span>
         <span className="space" />
+        <FollowButton path={`/items/${item.id}`} followers={item.followers} accountId={account.id} onChanged={reload} />
         {isAdmin && (
           <ConfirmButton
             label="Delete"
@@ -330,9 +337,10 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
             await reload();
           }}
         >
-          <textarea name="body" required rows={3} aria-label="New comment" placeholder="Write a comment" />
+          <MentionBox name="body" required rows={3} aria-label="New comment" placeholder="Write a comment. Type @ to mention someone." />
         </Form>
       )}
+      <FollowerNames followers={item.followers} />
 
       <h3>History</h3>
       <ul className="activity">
@@ -407,10 +415,12 @@ function CommentView(props: {
             setEditing(false);
           }}
         >
-          <textarea name="body" required rows={3} aria-label="Edit comment" defaultValue={comment.body} />
+          <MentionBox name="body" required rows={3} aria-label="Edit comment" defaultValue={comment.body} />
         </Form>
       ) : (
-        <p className="plain-text">{comment.body}</p>
+        <p className="plain-text">
+          <MentionText text={comment.body} />
+        </p>
       )}
     </article>
   );
@@ -460,7 +470,7 @@ function SavedText(props: {
     },
   };
   return props.multiline ? (
-    <textarea {...common} rows={Math.min(20, Math.max(4, text.split("\n").length + 1))} onChange={(event) => setText(event.target.value)} />
+    <MentionBox {...common} rows={Math.min(20, Math.max(4, text.split("\n").length + 1))} onChange={(event) => setText(event.target.value)} />
   ) : (
     <input {...common} maxLength={300} onChange={(event) => setText(event.target.value)} />
   );

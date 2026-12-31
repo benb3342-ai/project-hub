@@ -499,7 +499,13 @@ fn move_item(db: &Connection, item: i64, state: i64, linked_by: i64, made_by: &s
     let last: i64 = db.query_row("SELECT coalesce(max(id), 0) FROM activity", [], |row| row.get(0))?;
     let user = User { id: linked_by, is_admin: false };
     apply_changes(db, &user, item, Map::from_iter([("state_id".to_owned(), json!(state))]), History::Record)?;
-    db.execute("UPDATE activity SET made_by = ? WHERE id > ? AND item_id = ?", params![made_by, last, item])?;
+    let changes = db
+        .prepare("UPDATE activity SET made_by = ? WHERE id > ? AND item_id = ? RETURNING id")?
+        .query_map(params![made_by, last, item], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    for change in changes {
+        crate::notifications::item_changed_automatically(db, item, linked_by, change)?;
+    }
     Ok(())
 }
 
