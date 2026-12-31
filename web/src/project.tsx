@@ -4,7 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { Backlog } from "./backlog";
 import { Board } from "./board";
 import { Estimates } from "./estimates";
-import { type Account, type Item, type ItemChanges, type Project, type State, api, messageOf } from "./api";
+import { type Account, type Item, type ItemChanges, type Project, type SavedView, type State, api, messageOf } from "./api";
+import { type Filters, NO_FILTERS } from "./filter-rules";
 import { ItemPanel } from "./item-panel";
 import { Link, navigate, useLocation, withItem } from "./router";
 import { Planning } from "./planning";
@@ -41,6 +42,27 @@ interface ProjectContext {
   attempt: (action: () => Promise<unknown>) => Promise<void>;
   /** Puts a card in front of another one (or last, for null), changing other fields with it. */
   move: (item: Item, beforeId: number | null, changes: ItemChanges) => Promise<void>;
+  /** What the board and backlog are narrowed to. */
+  filters: Filters;
+  setFilters: (filters: Filters) => void;
+  /** The saved view the filters came from, if any. */
+  viewId: number | null;
+  chooseView: (view: Pick<SavedView, "id" | "filters">) => void;
+}
+
+interface Shown {
+  filters: Filters;
+  viewId: number | null;
+}
+
+/** Keeps the filters while someone looks at other screens or reloads the page, until they close the tab. */
+function useShown(storageName: string) {
+  const [shown, setShown] = useState<Shown>(() => {
+    const saved = sessionStorage.getItem(storageName);
+    return saved ? (JSON.parse(saved) as Shown) : { filters: NO_FILTERS, viewId: null };
+  });
+  useEffect(() => sessionStorage.setItem(storageName, JSON.stringify(shown)), [storageName, shown]);
+  return [shown, setShown] as const;
 }
 
 const Context = createContext<ProjectContext | null>(null);
@@ -64,6 +86,7 @@ export function ProjectPage(props: {
   const [project, setProject] = useState<Project | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
+  const [shown, setShown] = useShown(`filters ${account.id} ${projectKey}`);
 
   const refresh = useCallback(async () => {
     const latest = await api<Project>("GET", `/projects/${encodeURIComponent(projectKey)}`);
@@ -110,8 +133,13 @@ export function ProjectPage(props: {
         });
         return attempt(() => api("POST", `/items/${item.id}/move`, { before_id: beforeId, changes }));
       },
+      filters: shown.filters,
+      // Clearing everything leaves the view too. Other changes can be saved back to it.
+      setFilters: (filters) => setShown((current) => ({ filters, viewId: filters === NO_FILTERS ? null : current.viewId })),
+      viewId: shown.viewId,
+      chooseView: (view) => setShown({ filters: view.filters, viewId: view.id }),
     };
-  }, [project, items, account, refresh]);
+  }, [project, items, account, refresh, shown, setShown]);
 
   if (!value) return <Problem message={problem} />;
   return (

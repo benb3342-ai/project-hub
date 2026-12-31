@@ -1,21 +1,40 @@
-// The search box and filters above the board and backlog.
+// The saved views, search box and filters above the board and backlog.
 
 import { useEffect, useState } from "react";
-import { type Item, type ItemType, api } from "./api";
+import { type Item, type Skill, api } from "./api";
+import {
+  FIELD_NAMES,
+  type FilterField,
+  NO_FILTERS,
+  type Rule,
+  type Surroundings,
+  activeRules,
+  isDateField,
+  isRange,
+  itemFilter,
+  nameOf,
+  optionsFor,
+} from "./filter-rules";
 import { useProject } from "./project";
-import { TYPE_NAMES } from "./ui";
+import { Popover } from "./ui";
+import { ViewMenu } from "./views";
 
-/** Returns the filter bar, the work items that pass it, and the chosen team (null for all of them). */
+/** The filters that are always there. The rest are under "More filters" until they're used. */
+const ALWAYS_SHOWN: FilterField[] = ["state", "type", "assignee", "priority", "team"];
+
+/** Returns the filter bar, the filters themselves, and the work items that pass them. */
 export function useFilters() {
-  const { project, items } = useProject();
-  const [text, setText] = useState("");
-  const [type, setType] = useState("");
-  const [assignee, setAssignee] = useState("");
-  const [label, setLabel] = useState("");
-  const [team, setTeam] = useState("");
+  const { project, items, account, filters, setFilters } = useProject();
+  const { text } = filters;
+  const [skills, setSkills] = useState<Skill[]>([]);
   // The server searches descriptions too, which the lists here don't hold.
   const [found, setFound] = useState<Set<number> | null>(null);
+  /** A filter chosen from "More filters" that has nothing picked yet. */
+  const [added, setAdded] = useState<FilterField | null>(null);
 
+  useEffect(() => void api<Skill[]>("GET", "/skills").then(setSkills, () => {}), []);
+
+  // `items` changes whenever the project reloads, so new work is searched too.
   useEffect(() => {
     if (!text.trim()) {
       setFound(null);
@@ -23,80 +42,163 @@ export function useFilters() {
     }
     let current = true;
     const timer = setTimeout(async () => {
-      const matches = await api<Item[]>("GET", `/projects/${project.id}/items?q=${encodeURIComponent(text)}`).catch(() => []);
-      if (current) setFound(new Set(matches.map((item) => item.id)));
+      const matches = await api<Item[]>("GET", `/projects/${project.id}/items?q=${encodeURIComponent(text)}`).catch(() => null);
+      if (current && matches) setFound(new Set(matches.map((item) => item.id)));
     }, 200);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [text, project.id]);
+  }, [text, project.id, items]);
 
-  const visible = items.filter(
-    (item) =>
-      (!found || found.has(item.id)) &&
-      (!type || item.type === type) &&
-      (!assignee || String(item.assignee_id ?? "nobody") === assignee) &&
-      (!label || item.label_ids.includes(Number(label))) &&
-      (!team || item.team_id === Number(team)),
-  );
-  const active = Boolean(text || type || assignee || label || team);
+  const surroundings: Surroundings = { project, items, account, skills };
+  const passes = itemFilter(filters, surroundings);
+  const visible = items.filter((item) => (!found || found.has(item.id)) && passes(item));
+  const used = activeRules(filters).map((rule) => rule.field);
+  const active = Boolean(text.trim()) || used.length > 0;
+
+  // Leave out filters that this project has nothing to choose from.
+  const available = (Object.keys(FIELD_NAMES) as FilterField[]).filter((field) => {
+    if (field === "team") return project.teams.length > 1;
+    if (field === "label") return project.labels.length > 0;
+    if (field === "sprint") return project.sprints.length > 0;
+    return field !== "skill" || skills.length > 0;
+  });
+  const isShown = (field: FilterField) =>
+    used.includes(field) || field === added || (ALWAYS_SHOWN.includes(field) && available.includes(field));
+  const more = available.filter((field) => !isShown(field));
+
+  function setRule(rule: Rule) {
+    const others = filters.rules.filter((other) => other.field !== rule.field);
+    setFilters({ ...filters, rules: [...others, rule] });
+  }
 
   const bar = (
     <search className="filters">
-      <input type="search" placeholder="Search" aria-label="Search work items" value={text} onChange={(event) => setText(event.target.value)} />
-      {project.teams.length > 1 && (
-        <select aria-label="Team" value={team} onChange={(event) => setTeam(event.target.value)}>
-          <option value="">All teams</option>
-          {project.teams.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.name}
-            </option>
-          ))}
-        </select>
-      )}
-      <select aria-label="Type" value={type} onChange={(event) => setType(event.target.value)}>
-        <option value="">All types</option>
-        {(Object.keys(TYPE_NAMES) as ItemType[]).map((name) => (
-          <option key={name} value={name}>
-            {TYPE_NAMES[name]}
-          </option>
-        ))}
-      </select>
-      <select aria-label="Person" value={assignee} onChange={(event) => setAssignee(event.target.value)}>
-        <option value="">Everyone</option>
-        <option value="nobody">Unassigned</option>
-        {project.members.map((member) => (
-          <option key={member.id} value={member.id}>
-            {member.name}
-          </option>
-        ))}
-      </select>
-      {project.labels.length > 0 && (
-        <select aria-label="Label" value={label} onChange={(event) => setLabel(event.target.value)}>
-          <option value="">All labels</option>
-          {project.labels.map((option) => (
-            <option key={option.id} value={option.id}>
-              {option.name}
-            </option>
-          ))}
-        </select>
+      <ViewMenu />
+      <input
+        type="search"
+        placeholder="Search"
+        aria-label="Search work items"
+        value={text}
+        onChange={(event) => setFilters({ ...filters, text: event.target.value })}
+      />
+      {(Object.keys(FIELD_NAMES) as FilterField[]).filter(isShown).map((field) => (
+        <FilterButton
+          key={field}
+          rule={filters.rules.find((rule) => rule.field === field) ?? { field, is_not: false, values: [] }}
+          surroundings={surroundings}
+          startOpen={field === added}
+          onChange={setRule}
+          onClose={() => setAdded(null)}
+        />
+      ))}
+      {more.length > 0 && (
+        <Popover label="More filters">
+          {(close) => (
+            <ul className="menu">
+              {more.map((field) => (
+                <li key={field}>
+                  <button
+                    className="quiet"
+                    onClick={() => {
+                      close();
+                      setAdded(field);
+                    }}
+                  >
+                    {FIELD_NAMES[field]}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Popover>
       )}
       {active && (
-        <button
-          className="quiet"
-          onClick={() => {
-            setText("");
-            setType("");
-            setAssignee("");
-            setLabel("");
-            setTeam("");
-          }}
-        >
+        <button className="quiet" onClick={() => setFilters(NO_FILTERS)}>
           Clear
         </button>
       )}
     </search>
   );
-  return { bar, visible, active, teamId: team ? Number(team) : null };
+  return { bar, visible, active, filters };
 }
+
+function FilterButton(props: {
+  rule: Rule;
+  surroundings: Surroundings;
+  startOpen: boolean;
+  onChange: (rule: Rule) => void;
+  onClose: () => void;
+}) {
+  const { rule, onChange } = props;
+  const { field, is_not, values } = rule;
+  const [search, setSearch] = useState("");
+  const options = optionsFor(field, props.surroundings);
+  const listed = options.filter((option) => option.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const [from = "", to = ""] = values.find(isRange)?.split("..") ?? [];
+  const name = FIELD_NAMES[field];
+
+  const chosen = values.length > 2 ? `${values.length} chosen` : values.map((value) => nameOf(value, options)).join(" or ");
+  const label = values.length === 0 ? name : `${name}: ${is_not ? "not " : ""}${chosen}`;
+
+  function setRange(start: string, end: string) {
+    const others = values.filter((value) => !isRange(value));
+    onChange({ ...rule, values: start || end ? [...others, `${start}..${end}`] : others });
+  }
+
+  return (
+    <Popover label={label} isActive={values.length > 0} startOpen={props.startOpen} onClose={props.onClose}>
+      {() => (
+        <div className="filter-choices" role="group" aria-label={name}>
+          <div className="segments" role="group" aria-label="Keep or leave out">
+            {[false, true].map((not) => (
+              <button key={String(not)} aria-pressed={is_not === not} onClick={() => onChange({ ...rule, is_not: not })}>
+                {not ? "Is not" : "Is"}
+              </button>
+            ))}
+          </div>
+          {options.length > 10 && (
+            <input type="search" placeholder="Find" aria-label={`Find in ${name}`} value={search} onChange={(event) => setSearch(event.target.value)} />
+          )}
+          <ul>
+            {listed.map((option) => (
+              <li key={option.value}>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={values.includes(option.value)}
+                    onChange={(event) =>
+                      onChange({
+                        ...rule,
+                        values: event.target.checked ? [...values, option.value] : values.filter((value) => value !== option.value),
+                      })
+                    }
+                  />
+                  {option.name}
+                </label>
+              </li>
+            ))}
+          </ul>
+          {isDateField(field) && (
+            <div className="pair">
+              <label>
+                From <input type="date" value={from} max={to || undefined} onChange={(event) => setRange(event.target.value, to)} />
+              </label>
+              <label>
+                To <input type="date" value={to} min={from || undefined} onChange={(event) => setRange(from, event.target.value)} />
+              </label>
+            </div>
+          )}
+          {field === "parent" && <small className="muted">Includes everything beneath it.</small>}
+          {values.length > 0 && (
+            <button className="quiet" onClick={() => onChange({ field, is_not: false, values: [] })}>
+              Remove this filter
+            </button>
+          )}
+        </div>
+      )}
+    </Popover>
+  );
+}
+

@@ -1,0 +1,250 @@
+// What each filter can be set to, and which work items pass. filters.tsx draws the controls.
+
+import type { Account, Item, Named, Project } from "./api";
+import { sprintName } from "./sprints";
+import { PRIORITY_NAMES, TYPE_NAMES, formatDate, localDay, today } from "./ui";
+
+export type FilterField =
+  | "state"
+  | "type"
+  | "assignee"
+  | "priority"
+  | "label"
+  | "sprint"
+  | "team"
+  | "parent"
+  | "skill"
+  | "start_date"
+  | "due_date"
+  | "created_at"
+  | "updated_at";
+
+export interface Rule {
+  field: FilterField;
+  /** True to leave out what matches, rather than keep it. */
+  is_not: boolean;
+  /** Matching any one of these is enough. A rule with none does nothing. */
+  values: string[];
+}
+
+export interface Filters {
+  text: string;
+  rules: Rule[];
+}
+
+/** What a filter needs to know about besides the work item itself. */
+export interface Surroundings {
+  project: Project;
+  items: Item[];
+  account: Account;
+  skills: Named[];
+}
+
+export interface Option {
+  value: string;
+  name: string;
+}
+
+export const NO_FILTERS: Filters = { text: "", rules: [] };
+
+export const FIELD_NAMES: Record<FilterField, string> = {
+  state: "Status",
+  type: "Type",
+  assignee: "Person",
+  priority: "Priority",
+  team: "Team",
+  label: "Label",
+  sprint: "Sprint",
+  parent: "Parent",
+  skill: "Skill needed",
+  due_date: "Due",
+  start_date: "Starts",
+  created_at: "Created",
+  updated_at: "Updated",
+};
+
+const DATE_OPTIONS: Partial<Record<FilterField, Option[]>> = {
+  due_date: [
+    { value: "overdue", name: "Overdue" },
+    { value: "today", name: "Today" },
+    { value: "next7", name: "In the next 7 days" },
+    { value: "next30", name: "In the next 30 days" },
+    { value: "none", name: "No due date" },
+  ],
+  start_date: [
+    { value: "past", name: "Before today" },
+    { value: "today", name: "Today" },
+    { value: "next7", name: "In the next 7 days" },
+    { value: "next30", name: "In the next 30 days" },
+    { value: "none", name: "No start date" },
+  ],
+  created_at: [
+    { value: "today", name: "Today" },
+    { value: "last7", name: "In the last 7 days" },
+    { value: "last30", name: "In the last 30 days" },
+  ],
+  updated_at: [
+    { value: "today", name: "Today" },
+    { value: "last7", name: "In the last 7 days" },
+    { value: "last30", name: "In the last 30 days" },
+  ],
+};
+
+export const isDateField = (field: FilterField) => field in DATE_OPTIONS;
+
+/** Dates someone typed are kept as 2027-01-01..2027-01-31, and either end can be left out. */
+export const isRange = (value: string) => value.includes("..");
+
+function dayFromNow(count: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + count);
+  return localDay(date);
+}
+
+const named = (list: Named[]): Option[] => list.map(({ id, name }) => ({ value: String(id), name }));
+
+/** Everything a filter can be set to, in the order to show it. */
+export function optionsFor(field: FilterField, { project, items, skills }: Surroundings): Option[] {
+  switch (field) {
+    case "state":
+      return named(project.states);
+    case "type":
+      return Object.entries(TYPE_NAMES).map(([value, name]) => ({ value, name }));
+    case "priority":
+      return Object.entries(PRIORITY_NAMES).map(([value, name]) => ({ value, name }));
+    case "assignee":
+      return [{ value: "me", name: "Me" }, { value: "none", name: "Unassigned" }, ...named(project.members)];
+    case "label":
+      return [{ value: "none", name: "No labels" }, ...named(project.labels)];
+    case "sprint": {
+      const order = { active: 0, planned: 1, completed: 2 };
+      const sprints = project.sprints.toSorted((a, b) => order[a.status] - order[b.status] || b.id - a.id);
+      return [
+        { value: "running", name: "Any running sprint" },
+        { value: "none", name: "No sprint" },
+        ...sprints.map((sprint) => ({ value: String(sprint.id), name: sprintName(sprint, project) })),
+      ];
+    }
+    case "team":
+      return named(project.teams);
+    case "parent": {
+      const parents = new Set(items.map((item) => item.parent_id));
+      return [
+        { value: "none", name: "No parent" },
+        ...items.filter((item) => parents.has(item.id)).map((item) => ({ value: String(item.id), name: `${item.key} ${item.title}` })),
+      ];
+    }
+    case "skill":
+      return [{ value: "none", name: "No skill set" }, ...named(skills)];
+    default:
+      return DATE_OPTIONS[field] ?? [];
+  }
+}
+
+export function nameOf(value: string, options: Option[]): string {
+  if (isRange(value)) {
+    const [from, to] = value.split("..").map((day) => day && formatDate(day));
+    return from && to ? `${from} to ${to}` : from ? `from ${from}` : `until ${to}`;
+  }
+  return options.find((option) => option.value === value)?.name ?? "something deleted";
+}
+
+/** The rules that have something chosen. */
+export const activeRules = (filters: Filters) => filters.rules.filter((rule) => rule.values.length > 0);
+
+/** Whether two sets of filters ask for the same thing, however they were put together. */
+export function isSame(a: Filters, b: Filters): boolean {
+  const summary = (filters: Filters) =>
+    JSON.stringify([
+      filters.text.trim(),
+      activeRules(filters)
+        .map((rule) => [rule.field, rule.is_not, rule.values.toSorted()])
+        .sort(),
+    ]);
+  return summary(a) === summary(b);
+}
+
+/** True if the filters ask for this value by name, rather than leaving it out. */
+export const asksFor = (filters: Filters, field: FilterField, value?: string) =>
+  activeRules(filters).some((rule) => rule.field === field && !rule.is_not && (value === undefined || rule.values.includes(value)));
+
+/** The teams whose sprints and work the filters allow. */
+export function teamsShown(filters: Filters, project: Project): number[] {
+  const rules = activeRules(filters).filter((rule) => rule.field === "team");
+  return project.teams.map((team) => team.id).filter((id) => rules.every((rule) => rule.values.includes(String(id)) !== rule.is_not));
+}
+
+/** Returns a function that says whether a work item passes every rule. */
+export function itemFilter(filters: Filters, { project, items, account }: Surroundings): (item: Item) => boolean {
+  const rules = activeRules(filters);
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const states = new Map(project.states.map((state) => [state.id, state.category]));
+  const running = new Set(project.sprints.filter((sprint) => sprint.status === "active").map((sprint) => sprint.id));
+  const idOrNone = (id: number | null) => String(id ?? "none");
+
+  function isIn(day: string | null, value: string, item: Item): boolean {
+    if (day === null) return value === "none";
+    if (isRange(value)) {
+      const [from, to] = value.split("..");
+      return (!from || day >= from) && (!to || day <= to);
+    }
+    const now = today();
+    switch (value) {
+      case "today":
+        return day === now;
+      case "past":
+        return day < now;
+      case "overdue":
+        return day < now && !["done", "cancelled"].includes(states.get(item.state_id) ?? "");
+      case "next7":
+        return day >= now && day <= dayFromNow(7);
+      case "next30":
+        return day >= now && day <= dayFromNow(30);
+      case "last7":
+        return day >= dayFromNow(-7);
+      case "last30":
+        return day >= dayFromNow(-30);
+      default:
+        return false;
+    }
+  }
+
+  /** Whether an epic, feature or story has this work somewhere beneath it. */
+  function isUnder(item: Item, parent: string): boolean {
+    for (let id = item.parent_id; id !== null; id = byId.get(id)?.parent_id ?? null) {
+      if (String(id) === parent) return true;
+    }
+    return false;
+  }
+
+  function matches(item: Item, field: FilterField, value: string): boolean {
+    switch (field) {
+      case "state":
+        return String(item.state_id) === value;
+      case "type":
+        return item.type === value;
+      case "priority":
+        return item.priority === value;
+      case "team":
+        return String(item.team_id) === value;
+      case "assignee":
+        return idOrNone(item.assignee_id) === (value === "me" ? String(account.id) : value);
+      case "label":
+        return value === "none" ? item.label_ids.length === 0 : item.label_ids.includes(Number(value));
+      case "sprint":
+        return value === "running" ? item.sprint_id !== null && running.has(item.sprint_id) : idOrNone(item.sprint_id) === value;
+      case "parent":
+        return value === "none" ? item.parent_id === null : isUnder(item, value);
+      case "skill":
+        return idOrNone(item.skill_id) === value;
+      case "start_date":
+      case "due_date":
+        return isIn(item[field], value, item);
+      case "created_at":
+      case "updated_at":
+        return isIn(localDay(new Date(item[field])), value, item);
+    }
+  }
+
+  return (item) => rules.every((rule) => rule.values.some((value) => matches(item, rule.field, value)) !== rule.is_not);
+}

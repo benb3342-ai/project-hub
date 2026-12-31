@@ -11,8 +11,10 @@ mod notifications;
 mod pages;
 mod projects;
 mod safe;
+mod search;
 mod sprints;
 mod timeline;
+mod views;
 
 pub use items::{History, apply_changes};
 
@@ -48,6 +50,7 @@ pub fn router(app: App) -> Router {
         .route("/library/{id}", patch(estimates::update_library).delete(estimates::delete_from_library))
         .route("/admin/backup", get(admin::backup))
         .route("/home", get(home::home))
+        .route("/search", get(search::search))
         // The inbox
         .route("/notifications", get(notifications::list))
         .route("/notifications/count", get(notifications::count))
@@ -64,6 +67,8 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/teams", post(projects::create_team))
         .route("/projects/{id}/sprints", post(sprints::create))
         .route("/projects/{id}/items", get(items::list).post(items::create))
+        .route("/projects/{id}/views", post(views::create))
+        .route("/views/{id}", patch(views::update).delete(views::delete))
         .route("/states/{id}", patch(projects::update_state).delete(projects::delete_state))
         .route("/labels/{id}", patch(projects::update_label).delete(projects::delete_label))
         .route("/teams/{id}", patch(projects::update_team).delete(projects::delete_team))

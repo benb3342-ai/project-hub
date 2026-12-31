@@ -15,7 +15,7 @@ export function sprintName(sprint: Sprint, project: Project): string {
   return team ? `${sprint.name} (${team.name})` : sprint.name;
 }
 
-const STATUS_NAMES = { active: "Running", planned: "Planned", completed: "Completed" };
+export const STATUS_NAMES = { active: "Running", planned: "Planned", completed: "Completed" };
 
 export function Sprints() {
   const { project, canEdit, attempt } = useProject();

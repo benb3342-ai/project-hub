@@ -1,5 +1,7 @@
 // The shapes the server sends, and the one function that talks to it.
 
+import type { Filters } from "./filter-rules";
+
 export type Role = "admin" | "member" | "viewer";
 export type Category = "backlog" | "todo" | "in_progress" | "done" | "cancelled";
 export type ItemType = "epic" | "feature" | "story" | "bug" | "task";
@@ -110,6 +112,14 @@ export interface ProjectSummary extends Named {
   description: string;
 }
 
+/** A set of filters kept under a name. The server sends the person's own, and any that are shared. */
+export interface SavedView extends Named {
+  filters: Filters;
+  is_shared: boolean;
+  user_id: number;
+  user_name: string;
+}
+
 export interface Project extends ProjectSummary {
   role: Role;
   /** Hours for each day of the week, Monday first. */
@@ -122,6 +132,7 @@ export interface Project extends ProjectSummary {
   /** Whether to show the screens for planning across several teams. */
   is_safe_on: boolean;
   intervals: Interval[];
+  views: SavedView[];
 }
 
 export interface Item {

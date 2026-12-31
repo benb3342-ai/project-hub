@@ -126,14 +126,65 @@ export function Form(props: {
 
 export const textFrom = (data: FormData, name: string) => String(data.get(name) ?? "");
 
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, className, onClose, children }: { title: string; className?: string; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
   return (
-    <dialog ref={dialog} onClose={onClose} aria-label={title}>
+    <dialog ref={dialog} className={className} onClose={onClose} aria-label={title}>
       <h2>{title}</h2>
       {children}
     </dialog>
+  );
+}
+
+/** A button that opens a small panel beneath it, until Escape is pressed or something else is clicked. */
+export function Popover(props: {
+  label: string;
+  /** Picks the button out, for a choice that is in use. */
+  isActive?: boolean;
+  startOpen?: boolean;
+  onClose?: () => void;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(props.startOpen ?? false);
+  const box = useRef<HTMLDivElement>(null);
+  const close = () => {
+    setOpen(false);
+    props.onClose?.();
+  };
+  const latestClose = useRef(close);
+  latestClose.current = close;
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: Event) => {
+      if (!box.current?.contains(event.target as Node)) latestClose.current();
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+    };
+  }, [open]);
+
+  return (
+    <div
+      className="popover"
+      ref={box}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        // Escape should close this, not a work item that is open beside it.
+        event.stopPropagation();
+        close();
+        box.current?.querySelector("button")?.focus();
+      }}
+    >
+      <button type="button" className={props.isActive ? "in-use" : ""} aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
+        <span>{props.label}</span> <span aria-hidden="true">▾</span>
+      </button>
+      {open && <div className="popover-panel">{props.children(close)}</div>}
+    </div>
   );
 }
 
@@ -171,11 +222,13 @@ export const formatDate = (day: string) => DATE.format(new Date(day));
 export const formatShortDate = (day: string) => SHORT_DATE.format(new Date(day));
 export const formatTime = (time: string) => DATE_TIME.format(new Date(time));
 
-/** Today's date where the person is, in the form 2027-01-31. */
-export function today(): string {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-}
+/** The day a moment falls on where the person is, in the form 2027-01-31. */
+export const localDay = (time: Date) => new Date(time.getTime() - time.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+
+export const today = () => localDay(new Date());
+
+/** The address that opens a work item from outside its project. */
+export const addressOf = (key: string) => `/p/${key.split("-")[0]}/board?item=${key}`;
 
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
