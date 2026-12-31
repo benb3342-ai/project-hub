@@ -1,5 +1,5 @@
 // Shows Markdown, turning WEB-12 into a link to that work item and [[Page title]] into a link to that page.
-// People mentioned with an @ stand out too.
+// People mentioned with an @ stand out too, and pictures attached to work items are shown.
 
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -22,6 +22,32 @@ interface Node {
   url?: string;
   children?: Node[];
   data?: object;
+}
+
+/** Where the server shows an attached picture. Pictures anywhere else would mean contacting another website. */
+const PICTURE = /^\/api\/attachments\/\d+\/picture$/;
+
+/** Starts a new line wherever the person did, as people expect in a comment. */
+function keepLineBreaks() {
+  function visit(node: Node) {
+    node.children?.forEach(visit);
+    node.children = node.children?.flatMap((child) =>
+      child.type === "text"
+        ? (child.value ?? "").split("\n").flatMap((value, index): Node[] => [...(index ? [{ type: "break" }] : []), { type: "text", value }])
+        : [child],
+    );
+  }
+  return visit;
+}
+
+/** Makes each picture open at its full size when it is pressed. */
+function linkPictures() {
+  function visit(node: Node) {
+    if (node.type === "link" || !node.children) return;
+    node.children.forEach(visit);
+    node.children = node.children.map((child) => (child.type === "image" && PICTURE.test(child.url ?? "") ? { type: "link", url: child.url, children: [child] } : child));
+  }
+  return visit;
 }
 
 /** Splits plain text wherever a link or a mention belongs. Text inside existing links and code is left alone. */
@@ -66,7 +92,7 @@ function addLinks(projectKey: string, members: Member[], addressOf: (title: stri
   return () => visit;
 }
 
-export function Markdown({ text, pages }: { text: string; pages: PageSummary[] }) {
+export function Markdown({ text, pages, keepLines }: { text: string; pages: PageSummary[]; keepLines?: boolean }) {
   const { project } = useProject();
   const addressOf = (title: string) => {
     const page = pages.find((other) => other.title.toLowerCase() === title.toLowerCase());
@@ -75,25 +101,58 @@ export function Markdown({ text, pages }: { text: string; pages: PageSummary[] }
   return (
     <div className="prose">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, addLinks(project.key, project.members, addressOf) as never]}
+        remarkPlugins={[remarkGfm, addLinks(project.key, project.members, addressOf) as never, linkPictures as never, ...(keepLines ? [keepLineBreaks as never] : [])]}
         components={{
           a: ({ href = "", children }) =>
             // The address is empty when it was unsafe, such as javascript:, and has been removed.
             href === "" ? (
               <>{children}</>
-            ) : href.startsWith("/") ? (
+            ) : href.startsWith("/") && !href.startsWith("/api/") ? (
               <Link href={href}>{children}</Link>
             ) : (
               <a href={href} target="_blank" rel="noreferrer">
                 {children}
               </a>
             ),
-          // Pictures would have to come from another website, which Project Hub never contacts.
-          img: ({ alt }) => <em>[picture: {alt || "no description"}]</em>,
+          img: ({ src, alt }) =>
+            typeof src === "string" && PICTURE.test(src) ? <img src={src} alt={alt || "Picture"} /> : <em>[picture: {alt || "no description"}]</em>,
         }}
       >
         {text}
       </ReactMarkdown>
     </div>
+  );
+}
+
+/** The start of a comment, with its simple formatting but no links or pictures. */
+export function Preview({ text }: { text: string }) {
+  // The server cuts long comments short, which can leave half a picture at the end.
+  const whole = text.replace(/!\[[^\]]*(\]\([^)]*)?$/, "…");
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, keepLineBreaks as never]}
+      allowedElements={["p", "br", "strong", "em", "del", "code", "ul", "ol", "li", "img"]}
+      unwrapDisallowed
+      components={{ img: ({ alt }) => <em>[picture: {alt || "no description"}]</em> }}
+    >
+      {whole}
+    </ReactMarkdown>
+  );
+}
+
+export function FormatHelp({ projectKey }: { projectKey: string }) {
+  return (
+    <details>
+      <summary>How to format text</summary>
+      <ul className="format-help">
+        <li><code># Heading</code> and <code>## Smaller heading</code></li>
+        <li><code>**bold**</code>, <code>*italic*</code> and <code>`code`</code></li>
+        <li><code>- item</code> for a list, <code>1. item</code> for a numbered one, <code>- [ ] item</code> for a checklist</li>
+        <li><code>[words](https://address)</code> for a link</li>
+        <li><code>{projectKey}-1</code> links to a work item, and <code>[[Page title]]</code> to a wiki page</li>
+        <li><code>@Someone's Name</code> tells that person they were mentioned</li>
+        <li><code>| Column | Column |</code>, then <code>| --- | --- |</code> on the next line, starts a table</li>
+      </ul>
+    </details>
   );
 }

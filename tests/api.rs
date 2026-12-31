@@ -398,3 +398,34 @@ async fn pages_load_while_a_save_waits_for_the_disk() {
     tokio::join!(save, look);
     assert_eq!(ada.get("/projects").await[0]["key"], "WEB");
 }
+
+#[tokio::test]
+async fn only_real_pictures_are_shown_in_pages() {
+    let server = Server::new();
+    let ada = server.set_up().await;
+    let project = ada.project("WEB").await;
+    let item = ada.item(&project, json!({ "title": "Broken page" })).await;
+    ada.add_person("Mel", &project, "viewer").await;
+    let mel = server.sign_in("mel@example.com").await;
+    let other = ada.project("OPS").await;
+    ada.add_person("Sam", &other, "admin").await;
+    let sam = server.sign_in("sam@example.com").await;
+
+    let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script/></svg>".to_vec();
+    let mut addresses = vec![];
+    for (name, content) in [("a.png", png.clone()), ("b.png", svg), ("c.png", vec![])] {
+        let path = format!("/items/{}/attachments?name={name}", item["id"]);
+        let (status, _, body) = server.request("POST", &path, &ada.cookie, content).await;
+        assert_eq!(status, StatusCode::OK);
+        let id = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["id"].clone();
+        addresses.push(format!("/attachments/{id}/picture"));
+    }
+    let (status, _, content) = server.request("GET", &addresses[0], &mel.cookie, vec![]).await;
+    assert_eq!((status, content), (StatusCode::OK, png));
+    for address in &addresses[1..] {
+        assert_eq!(server.request("GET", address, &ada.cookie, vec![]).await.0, StatusCode::NOT_FOUND);
+    }
+    assert_ne!(server.request("GET", &addresses[0], &sam.cookie, vec![]).await.0, StatusCode::OK);
+    assert_eq!(server.request("GET", &addresses[0], "", vec![]).await.0, StatusCode::UNAUTHORIZED);
+}

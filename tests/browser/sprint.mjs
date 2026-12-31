@@ -59,11 +59,13 @@ await walkthrough("sprint", 18080, async ({ page, address, picture }) => {
   await choose("Parent", "OM-1 New server room");
   await type("Points", "3");
   await type("Hours", "2");
-  await type("Description", "Mount it in U12.\nCheck the airflow first.");
+  await panel.getByRole("button", { name: "Edit description" }).click();
+  await panel.getByLabel("Description", { exact: true }).fill("Mount it in U12.\nCheck the airflow first.");
+  await Promise.all([saved(), panel.getByRole("button", { name: "Save", exact: true }).click()]);
   await panel.getByLabel("New comment").fill("The rack arrives on Tuesday.");
   await panel.getByRole("button", { name: "Comment", exact: true }).click();
   await panel.locator(".comment").getByText("The rack arrives on Tuesday.").waitFor();
-  await panel.locator("input[type=file]").setInputFiles({ name: "rack plan.txt", mimeType: "text/plain", buffer: Buffer.from("U12") });
+  await panel.getByLabel("Attach files").setInputFiles({ name: "rack plan.txt", mimeType: "text/plain", buffer: Buffer.from("U12") });
   await panel.getByRole("link", { name: "rack plan.txt" }).waitFor();
   await panel.getByText("set the points to 3").waitFor();
   await picture("work-item");

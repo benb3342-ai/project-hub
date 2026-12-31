@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { type Activity, type ItemType, type Named, api, messageOf } from "./api";
+import { Preview } from "./markdown";
 import { Link } from "./router";
 import { Problem, TypeIcon, describe, formatDate, formatTime } from "./ui";
 
@@ -144,7 +145,7 @@ function Group({ entries, onRead }: { entries: Notification[]; onRead: () => voi
         {entries.slice(0, SHOWN).map((entry) => (
           <li key={entry.id}>
             <Words entry={entry} /> <time className="muted">{formatTime(entry.created_at)}</time>
-            {entry.comment && <blockquote>{entry.comment}</blockquote>}
+            {entry.comment && <blockquote><Preview text={entry.comment} /></blockquote>}
           </li>
         ))}
         {entries.length > SHOWN && <li className="muted">and {entries.length - SHOWN} earlier</li>}

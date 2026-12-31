@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { type Named, api, messageOf } from "./api";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
-import { Markdown, type PageSummary } from "./markdown";
+import { FormatHelp, Markdown, type PageSummary } from "./markdown";
 import { MentionBox } from "./mentions";
 import { useProject } from "./project";
 import { Link, navigate } from "./router";
@@ -185,18 +185,7 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
             </Field>
           </div>
           <MentionBox name="body" className="page-editor" aria-label="Page text" autoFocus defaultValue={page.body} />
-          <details>
-            <summary>How to format text</summary>
-            <ul className="format-help">
-              <li><code># Heading</code> and <code>## Smaller heading</code></li>
-              <li><code>**bold**</code>, <code>*italic*</code> and <code>`code`</code></li>
-              <li><code>- item</code> for a list, <code>1. item</code> for a numbered one, <code>- [ ] item</code> for a checklist</li>
-              <li><code>[words](https://address)</code> for a link</li>
-              <li><code>{project.key}-1</code> links to a work item, and <code>[[Page title]]</code> to another page</li>
-              <li><code>@Someone's Name</code> tells that person they were mentioned</li>
-              <li><code>| Column | Column |</code>, then <code>| --- | --- |</code> on the next line, starts a table</li>
-            </ul>
-          </details>
+          <FormatHelp projectKey={project.key} />
         </Form>
       </article>
     );

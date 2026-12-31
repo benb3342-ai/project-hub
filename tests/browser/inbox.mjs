@@ -47,12 +47,13 @@ await walkthrough("inbox", 18085, async ({ page, address, picture }) => {
   await panel.locator(".comment .mention", { hasText: "@Mel Smith" }).waitFor();
   await panel.getByText("Followed by Ada Lovelace, Mel Smith and Melanie Jones").waitFor();
 
-  // The description saves when moving on from it, including a name that was picked with the mouse.
+  // A name in the description can be picked with the mouse.
+  await panel.getByRole("button", { name: "Edit description" }).click();
   const description = panel.getByLabel("Description", { exact: true });
   await description.pressSequentially("Agreed with @smi");
   await names.getByText("Mel Smith").click();
   const saved = page.waitForResponse((response) => response.request().method() === "PATCH");
-  await description.press("Tab");
+  await panel.getByRole("button", { name: "Save", exact: true }).click();
   assert.equal((await (await saved).json()).description, "Agreed with @Mel Smith ");
 
   // Mel finds it in the inbox, along with the work they were given.

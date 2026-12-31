@@ -1,4 +1,4 @@
-// Mentioning people: a text box that suggests names after an @, and showing those names in text.
+// Mentioning people: finding their names in text, and a text box that suggests them after an @.
 
 import { type KeyboardEvent, type SyntheticEvent, type TextareaHTMLAttributes, useId, useRef, useState } from "react";
 import type { Member } from "./api";
@@ -11,27 +11,6 @@ export function mentionPattern(members: Member[]): string {
   // Longest first, so that @Sam Smith isn't taken for @Sam.
   names.sort((one, other) => other.length - one.length);
   return `(?<![\\p{L}\\p{N}])@(?:${names.join("|")})(?![\\p{L}\\p{N}])`;
-}
-
-/** Plain text, with the people it mentions picked out. */
-export function MentionText({ text }: { text: string }) {
-  const { project } = useProject();
-  if (project.members.length === 0) return <>{text}</>;
-  // Splitting on a group keeps what matched, at every other place in the list.
-  const parts = text.split(new RegExp(`(${mentionPattern(project.members)})`, "giu"));
-  return (
-    <>
-      {parts.map((part, index) =>
-        index % 2 ? (
-          <span key={index} className="mention">
-            {part}
-          </span>
-        ) : (
-          part
-        ),
-      )}
-    </>
-  );
 }
 
 /** What is being typed after an @, and where to show suggestions for it. */

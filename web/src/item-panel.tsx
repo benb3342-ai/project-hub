@@ -1,22 +1,34 @@
 // The panel that slides in beside a board or backlog to show one work item.
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { QuickAdd } from "./backlog";
 import { type Comment, type FullItem, type ItemChanges, type ItemType, type LinkedItem, type Named, type Priority, api, messageOf } from "./api";
 import { GitLinks } from "./git";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
-import { MentionBox, MentionText } from "./mentions";
+import { Markdown, type PageSummary } from "./markdown";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
 import { sprintName } from "./sprints";
+import { TextBox } from "./text-box";
 import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, describe, formatDate, formatSize, formatTime, textFrom, today } from "./ui";
 
 /** Which types can hold which: an epic holds everything below it, and so on. */
 const LEVEL: Record<ItemType, number> = { epic: 0, feature: 1, story: 2, bug: 2, task: 3 };
 
+/** Descriptions people were part-way through when they closed the panel, by work item. */
+const drafts = new Map<number, Draft>();
+
+interface Draft {
+  text: string;
+  /** What the description said when they started. */
+  before: string;
+}
+
 export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () => void }) {
   const { project, items, account, canEdit, isAdmin, refresh } = useProject();
   const [item, setItem] = useState<FullItem | null>(null);
   const [skills, setSkills] = useState<Named[]>([]);
+  const [pages, setPages] = useState<PageSummary[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
 
   const reload = useCallback(async () => setItem(await api<FullItem>("GET", `/items/by-key/${encodeURIComponent(itemKey)}`)), [itemKey]);
@@ -29,6 +41,8 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
     if (unreadId) void markRead({ item_id: unreadId }).catch(() => {});
   }, [unreadId]);
   useEffect(() => void api<Named[]>("GET", "/skills").then(setSkills, () => {}), []);
+  // Needed to turn [[Page title]] into a link.
+  useEffect(() => void api<PageSummary[]>("GET", `/projects/${project.id}/pages`).then(setPages, () => {}), [project.id]);
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -61,7 +75,30 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
   }
 
   const save = (changes: ItemChanges) => attempt(() => api("PATCH", `/items/${item.id}`, changes));
+
+  async function attach(file: File): Promise<number> {
+    if (file.size > 50 * 1024 * 1024) throw new Error(`${file.name} is over the 50 MB limit.`);
+    const { id } = await api<{ id: number }>("POST", `/items/${item!.id}/attachments?name=${encodeURIComponent(file.name)}`, file);
+    return id;
+  }
+  async function attachPicture(file: File): Promise<number> {
+    const id = await attach(file);
+    void reload().catch(() => {});
+    return id;
+  }
+  const isShown = (fileId: number) =>
+    [item.description, ...item.comments.map((comment) => comment.body)].some((text) => text.includes(`/api/attachments/${fileId}/picture`));
+
+  /** New work inside this starts in the same team and, unless it has finished, the same sprint. */
+  const addChild = (title: string, type: ItemType) => {
+    const sprint = project.sprints.find((other) => other.id === item.sprint_id && other.status !== "completed");
+    return attempt(() =>
+      api("POST", `/projects/${project.id}/items`, { title, type, parent_id: item.id, team_id: item.team_id, sprint_id: sprint?.id ?? null }),
+    );
+  };
+
   const children = items.filter((other) => other.parent_id === item.id);
+  const childTypes = (Object.keys(LEVEL) as ItemType[]).filter((type) => LEVEL[type] > LEVEL[item.type]);
   const possibleParents = items.filter((other) => LEVEL[other.type] < LEVEL[item.type]);
   const skill = skills.find((option) => option.id === item.skill_id);
   const assignable = project.members
@@ -172,21 +209,23 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
             })}
           </div>
         )}
-        <h3>Description</h3>
-        <SavedText
-          key={`description ${item.description}`}
-          label="Description"
-          multiline
-          placeholder={canEdit ? "Add more detail" : "No description"}
-          value={item.description}
-          onSave={(description) => save({ description })}
-        />
       </fieldset>
 
-      {children.length > 0 && (
+      <Description
+        item={item}
+        pages={pages}
+        canEdit={canEdit}
+        onAttach={attachPicture}
+        onSave={async (description) => {
+          await api("PATCH", `/items/${item.id}`, { description });
+          await Promise.all([reload(), refresh()]);
+        }}
+      />
+
+      {(children.length > 0 || (canEdit && childTypes.length > 0)) && (
         <>
           <h3>Contains</h3>
-          <ul className="rows">
+          <ul className="rows" aria-label="Contains">
             {children.map((child) => (
               <li key={child.id}>
                 <Link className="row" href={withItem(child.key)}>
@@ -198,6 +237,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
               </li>
             ))}
           </ul>
+          {canEdit && childTypes.length > 0 && <QuickAdd key={item.type} section={item.key} types={childTypes} onAdd={addChild} />}
         </>
       )}
 
@@ -291,7 +331,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
             {canEdit && (isAdmin || file.user_id === account.id) && (
               <ConfirmButton
                 label="Delete file"
-                question={`Delete ${file.name}? This can't be undone.`}
+                question={`Delete ${file.name}? ${isShown(file.id) ? "It is shown in the description or a comment, and will be missing there. " : ""}This can't be undone.`}
                 onConfirm={() => attempt(() => api("DELETE", `/attachments/${file.id}`))}
               />
             )}
@@ -308,10 +348,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
               const files = [...(event.target.files ?? [])];
               event.target.value = "";
               void attempt(async () => {
-                for (const file of files) {
-                  if (file.size > 50 * 1024 * 1024) throw new Error(`${file.name} is over the 50 MB limit.`);
-                  await api("POST", `/items/${item.id}/attachments?name=${encodeURIComponent(file.name)}`, file);
-                }
+                for (const file of files) await attach(file);
               });
             }}
           />
@@ -325,7 +362,13 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
           comment={comment}
           canChange={canEdit && comment.user_id === account.id}
           canDelete={canEdit && (isAdmin || comment.user_id === account.id)}
-          attempt={attempt}
+          pages={pages}
+          onAttach={attachPicture}
+          onSave={async (body) => {
+            await api("PATCH", `/comments/${comment.id}`, { body });
+            await reload();
+          }}
+          onDelete={() => attempt(() => api("DELETE", `/comments/${comment.id}`))}
         />
       ))}
       {canEdit && (
@@ -337,7 +380,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
             await reload();
           }}
         >
-          <MentionBox name="body" required rows={3} aria-label="New comment" placeholder="Write a comment. Type @ to mention someone." />
+          <TextBox onAttach={attachPicture} name="body" required rows={3} aria-label="New comment" placeholder="Write a comment. Type @ to mention someone." />
         </Form>
       )}
       <FollowerNames followers={item.followers} />
@@ -376,13 +419,72 @@ function LinkedItems({ items, onRemove }: { items: LinkedItem[]; onRemove?: (ite
   );
 }
 
+function Description(props: {
+  item: FullItem;
+  pages: PageSummary[];
+  canEdit: boolean;
+  onAttach: (file: File) => Promise<number>;
+  onSave: (description: string) => Promise<void>;
+}) {
+  const { item } = props;
+  const [draft, setDraft] = useState<Draft | null>(props.canEdit ? (drafts.get(item.id) ?? null) : null);
+
+  function keep(next: Draft | null) {
+    setDraft(next);
+    if (next && next.text !== next.before) drafts.set(item.id, next);
+    else drafts.delete(item.id);
+  }
+
+  async function save() {
+    if (item.description !== draft!.before) {
+      keep({ ...draft!, before: item.description });
+      throw new Error("Someone else changed this while you were writing. Save again to replace their version, or cancel to see it.");
+    }
+    await props.onSave(draft!.text);
+    keep(null);
+  }
+
+  return (
+    <>
+      <div className="section-title">
+        <h3>Description</h3>
+        {props.canEdit && !draft && (
+          <button className="quiet" aria-label="Edit description" onClick={() => keep({ text: item.description, before: item.description })}>
+            {item.description ? "Edit" : "Add"}
+          </button>
+        )}
+      </div>
+      {draft ? (
+        <Form submit="Save" onCancel={() => keep(null)} onSubmit={save}>
+          <TextBox
+            autoFocus
+            aria-label="Description"
+            placeholder="Add more detail"
+            rows={Math.min(20, Math.max(6, draft.text.split("\n").length + 1))}
+            value={draft.text}
+            onChange={(event) => keep({ ...draft, text: event.target.value })}
+            onAttach={props.onAttach}
+          />
+        </Form>
+      ) : item.description ? (
+        <Markdown text={item.description} pages={props.pages} keepLines />
+      ) : (
+        <p className="muted">No description</p>
+      )}
+    </>
+  );
+}
+
 function CommentView(props: {
   comment: Comment;
   canChange: boolean;
   canDelete: boolean;
-  attempt: (action: () => Promise<unknown>) => Promise<void>;
+  pages: PageSummary[];
+  onAttach: (file: File) => Promise<number>;
+  onSave: (body: string) => Promise<void>;
+  onDelete: () => Promise<void>;
 }) {
-  const { comment, attempt } = props;
+  const { comment } = props;
   const [editing, setEditing] = useState(false);
   return (
     <article className="comment">
@@ -402,7 +504,7 @@ function CommentView(props: {
           <ConfirmButton
             label="Delete comment"
             question="Delete this comment? This can't be undone."
-            onConfirm={() => attempt(() => api("DELETE", `/comments/${comment.id}`))}
+            onConfirm={props.onDelete}
           />
         )}
       </header>
@@ -411,16 +513,14 @@ function CommentView(props: {
           submit="Save"
           onCancel={() => setEditing(false)}
           onSubmit={async (data) => {
-            await attempt(() => api("PATCH", `/comments/${comment.id}`, { body: textFrom(data, "body") }));
+            await props.onSave(textFrom(data, "body"));
             setEditing(false);
           }}
         >
-          <MentionBox name="body" required rows={3} aria-label="Edit comment" defaultValue={comment.body} />
+          <TextBox onAttach={props.onAttach} name="body" required rows={3} aria-label="Edit comment" defaultValue={comment.body} />
         </Form>
       ) : (
-        <p className="plain-text">
-          <MentionText text={comment.body} />
-        </p>
+        <Markdown text={comment.body} pages={props.pages} keepLines />
       )}
     </article>
   );
@@ -455,24 +555,20 @@ function SavedText(props: {
   label: string;
   value: string;
   onSave: (value: string) => void;
-  multiline?: boolean;
   className?: string;
-  placeholder?: string;
 }) {
   const [text, setText] = useState(props.value);
-  const common = {
-    "aria-label": props.label,
-    className: props.className,
-    placeholder: props.placeholder,
-    value: text,
-    onBlur: () => {
-      if (text !== props.value) props.onSave(text);
-    },
-  };
-  return props.multiline ? (
-    <MentionBox {...common} rows={Math.min(20, Math.max(4, text.split("\n").length + 1))} onChange={(event) => setText(event.target.value)} />
-  ) : (
-    <input {...common} maxLength={300} onChange={(event) => setText(event.target.value)} />
+  return (
+    <input
+      aria-label={props.label}
+      className={props.className}
+      maxLength={300}
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={() => {
+        if (text !== props.value) props.onSave(text);
+      }}
+    />
   );
 }
 
