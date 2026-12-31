@@ -1,0 +1,25 @@
+name: Look for stalls
+on:
+  push:
+    branches: [check-load-stalls]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+        working-directory: web
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --release --locked
+      - name: Straight after building
+        run: python3 tests/load_probe.py target/release/project-hub || true
+      - name: With the data in memory instead of on disk
+        run: TMPDIR=/dev/shm python3 tests/load_probe.py target/release/project-hub || true
+      - name: After the disk has caught up
+        run: sync && sleep 5 && python3 tests/load_probe.py target/release/project-hub || true
