@@ -1,0 +1,100 @@
+# Installing Project Hub
+
+Everything needed is in this folder, so none of these steps use the internet. You need a computer with an Intel or AMD processor and [Docker](https://docs.docker.com/engine/install).
+
+## Install or upgrade on Linux
+
+Copy the release file to the server, then run:
+
+```sh
+tar -xzf project-hub-*-linux-amd64.tar.gz
+cd project-hub-*-linux-amd64
+./install.sh
+```
+
+Open `http://your-server:8080` and create the first administrator straight away.
+
+The same command upgrades an existing installation. It keeps your data, port and settings. If the new version doesn't start, it puts the old one back.
+
+Options: `--port 80` changes the port, `--local-only` lets only this computer connect, and `--secure-cookies` is for use with HTTPS.
+
+## Install or upgrade on Windows or macOS
+
+This suits trying it out on your own computer with Docker Desktop. In a terminal, from this folder:
+
+```sh
+docker load -i project-hub-image.tar.gz
+docker rm -f project-hub
+docker run -d --name project-hub --restart unless-stopped -p 127.0.0.1:8080:8080 -v project-hub-data:/data project-hub
+```
+
+The second command removes the old version, not your data. On a new installation it only says there is nothing to remove.
+
+## Go back to an earlier version
+
+When an upgrade changes how data is stored, Project Hub first saves a full backup in the `backups` folder of its data. The log names the file:
+
+```sh
+docker logs project-hub
+```
+
+To go back, restore that backup into a new volume with the earlier version, and run it from there. Anything added since the upgrade is lost.
+
+```sh
+docker rm -f project-hub
+docker run --rm -v project-hub-data:/old:ro -v project-hub-data-2:/data project-hub:EARLIER restore /old/backups/FILE.tar
+docker run -d --name project-hub --restart unless-stopped -p 8080:8080 -v project-hub-data-2:/data project-hub:EARLIER
+```
+
+Each of these backups takes as much space as your data. On Linux, you can delete ones you no longer need from `/var/lib/docker/volumes/project-hub-data/_data/backups`.
+
+## Link Git repositories
+
+Git is optional. Planning, the wiki, the timeline and estimates all work without it.
+
+1. An administrator checks the **Git servers** list on the Admin page. GitHub is already there. For Forgejo, choose **Add Git server** and enter its address.
+2. A project admin opens the project's **Settings**, chooses **Link a repository**, and enters the repository and an access token.
+
+Then mention a work item, such as `WEB-12`, in a commit, branch name or pull request. It appears on that work item within five minutes.
+
+Project Hub contacts the Git server, never the other way round, so nothing needs to be opened up in your firewall. It only reads. Access tokens are stored in Project Hub's data and included in backups, so give them read-only access.
+
+### Forgejo on a network with no internet connection
+
+[Forgejo](https://forgejo.org) is a free Git server that runs well beside Project Hub. On a computer with a connection, save its image to a file:
+
+```sh
+docker pull codeberg.org/forgejo/forgejo:17
+docker save codeberg.org/forgejo/forgejo:17 | gzip > forgejo.tar.gz
+```
+
+Copy it to your server, then run:
+
+```sh
+docker load -i forgejo.tar.gz
+docker run -d --name forgejo --restart unless-stopped -p 3000:3000 -p 222:22 -v forgejo-data:/data codeberg.org/forgejo/forgejo:17
+```
+
+Open `http://your-server:3000` to finish setting it up. [Forgejo's own guide](https://forgejo.org/docs/latest/admin/installation/docker/) covers its other settings.
+
+When you add Forgejo to Project Hub, use the server's name or network address, not `localhost`: inside Docker, `localhost` means the container itself. With Docker Desktop you can use `http://host.docker.internal:3000`.
+
+If Forgejo uses HTTPS with a certificate your organisation issued, paste the certificate authority's certificate into **Certificate authority** when you add the server.
+
+## Use HTTPS
+
+Project Hub serves plain HTTP. If people reach it over a network you don't fully trust, put a web server such as Caddy or nginx in front to provide HTTPS, and run `./install.sh --local-only --secure-cookies`.
+
+## Run without Docker
+
+The `project-hub` file in this folder is the whole program:
+
+```sh
+./project-hub serve --data /var/lib/project-hub --listen 0.0.0.0:8080
+```
+
+To upgrade, stop it, replace the file and start it again.
+
+## Source code and licences
+
+`project-hub-VERSION-source.tar.gz` holds the complete source code. Project Hub is free software under the GNU Affero General Public License, version 3, in `LICENSE`. `THIRD-PARTY.txt` lists the other software it includes.

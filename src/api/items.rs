@@ -121,7 +121,7 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
     )?);
     item["activity"] = json!(db::rows(
         db,
-        "SELECT activity.id, name AS user_name, field, old_value, new_value, activity.created_at
+        "SELECT activity.id, coalesce(made_by, name) AS user_name, field, old_value, new_value, activity.created_at
          FROM activity JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY activity.id DESC",
         [id],
     )?);
@@ -143,6 +143,7 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
         "SELECT id, title FROM pages JOIN page_items ON page_id = id WHERE item_id = ? ORDER BY title COLLATE NOCASE",
         [id],
     )?);
+    item["git"] = json!(super::git::links_for(db, id)?);
     Ok(item)
 }
 

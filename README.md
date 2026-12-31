@@ -2,8 +2,6 @@
 
 Project planning for small teams, in one program you run on your own server. It works with no internet connection.
 
-Project Hub is at an early stage. Agile and waterfall planning, estimates and the wiki work today; Git links come next.
-
 ## What it does
 
 - **Work items:** epics, features, stories, bugs and tasks, with comments, files, labels and a full history.
@@ -12,38 +10,31 @@ Project Hub is at an early stage. Agile and waterfall planning, estimates and th
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Turn an approved estimate into work items and compare it with the time recorded.
 - **Wiki:** Markdown pages with version history and links to work items.
+- **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
 - **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look.
 - **Backups:** everything in one file, restored with one command.
 
-## Install with Docker
+## Install
+
+Download the latest file from [Releases](../../releases), copy it to a Linux server with Docker, and run:
+
+```sh
+tar -xzf project-hub-*-linux-amd64.tar.gz
+cd project-hub-*-linux-amd64
+./install.sh
+```
+
+The file holds everything, so the server needs no internet connection. The same command upgrades an existing installation, after backing up its data.
+
+[The install guide](release/INSTALL.md) also covers Windows and macOS, going back to an earlier version, HTTPS, linking Git repositories, and running Forgejo on a network with no internet connection.
+
+### From the source code
 
 ```sh
 docker compose up --build --detach
 ```
 
-Open <http://localhost:8080> and create the first administrator. Do this straight away, because until then anyone who can reach the address can do it.
-
-Everything is kept in the `project-hub-data` volume.
-
-### On a server with no internet connection
-
-Build the image on a computer that has a connection, and save it to a file:
-
-```sh
-docker build --tag project-hub .
-docker save project-hub | gzip > project-hub.tar.gz
-```
-
-Copy that file and `compose.yaml` to the server, then run:
-
-```sh
-docker load < project-hub.tar.gz
-docker compose up --no-build --detach
-```
-
-## Install without Docker
-
-You need [Rust](https://rustup.rs) 1.89 or later and [Node.js](https://nodejs.org) 22 or later to build it. The finished program needs neither.
+Or without Docker, using [Rust](https://rustup.rs) 1.89 or later and [Node.js](https://nodejs.org) 22 or later:
 
 ```sh
 (cd web && npm ci && npm run build)
@@ -51,17 +42,7 @@ cargo build --release
 ./target/release/project-hub serve --data /var/lib/project-hub --listen 0.0.0.0:8080
 ```
 
-Run `project-hub --help` to see every option.
-
-## Upgrade
-
-Make a backup first. An upgrade changes the stored data, and an older version can't open it afterwards.
-
-With Docker, build or load the new image as above and run the same `docker compose up` command again. Without Docker, replace the program and restart it. Your data is updated when it starts.
-
-## Use HTTPS
-
-Project Hub serves plain HTTP. If people reach it over a network you don't fully trust, put a web server such as Caddy or nginx in front to provide HTTPS, and add `--secure-cookies`.
+Open <http://localhost:8080> and create the first administrator. Do this straight away, because until then anyone who can reach the address can do it. Run `project-hub --help` to see every option.
 
 ## Back up and restore
 
@@ -99,6 +80,7 @@ A backup holds password hashes and every attached file, so keep it private.
 | `src` | The server, in Rust. Start with `lib.rs`; `src/schema` shows how data is stored. |
 | `src/api` | The JSON API, one file per subject. `mod.rs` lists every address. |
 | `web/src` | The web interface, in TypeScript and React, one file per screen. |
+| `release` | The installer, the install guide and the script that builds a release. |
 | `tests` | API tests, browser walkthroughs, an offline check and a load test. |
 
 Run the server with `cargo run -- serve`, and the web interface with `npm run dev` in `web`. It reloads as you edit.
@@ -107,6 +89,7 @@ Run the server with `cargo run -- serve`, and the web interface with `npm run de
 cargo test                                       # API tests
 node tests/browser/sprint.mjs target/release/project-hub     # browser walkthroughs, need Playwright
 node tests/browser/planning.mjs target/release/project-hub
+node tests/browser/git.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once
 ```
 
@@ -116,12 +99,16 @@ To prove nothing needs the internet, run the walkthrough with networking blocked
 sudo unshare --net python3 tests/offline.py node tests/browser/planning.mjs target/release/project-hub
 ```
 
+## Make a release
+
+Set the new version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, merge that, then push a tag such as `v1.1.0`. GitHub builds the release file and publishes it. To build one yourself, run `release/build.sh`.
+
 ## Roadmap
 
 1. ~~Agree the design and set up the repository.~~
 2. ~~Core planning: logins, projects, work items, backlog, Kanban and sprint boards.~~
 3. ~~Wiki and waterfall planning: linked pages, timeline, dependencies, milestones, and a basis of estimate with hours, skills and rates.~~
-4. Git links (GitHub, and Forgejo for air-gapped sites), offline upgrades and the first full release.
+4. ~~Git links (GitHub, and Forgejo for air-gapped sites), offline upgrades and the first full release.~~
 5. SAFe 6 planning for several teams, at the Essential level.
 
 ## Licence

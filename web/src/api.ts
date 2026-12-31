@@ -54,6 +54,18 @@ export interface LinkedItem {
   state_name: string;
 }
 
+export interface GitLink {
+  kind: "commit" | "branch" | "pull";
+  /** The commit's hash, the branch's name or the pull request's number. */
+  ref: string;
+  title: string;
+  author: string;
+  status: "open" | "draft" | "merged" | "closed" | null;
+  happened_at: string | null;
+  repository: string;
+  url: string;
+}
+
 export interface TimeEntry {
   id: number;
   user_id: number;
@@ -144,9 +156,10 @@ export interface FullItem extends Item {
   blocks: LinkedItem[];
   time: TimeEntry[];
   pages: { id: number; title: string }[];
+  git: GitLink[];
 }
 
-export type ItemChanges = Partial<Omit<FullItem, "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "time" | "pages">>;
+export type ItemChanges = Partial<Omit<FullItem, "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "time" | "pages" | "git">>;
 
 export interface Burndown {
   start_date: string | null;

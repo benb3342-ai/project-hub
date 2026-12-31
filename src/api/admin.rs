@@ -22,7 +22,7 @@ fn done() -> Result<Json<Value>> {
 
 pub async fn settings(State(app): State<App>, _user: User) -> Result<Json<Value>> {
     let currency: Option<String> = db::value(&app.db(), "SELECT value FROM settings WHERE name = 'currency'", [])?;
-    Ok(Json(json!({ "currency": currency, "currencies": CURRENCIES })))
+    Ok(Json(json!({ "currency": currency, "currencies": CURRENCIES, "version": env!("CARGO_PKG_VERSION") })))
 }
 
 #[derive(Deserialize)]

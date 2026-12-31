@@ -4,12 +4,15 @@ mod accounts;
 mod admin;
 mod attachments;
 mod estimates;
+mod git;
 mod home;
 mod items;
 mod pages;
 mod projects;
 mod sprints;
 mod timeline;
+
+pub use items::{History, apply_changes};
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -87,6 +90,12 @@ pub fn router(app: App) -> Router {
         .route("/estimates/{id}/refresh-rates", post(estimates::refresh_rates))
         .route("/estimates/{id}/create-items", post(estimates::create_items))
         .route("/estimate-lines/{id}", patch(estimates::update_line).delete(estimates::delete_line))
+        // Git
+        .route("/git-servers", get(git::list_servers).post(git::create_server))
+        .route("/git-servers/{id}", patch(git::update_server).delete(git::delete_server))
+        .route("/projects/{id}/repositories", get(git::list).post(git::create))
+        .route("/repositories/{id}", patch(git::update).delete(git::delete))
+        .route("/repositories/{id}/check", post(git::check))
         .fallback(|| async { not_found("That address") });
 
     Router::new()

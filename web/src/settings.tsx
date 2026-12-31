@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { type Category, type Named, type Role, api } from "./api";
+import { Repositories } from "./git";
 import { useProject } from "./project";
 import { ConfirmButton, Field, Form, textFrom } from "./ui";
 
@@ -52,6 +53,7 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
         <Members />
         <Columns />
         <Teams />
+        <Repositories />
       </fieldset>
       <fieldset disabled={!canEdit}>
         <Labels />

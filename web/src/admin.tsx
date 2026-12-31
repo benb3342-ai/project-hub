@@ -1,7 +1,8 @@
-// Settings for the whole installation: people, skills, rates and backups.
+// Settings for the whole installation: people, skills, rates, Git servers and backups.
 
 import { useCallback, useEffect, useState } from "react";
 import { type Account, type Skill, api, messageOf } from "./api";
+import { GitServers } from "./git";
 import { ConfirmButton, Dialog, Field, Form, type InstallationSettings, Problem, textFrom, useMoney } from "./ui";
 
 export function Admin({ account }: { account: Account }) {
@@ -10,6 +11,8 @@ export function Admin({ account }: { account: Account }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [editingSkill, setEditingSkill] = useState<Skill | "new" | null>(null);
   const money = useMoney();
+  const [version, setVersion] = useState("");
+  useEffect(() => void api<InstallationSettings>("GET", "/settings").then((settings) => setVersion(settings.version), () => {}), []);
   const [editing, setEditing] = useState<Account | "new" | null>(null);
 
   const refresh = useCallback(async () => {
@@ -77,6 +80,8 @@ export function Admin({ account }: { account: Account }) {
         <CurrencyChoice />
       </section>
 
+      <GitServers />
+
       <section>
         <h2>Backup</h2>
         <p>
@@ -87,6 +92,7 @@ export function Admin({ account }: { account: Account }) {
           Download a backup
         </a>
       </section>
+      <p className="muted">{version && `Project Hub ${version}, free software under the GNU AGPL version 3.`}</p>
 
       {editing && (
         <PersonForm

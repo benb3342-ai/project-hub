@@ -4,11 +4,14 @@
 
 use std::fs::File;
 use std::io::Write;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use rusqlite::Connection;
 
 use crate::db::{self, DATABASE_FILE, FILES_FOLDER};
+
+/// Where the backups made by upgrades go, inside the data folder.
+pub const UPGRADE_BACKUPS: &str = "backups";
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -17,6 +20,23 @@ pub fn write(db: &Connection, data_dir: &Path, output: impl Write) -> Result<()>
     let result = write_with_copy(db, data_dir, &copy, output);
     let _ = std::fs::remove_file(&copy);
     result
+}
+
+/// Saves everything as it was before a newer version changes it, and returns the file's path.
+pub fn before_upgrade(db: &Connection, data_dir: &Path) -> Result<PathBuf> {
+    let folder = data_dir.join(UPGRADE_BACKUPS);
+    std::fs::create_dir_all(&folder)?;
+    let time: String = db.query_row("SELECT strftime('%Y-%m-%d-%H%M%S', 'now')", [], |row| row.get(0))?;
+    let file = folder.join(format!("before-{}-{time}.tar", env!("CARGO_PKG_VERSION")));
+    // Give it its real name only once it is complete.
+    let unfinished = file.with_extension("tmp");
+    let written = File::create(&unfinished).map_err(Into::into).and_then(|output| write(db, data_dir, output));
+    if let Err(problem) = written {
+        let _ = std::fs::remove_file(&unfinished);
+        return Err(format!("nothing was upgraded, because a backup couldn't be made first: {problem}").into());
+    }
+    std::fs::rename(&unfinished, &file)?;
+    Ok(file)
 }
 
 fn write_with_copy(db: &Connection, data_dir: &Path, copy: &Path, output: impl Write) -> Result<()> {

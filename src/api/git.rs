@@ -1,0 +1,284 @@
+//! Git servers, and the repositories linked to each project.
+
+use axum::Json;
+use axum::extract::{Path, State};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{in_background, required_text};
+use crate::auth::{Role, User, require_role};
+use crate::error::{Result, conflict, invalid, not_found};
+use crate::git::{self, Repository};
+use crate::{App, db};
+
+fn done() -> Result<Json<Value>> {
+    Ok(Json(json!({ "ok": true })))
+}
+
+// Servers, which administrators manage
+
+#[derive(Deserialize)]
+pub struct ServerFields {
+    name: String,
+    kind: String,
+    address: String,
+    #[serde(default)]
+    certificate: String,
+}
+
+impl ServerFields {
+    fn checked(self) -> Result<ServerFields> {
+        let name = required_text(&self.name, "The name", 100)?;
+        if !["github", "forgejo"].contains(&self.kind.as_str()) {
+            return Err(invalid("Choose GitHub or Forgejo."));
+        }
+        let address = required_text(&self.address, "The address", 300)?.trim_end_matches('/').to_owned();
+        let host = address.strip_prefix("https://").or(address.strip_prefix("http://")).unwrap_or_default();
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || "-._:/[]".contains(c);
+        if host.is_empty() || host.starts_with('/') || !host.chars().all(is_plain) {
+            return Err(invalid("The address must look like https://git.example.com."));
+        }
+        let certificate = self.certificate.trim().to_owned();
+        if !certificate.is_empty() {
+            git::certificates(&certificate).map_err(invalid)?;
+        }
+        Ok(ServerFields { name, address, certificate, kind: self.kind })
+    }
+}
+
+pub async fn list_servers(State(app): State<App>, _user: User) -> Result<Json<Vec<Value>>> {
+    let sql = "SELECT id, name, kind, address, certificate FROM git_servers ORDER BY name COLLATE NOCASE";
+    Ok(Json(db::rows(&app.db(), sql, [])?))
+}
+
+pub async fn create_server(State(app): State<App>, user: User, Json(new): Json<ServerFields>) -> Result<Json<Value>> {
+    user.require_admin()?;
+    let new = new.checked()?;
+    let db = app.db();
+    db.execute(
+        "INSERT INTO git_servers (name, kind, address, certificate) VALUES (?, ?, ?, ?)",
+        params![new.name, new.kind, new.address, new.certificate],
+    )?;
+    Ok(Json(json!({ "id": db.last_insert_rowid() })))
+}
+
+pub async fn update_server(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(server): Json<ServerFields>,
+) -> Result<Json<Value>> {
+    user.require_admin()?;
+    let server = server.checked()?;
+    let changed = app.db().execute(
+        "UPDATE git_servers SET name = ?, kind = ?, address = ?, certificate = ? WHERE id = ?",
+        params![server.name, server.kind, server.address, server.certificate, id],
+    )?;
+    if changed == 0 { Err(not_found("That Git server")) } else { done() }
+}
+
+pub async fn delete_server(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    user.require_admin()?;
+    let db = app.db();
+    if db::exists(&db, "SELECT 1 FROM repositories WHERE server_id = ?", [id])? {
+        return Err(conflict("Projects use this Git server. Unlink their repositories first."));
+    }
+    if db.execute("DELETE FROM git_servers WHERE id = ?", [id])? == 0 {
+        return Err(not_found("That Git server"));
+    }
+    done()
+}
+
+// Repositories, which project admins link
+
+/// The access token is never sent back, only whether there is one.
+pub async fn list(State(app): State<App>, user: User, Path(project_id): Path<i64>) -> Result<Json<Vec<Value>>> {
+    let db = app.db();
+    require_role(&db, &user, project_id, Role::Viewer)?;
+    Ok(Json(db::rows(
+        &db,
+        "SELECT repositories.id, repositories.name, git_servers.name AS server_name,
+                address || '/' || repositories.name AS address, token <> '' AS is_token_set,
+                merged_state_id, checked_at, problem
+         FROM repositories JOIN git_servers ON git_servers.id = server_id
+         WHERE project_id = ? ORDER BY repositories.name",
+        [project_id],
+    )?))
+}
+
+#[derive(Deserialize)]
+pub struct NewRepository {
+    server_id: i64,
+    /// Such as `our-team/website`, or its full web address.
+    name: String,
+    #[serde(default)]
+    token: String,
+    merged_state_id: Option<i64>,
+}
+
+/// Accepts what people are likely to paste, and returns `owner/name`.
+fn repository_name(given: &str, server: &str) -> Result<String> {
+    let name = given.trim().trim_start_matches(server).trim_matches('/').trim_end_matches(".git");
+    let is_good = |part: &str| {
+        !part.is_empty()
+            && !part.chars().all(|c| c == '.')
+            && part.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    match name.split_once('/') {
+        Some((owner, repository)) if is_good(owner) && is_good(repository) => Ok(name.to_owned()),
+        _ => Err(invalid(format!("The repository must look like owner/name, or be an address on {server}."))),
+    }
+}
+
+fn checked_token(given: &str) -> Result<String> {
+    let token = given.trim();
+    if token.len() <= 1000 && token.bytes().all(|b| b.is_ascii_graphic()) {
+        Ok(token.to_owned())
+    } else {
+        Err(invalid("That doesn't look like an access token."))
+    }
+}
+
+fn check_state(db: &Connection, project_id: i64, state_id: Option<i64>) -> Result<()> {
+    match state_id {
+        Some(id) if !db::exists(db, "SELECT 1 FROM states WHERE id = ? AND project_id = ?", [id, project_id])? => {
+            Err(invalid("That column isn't available in this project."))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Links a repository, once the Git server has shown that we can read it.
+pub async fn create(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Json(new): Json<NewRepository>,
+) -> Result<Json<Value>> {
+    let token = checked_token(&new.token)?;
+    let mut repository = {
+        let db = app.db();
+        require_role(&db, &user, project_id, Role::Admin)?;
+        check_state(&db, project_id, new.merged_state_id)?;
+        let (kind, address, certificate): (String, String, String) = db
+            .query_row("SELECT kind, address, certificate FROM git_servers WHERE id = ?", [new.server_id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .optional()?
+            .ok_or_else(|| not_found("That Git server"))?;
+        let name = repository_name(&new.name, &address)?;
+        Repository { kind, address, certificate, name, token }
+    };
+    repository = in_background(move || {
+        repository.name = git::look_up(&repository)?;
+        Ok(repository)
+    })
+    .await?
+    .map_err(|problem: String| invalid(problem))?;
+    let name = repository_name(&repository.name, &repository.address)?;
+
+    let id = {
+        let db = app.db();
+        let already = "SELECT 1 FROM repositories WHERE project_id = ? AND server_id = ? AND name = ?";
+        if db::exists(&db, already, params![project_id, new.server_id, name])? {
+            return Err(conflict("That repository is already linked."));
+        }
+        db.execute(
+            &format!(
+                "INSERT INTO repositories (project_id, server_id, name, token, merged_state_id, created_by, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, {})",
+                db::NOW
+            ),
+            params![project_id, new.server_id, name, repository.token, new.merged_state_id, user.id],
+        )?;
+        db.last_insert_rowid()
+    };
+    // The first look can take a while, so don't make anyone wait for it.
+    tokio::task::spawn_blocking(move || git::check(&app, id));
+    Ok(Json(json!({ "id": id })))
+}
+
+#[derive(Deserialize)]
+pub struct RepositoryChanges {
+    /// Leave out to keep the present token. Empty removes it.
+    token: Option<String>,
+    merged_state_id: Option<i64>,
+}
+
+fn project_of(db: &Connection, id: i64) -> Result<i64> {
+    let project = db::value(db, "SELECT project_id FROM repositories WHERE id = ?", [id])?;
+    project.ok_or_else(|| not_found("That repository"))
+}
+
+pub async fn update(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(changes): Json<RepositoryChanges>,
+) -> Result<Json<Value>> {
+    let token = changes.token.map(|token| checked_token(&token)).transpose()?;
+    let db = app.db();
+    let project_id = project_of(&db, id)?;
+    require_role(&db, &user, project_id, Role::Admin)?;
+    check_state(&db, project_id, changes.merged_state_id)?;
+    db.execute(
+        "UPDATE repositories SET token = coalesce(?, token), merged_state_id = ? WHERE id = ?",
+        params![token, changes.merged_state_id, id],
+    )?;
+    done()
+}
+
+/// Unlinks a repository. Nothing on the Git server changes.
+pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let db = app.db();
+    require_role(&db, &user, project_of(&db, id)?, Role::Admin)?;
+    db.execute("DELETE FROM repositories WHERE id = ?", [id])?;
+    done()
+}
+
+/// Looks for news straight away, rather than waiting for the next regular check.
+pub async fn check(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    {
+        let db = app.db();
+        require_role(&db, &user, project_of(&db, id)?, Role::Member)?;
+    }
+    in_background(move || git::check(&app, id)).await?;
+    done()
+}
+
+/// The commits, branches and pull requests that mention a work item, newest first.
+pub fn links_for(db: &Connection, item_id: i64) -> Result<Vec<Value>> {
+    let mut links = db::rows(
+        db,
+        "SELECT git_links.kind, ref, title, author, status, happened_at, repositories.name AS repository,
+                git_servers.kind AS server_kind, address
+         FROM git_links JOIN repositories ON repositories.id = repository_id
+         JOIN git_servers ON git_servers.id = server_id
+         WHERE item_id = ? ORDER BY happened_at DESC, ref",
+        [item_id],
+    )?;
+    for link in &mut links {
+        let part = |name: &str| link[name].as_str().unwrap_or_default();
+        let url =
+            git::page_address(part("server_kind"), part("address"), part("repository"), part("kind"), part("ref"));
+        link["url"] = json!(url);
+    }
+    Ok(links)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::repository_name;
+
+    #[test]
+    fn repository_names_can_be_pasted_addresses() {
+        let server = "https://github.com";
+        for given in ["ada/rack", " https://github.com/ada/rack.git ", "https://github.com/ada/rack/"] {
+            assert_eq!(repository_name(given, server).unwrap(), "ada/rack");
+        }
+        for given in ["rack", "../..", "ada/rack/issues", "https://elsewhere.com/ada/rack", "ada/ra?ck", ""] {
+            assert!(repository_name(given, server).is_err(), "{given}");
+        }
+    }
+}

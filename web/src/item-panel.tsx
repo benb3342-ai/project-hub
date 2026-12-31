@@ -2,6 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type Comment, type FullItem, type ItemChanges, type ItemType, type LinkedItem, type Named, type Priority, api, messageOf } from "./api";
+import { GitLinks } from "./git";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
 import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, describe, formatDate, formatSize, formatTime, textFrom, today } from "./ui";
@@ -263,6 +264,8 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
           </ul>
         </>
       )}
+
+      <GitLinks links={item.git} />
 
       <h3>Files</h3>
       <ul className="files">

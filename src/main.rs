@@ -69,6 +69,7 @@ async fn serve(options: Options) -> Result<(), Box<dyn std::error::Error + Send 
     let app = AppState::new(options.data, options.secure_cookies)?;
     let listener = tokio::net::TcpListener::bind(&options.listen).await?;
     println!("Project Hub is running at http://{}", listener.local_addr()?);
+    tokio::spawn(project_hub::git::keep_checking(app.clone()));
     axum::serve(listener, api::router(app)).with_graceful_shutdown(stop_signal()).await?;
     Ok(())
 }

@@ -25,7 +25,7 @@ pub async fn home(State(app): State<App>, user: User) -> Result<Json<Value>> {
     )?;
     let activity = db::rows(
         &db,
-        "SELECT activity.id, users.name AS user_name, field, old_value, new_value, activity.created_at,
+        "SELECT activity.id, coalesce(made_by, users.name) AS user_name, field, old_value, new_value, activity.created_at,
                 projects.key || '-' || number AS key, title
          FROM activity
          JOIN items ON items.id = item_id

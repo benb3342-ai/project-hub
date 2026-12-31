@@ -1,6 +1,7 @@
 services:
   project-hub:
     image: project-hub
+    container_name: project-hub
     build: .
     restart: unless-stopped
     ports:
@@ -10,3 +11,4 @@ services:
 
 volumes:
   project-hub-data:
+    name: project-hub-data

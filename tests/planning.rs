@@ -193,6 +193,16 @@ async fn data_from_the_first_version_is_upgraded() {
     .unwrap();
     drop(old);
     let server = Server::open(folder);
+
+    // The data as it was is kept, in the form that restoring expects.
+    let backups: Vec<_> = std::fs::read_dir(server.folder.0.join("backups")).unwrap().map(|f| f.unwrap()).collect();
+    assert_eq!(backups.len(), 1);
+    let mut archive = tar::Archive::new(std::fs::File::open(backups[0].path()).unwrap());
+    let restored = common::Folder::new();
+    archive.unpack(&restored.0).unwrap();
+    let copy = rusqlite::Connection::open(restored.0.join("data.db")).unwrap();
+    assert_eq!(project_hub::db::schema_version(&copy).unwrap(), 1);
+
     let ada = server.set_up().await;
     assert_eq!(ada.get("/projects/OLD").await["working_hours"][4], 7.0);
     assert_eq!(ada.get("/skills").await[0]["hourly_rate"], json!(null));

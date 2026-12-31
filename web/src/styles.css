@@ -241,6 +241,11 @@ main { overflow: auto; padding: 20px 24px; min-width: 0; display: flex; flex-dir
 
 .settings-list { margin-bottom: 12px; }
 .settings-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.settings-list .problem { margin: 4px 0 0; }
+.code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.git-links .tag { flex: none; }
+.git-links .merged { color: var(--purple); }
+.git-links .open { color: var(--green); }
 .inline-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .inline-form .problem { order: 1; width: 100%; }
 .inline-form input:not([type="color"]) { flex: 1; min-width: 160px; }

@@ -1,7 +1,5 @@
 //! The wiki: pages written in Markdown, with every version kept.
 
-use std::collections::BTreeSet;
-
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -11,6 +9,7 @@ use serde_json::{Value, json};
 use super::required_text;
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, conflict, invalid, not_found};
+use crate::mentions::mentioned_numbers;
 use crate::{App, db};
 
 const MAX_BODY: usize = 1_000_000;
@@ -204,29 +203,4 @@ fn set_parent(db: &Connection, project_id: i64, id: i64, parent_id: Option<i64>)
     }
     db.execute("UPDATE pages SET parent_id = ? WHERE id = ?", params![parent_id, id])?;
     Ok(())
-}
-
-/// Finds work item numbers in some text: "see WEB-12" gives 12 when the project's key is WEB.
-fn mentioned_numbers(text: &str, key: &str) -> BTreeSet<i64> {
-    let marker = format!("{key}-");
-    text.match_indices(&marker)
-        .filter(|(start, _)| !text[..*start].ends_with(|c: char| c.is_alphanumeric() || c == '-'))
-        .filter_map(|(start, _)| {
-            let rest = &text[start + marker.len()..];
-            let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
-            let ends_cleanly = !rest[end..].starts_with(char::is_alphanumeric);
-            rest[..end].parse().ok().filter(|_| ends_cleanly)
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::mentioned_numbers;
-
-    #[test]
-    fn mentions_must_be_whole_keys() {
-        let text = "WEB-1, (WEB-22) and WEB-3. Not XWEB-4, A-WEB-5, WEB-6a, WEB- or OPS-7. é WEB-8é WEB-1";
-        assert_eq!(Vec::from_iter(mentioned_numbers(text, "WEB")), [1, 3, 22]);
-    }
 }

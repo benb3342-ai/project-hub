@@ -7,8 +7,11 @@ use rusqlite::{Connection, OptionalExtension, Params};
 use serde_json::{Map, Value, json};
 
 /// Each entry upgrades the database by one version. Only ever add to the end.
-const MIGRATIONS: &[&str] =
-    &[include_str!("schema/1-core-planning.sql"), include_str!("schema/2-wiki-timeline-estimates.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("schema/1-core-planning.sql"),
+    include_str!("schema/2-wiki-timeline-estimates.sql"),
+    include_str!("schema/3-git.sql"),
+];
 
 pub const DATABASE_FILE: &str = "data.db";
 pub const FILES_FOLDER: &str = "files";
@@ -21,6 +24,11 @@ pub fn open(data_dir: &Path) -> Result<Connection, Box<dyn std::error::Error + S
     let mut db = Connection::open(data_dir.join(DATABASE_FILE))?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "foreign_keys", true)?;
+    let version = schema_version(&db)?;
+    if version > 0 && version < MIGRATIONS.len() {
+        let file = crate::backup::before_upgrade(&db, data_dir)?;
+        println!("Upgrading your data. A backup of how it was is in {}", file.display());
+    }
     migrate(&mut db)?;
     Ok(db)
 }

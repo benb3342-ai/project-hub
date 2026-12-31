@@ -186,6 +186,7 @@ export function formatSize(bytes: number): string {
 export interface InstallationSettings {
   currency: string;
   currencies: string[];
+  version: string;
 }
 
 /** Returns a function that writes an amount, given in hundredths, in this installation's currency. */

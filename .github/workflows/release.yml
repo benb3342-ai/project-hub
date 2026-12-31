@@ -1,0 +1,29 @@
+# Builds a release when a version tag, such as v1.0.0, is pushed.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the tag matches the version in Cargo.toml
+        run: grep --quiet "^version = \"${GITHUB_REF_NAME#v}\"$" Cargo.toml
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: release/build.sh
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Project Hub ${GITHUB_REF_NAME#v}" --generate-notes \
+            target/release-files/*.tar.gz target/release-files/*.sha256
