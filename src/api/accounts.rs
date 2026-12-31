@@ -74,7 +74,7 @@ fn needs_setup(db: &Connection) -> Result<bool> {
 }
 
 pub async fn status(State(app): State<App>) -> Result<Json<Value>> {
-    Ok(Json(json!({ "needs_setup": needs_setup(&app.db())? })))
+    Ok(Json(json!({ "needs_setup": needs_setup(&app.read())? })))
 }
 
 /// Creates the first administrator. It only works while there are no accounts.
@@ -127,7 +127,7 @@ pub async fn logout(State(app): State<App>, parts: Parts) -> Result<impl IntoRes
 
 pub async fn me(State(app): State<App>, user: User) -> Result<Json<Value>> {
     let sql = format!("SELECT {PUBLIC_COLUMNS} FROM users WHERE id = ?");
-    Ok(Json(db::row(&app.db(), &sql, [user.id])?.ok_or_else(|| not_found("Your account"))?))
+    Ok(Json(db::row(&app.read(), &sql, [user.id])?.ok_or_else(|| not_found("Your account"))?))
 }
 
 pub async fn change_password(
@@ -159,7 +159,7 @@ pub async fn change_password(
 /// Everyone can see names, so they can add people to projects.
 /// Only administrators see email addresses and account settings.
 pub async fn list_users(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
-    let db = app.db();
+    let db = app.read();
     if !user.is_admin {
         let sql = "SELECT id, name FROM users WHERE is_active ORDER BY name COLLATE NOCASE";
         return Ok(Json(db::rows(&db, sql, [])?));

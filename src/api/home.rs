@@ -9,7 +9,7 @@ use crate::error::Result;
 use crate::{App, db};
 
 pub async fn home(State(app): State<App>, user: User) -> Result<Json<Value>> {
-    let db = app.db();
+    let db = app.read();
     let assigned = db::rows(
         &db,
         "SELECT projects.key || '-' || number AS key, title, type, priority, due_date,

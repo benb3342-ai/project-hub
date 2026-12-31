@@ -49,7 +49,7 @@ impl ServerFields {
 
 pub async fn list_servers(State(app): State<App>, _user: User) -> Result<Json<Vec<Value>>> {
     let sql = "SELECT id, name, kind, address, certificate FROM git_servers ORDER BY name COLLATE NOCASE";
-    Ok(Json(db::rows(&app.db(), sql, [])?))
+    Ok(Json(db::rows(&app.read(), sql, [])?))
 }
 
 pub async fn create_server(State(app): State<App>, user: User, Json(new): Json<ServerFields>) -> Result<Json<Value>> {
@@ -94,7 +94,7 @@ pub async fn delete_server(State(app): State<App>, user: User, Path(id): Path<i6
 
 /// The access token is never sent back, only whether there is one.
 pub async fn list(State(app): State<App>, user: User, Path(project_id): Path<i64>) -> Result<Json<Vec<Value>>> {
-    let db = app.db();
+    let db = app.read();
     require_role(&db, &user, project_id, Role::Viewer)?;
     Ok(Json(db::rows(
         &db,

@@ -38,7 +38,7 @@ impl FromRequestParts<App> for User {
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
         let token = session_token(parts).ok_or_else(|| unauthorised("Please sign in."))?;
-        app.db()
+        app.read()
             .prepare_cached(&format!(
                 "SELECT users.id, users.is_admin FROM sessions JOIN users ON users.id = user_id
                  WHERE token_hash = ? AND expires_at > {} AND is_active",

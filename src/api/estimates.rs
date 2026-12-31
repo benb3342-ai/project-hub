@@ -41,7 +41,7 @@ fn open_draft(db: &Connection, user: &User, id: i64) -> Result<()> {
 }
 
 pub async fn list(State(app): State<App>, user: User, Path(project_id): Path<i64>) -> Result<Json<Vec<Value>>> {
-    let db = app.db();
+    let db = app.read();
     require_role(&db, &user, project_id, Role::Member)?;
     Ok(Json(db::rows(
         &db,
@@ -96,7 +96,7 @@ fn cost(hours: f64, rate_type: &str, rate: Option<i64>, average_day: f64) -> Opt
 
 /// The whole estimate, with its sums worked out.
 pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let db = app.db();
+    let db = app.read();
     let (project_id, _) = open(&db, &user, id, Role::Member)?;
     let average_day = working_week(&db, project_id)?.average_day();
     let mut estimate = db::row(
@@ -421,7 +421,7 @@ impl LibraryTask {
 
 pub async fn list_library(State(app): State<App>, _user: User) -> Result<Json<Vec<Value>>> {
     Ok(Json(db::rows(
-        &app.db(),
+        &app.read(),
         "SELECT library_tasks.id, task, basis, hours_each, skill_id, skills.name AS skill_name, created_by
          FROM library_tasks LEFT JOIN skills ON skills.id = skill_id ORDER BY task COLLATE NOCASE",
         [],

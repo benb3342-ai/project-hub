@@ -28,9 +28,12 @@ use rusqlite::Connection;
 pub type App = Arc<AppState>;
 
 pub struct AppState {
-    /// One shared connection. Queries take well under a millisecond, so
-    /// taking turns is simple and fast enough for the teams we aim at.
+    /// The connection that makes changes. Queries take well under a millisecond,
+    /// so taking turns is simple and fast enough for the teams we aim at.
     db: Mutex<Connection>,
+    /// A second one that can only read. A save waits for the disk to confirm it,
+    /// and this lets everyone else keep loading pages in the meantime.
+    reader: Mutex<Connection>,
     pub data_dir: PathBuf,
     /// Set when the tool is served over HTTPS.
     pub secure_cookies: bool,
@@ -41,11 +44,23 @@ pub struct AppState {
 impl AppState {
     pub fn new(data_dir: PathBuf, secure_cookies: bool) -> Result<App, Box<dyn std::error::Error + Send + Sync>> {
         let db = db::open(&data_dir)?;
-        Ok(Arc::new(AppState { db: Mutex::new(db), data_dir, secure_cookies, failed_logins: Mutex::default() }))
+        let reader = db::open_reader(&data_dir)?;
+        Ok(Arc::new(AppState {
+            db: Mutex::new(db),
+            reader: Mutex::new(reader),
+            data_dir,
+            secure_cookies,
+            failed_logins: Mutex::default(),
+        }))
     }
 
     pub fn db(&self) -> MutexGuard<'_, Connection> {
         // A panic elsewhere rolls its transaction back, so the connection stays usable.
         self.db.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// For requests that change nothing. It sees every change that has been saved.
+    pub fn read(&self) -> MutexGuard<'_, Connection> {
+        self.reader.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }

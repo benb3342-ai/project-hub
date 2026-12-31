@@ -33,6 +33,13 @@ pub fn open(data_dir: &Path) -> Result<Connection, Box<dyn std::error::Error + S
     Ok(db)
 }
 
+/// Opens a database that is already up to date, for reading only.
+pub fn open_reader(data_dir: &Path) -> rusqlite::Result<Connection> {
+    let db = Connection::open(data_dir.join(DATABASE_FILE))?;
+    db.pragma_update(None, "query_only", true)?;
+    Ok(db)
+}
+
 /// Makes the data folder. If it is new, only the account running the server can read it.
 pub fn create_folders(data_dir: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();

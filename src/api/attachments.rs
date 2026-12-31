@@ -87,7 +87,7 @@ pub async fn upload(
 /// Always sent as a download, so an uploaded web page can't run as part of Project Hub.
 pub async fn download(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<impl IntoResponse> {
     let file = {
-        let db = app.db();
+        let db = app.read();
         let file = find(&db, id)?;
         require_role(&db, &user, project_of_item(&db, file.item_id)?, Role::Viewer)?;
         file

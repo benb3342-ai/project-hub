@@ -31,7 +31,7 @@ pub async fn list(
     Path(project_id): Path<i64>,
     Query(search): Query<Search>,
 ) -> Result<Json<Vec<Value>>> {
-    let db = app.db();
+    let db = app.read();
     require_role(&db, &user, project_id, Role::Viewer)?;
     Ok(Json(db::rows(
         &db,
@@ -72,7 +72,7 @@ pub async fn create(
 }
 
 pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let db = app.db();
+    let db = app.read();
     require_role(&db, &user, project_of_page(&db, id)?, Role::Viewer)?;
     let mut page = db::row(
         &db,
@@ -95,7 +95,7 @@ pub async fn get_version(
     user: User,
     Path((id, version)): Path<(i64, i64)>,
 ) -> Result<Json<Value>> {
-    let db = app.db();
+    let db = app.read();
     require_role(&db, &user, project_of_page(&db, id)?, Role::Viewer)?;
     let found = db::row(
         &db,

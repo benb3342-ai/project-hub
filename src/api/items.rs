@@ -63,7 +63,7 @@ pub async fn list(
     Path(project_id): Path<i64>,
     Query(search): Query<Search>,
 ) -> Result<Json<Vec<Value>>> {
-    let db = app.db();
+    let db = app.read();
     require_role(&db, &user, project_id, Role::Viewer)?;
     let text = search.q.trim();
     // instr() treats what was typed as plain text, so % and _ need no special care.
@@ -82,7 +82,7 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     let missing = || not_found("That work item");
     let (project_key, number) = key.rsplit_once('-').ok_or_else(missing)?;
     let number: i64 = number.parse().map_err(|_| missing())?;
-    let db = app.db();
+    let db = app.read();
     let (id, project_id): (i64, i64) = db
         .query_row(
             "SELECT items.id, project_id FROM items JOIN projects ON projects.id = project_id

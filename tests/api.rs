@@ -3,6 +3,7 @@
 mod common;
 
 use std::path::Path;
+use std::time::Duration;
 
 use axum::http::StatusCode;
 use common::{Folder, PASSWORD, Server};
@@ -372,4 +373,28 @@ fn a_crafted_backup_cannot_write_outside_the_data_folder() {
     archive.finish().unwrap();
     let problem = backup::restore(&file, &folder.0.join("data")).unwrap_err().to_string();
     assert!(problem.contains("not a Project Hub backup"), "{problem}");
+}
+
+/// A save can wait seconds for a slow disk. That must not hold up people who are only looking.
+#[tokio::test]
+async fn pages_load_while_a_save_waits_for_the_disk() {
+    let server = Server::new();
+    let ada = server.set_up().await;
+    let app = server.app.clone();
+    let (started, wait_for_start) = std::sync::mpsc::channel();
+    let slow_disk = std::thread::spawn(move || {
+        let _busy = app.db();
+        started.send(()).unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+    });
+    wait_for_start.recv().unwrap();
+
+    let save = ada.call("POST", "/projects", json!({ "name": "Website", "key": "WEB" }));
+    let look = async {
+        let projects = ada.get("/projects").await;
+        assert!(!slow_disk.is_finished(), "loading a page waited for the save");
+        assert_eq!(projects, json!([]));
+    };
+    tokio::join!(save, look);
+    assert_eq!(ada.get("/projects").await[0]["key"], "WEB");
 }

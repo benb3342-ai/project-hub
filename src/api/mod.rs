@@ -15,11 +15,14 @@ mod timeline;
 pub use items::{History, apply_changes};
 
 use axum::Router;
-use axum::extract::DefaultBodyLimit;
-use axum::middleware;
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Request, State};
+use axum::http::Method;
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use serde_json::Value;
 
+use crate::auth::User;
 use crate::calendar::parse_date;
 use crate::error::{AppError, Result, invalid, not_found};
 use crate::{App, web};
@@ -96,7 +99,8 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/repositories", get(git::list).post(git::create))
         .route("/repositories/{id}", patch(git::update).delete(git::delete))
         .route("/repositories/{id}/check", post(git::check))
-        .fallback(|| async { not_found("That address") });
+        .fallback(|| async { not_found("That address") })
+        .layer(middleware::from_fn_with_state(app.clone(), save_in_background));
 
     Router::new()
         .nest("/api", api)
@@ -141,6 +145,19 @@ fn check_date_order(start: Option<&str>, end: Option<&str>) -> Result<()> {
         (Some(start), Some(end)) if start > end => Err(invalid("The start date must be before the end date.")),
         _ => Ok(()),
     }
+}
+
+/// Gives each save a thread of its own, because it may wait for a slow disk.
+/// Only for people who are signed in, so strangers can't use up the threads.
+async fn save_in_background(State(app): State<App>, request: Request, next: Next) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let is_save = parts.method != Method::GET && User::from_request_parts(&mut parts, &app).await.is_ok();
+    let request = Request::from_parts(parts, body);
+    if !is_save {
+        return next.run(request).await;
+    }
+    let runtime = tokio::runtime::Handle::current();
+    in_background(move || runtime.block_on(next.run(request))).await.unwrap_or_else(IntoResponse::into_response)
 }
 
 /// Runs slow work, such as password hashing, without holding up other requests.

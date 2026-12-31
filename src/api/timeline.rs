@@ -22,7 +22,7 @@ fn done() -> Result<Json<Value>> {
 
 /// The parts of the timeline that aren't work items.
 pub async fn get(State(app): State<App>, user: User, Path(project_id): Path<i64>) -> Result<Json<Value>> {
-    let db = app.db();
+    let db = app.read();
     require_role(&db, &user, project_id, Role::Viewer)?;
     let dependencies = db::rows(
         &db,

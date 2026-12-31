@@ -200,7 +200,7 @@ pub async fn complete(
 }
 
 pub async fn burndown(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let db = app.db();
+    let db = app.read();
     let sprint = find(&db, id)?;
     require_role(&db, &user, sprint.project_id, Role::Viewer)?;
     let days = db::rows(

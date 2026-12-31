@@ -90,7 +90,7 @@ fn ids(db: &Connection, sql: &str, owner: Option<i64>) -> Result<Vec<i64>> {
 
 pub async fn list(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
     Ok(Json(db::rows(
-        &app.db(),
+        &app.read(),
         "SELECT id, name, key, description FROM projects
          WHERE ?2 OR id IN (SELECT project_id FROM memberships WHERE user_id = ?1)
          ORDER BY name COLLATE NOCASE",
@@ -130,7 +130,7 @@ pub async fn create(State(app): State<App>, user: User, Json(new): Json<NewProje
 
 /// Everything the screens need to know about a project, apart from its work items.
 pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<String>) -> Result<Json<Value>> {
-    let db = app.db();
+    let db = app.read();
     let mut project = db::row(
         &db,
         "SELECT id, name, key, description, working_hours FROM projects WHERE key = ?",

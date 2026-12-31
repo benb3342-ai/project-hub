@@ -21,7 +21,7 @@ fn done() -> Result<Json<Value>> {
 }
 
 pub async fn settings(State(app): State<App>, _user: User) -> Result<Json<Value>> {
-    let currency: Option<String> = db::value(&app.db(), "SELECT value FROM settings WHERE name = 'currency'", [])?;
+    let currency: Option<String> = db::value(&app.read(), "SELECT value FROM settings WHERE name = 'currency'", [])?;
     Ok(Json(json!({ "currency": currency, "currencies": CURRENCIES, "version": env!("CARGO_PKG_VERSION") })))
 }
 
@@ -59,7 +59,7 @@ impl SkillFields {
 /// Everyone can choose a skill, but only administrators see the rates here.
 pub async fn list_skills(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
     let columns = if user.is_admin { "id, name, hourly_rate, day_rate" } else { "id, name" };
-    Ok(Json(db::rows(&app.db(), &format!("SELECT {columns} FROM skills ORDER BY name COLLATE NOCASE"), [])?))
+    Ok(Json(db::rows(&app.read(), &format!("SELECT {columns} FROM skills ORDER BY name COLLATE NOCASE"), [])?))
 }
 
 pub async fn create_skill(State(app): State<App>, user: User, Json(new): Json<SkillFields>) -> Result<Json<Value>> {
