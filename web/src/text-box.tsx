@@ -1,7 +1,8 @@
-// The box for writing a description or a comment, which also takes pictures.
+// The box for writing a description, a comment or a wiki page, which also takes pictures.
 
-import { type ClipboardEvent, type DragEvent, type TextareaHTMLAttributes, useEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type DragEvent, type ReactNode, type TextareaHTMLAttributes, useEffect, useRef, useState } from "react";
 import { messageOf } from "./api";
+import { makeEdit } from "./formatting";
 import { FormatHelp } from "./markdown";
 import { MentionBox } from "./mentions";
 import { useProject } from "./project";
@@ -11,11 +12,15 @@ import { Problem } from "./ui";
 const PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 interface Props extends TextareaHTMLAttributes<HTMLTextAreaElement> {
-  /** Attaches a file to the work item and returns its number. */
+  /** Attaches a file to the work item or page and returns its number. */
   onAttach: (file: File) => Promise<number>;
+  /** Links to files that can't be shown as pictures, instead of refusing them. */
+  takesAnyFile?: boolean;
+  /** Buttons to go in a row above the box. */
+  toolbar?: ReactNode;
 }
 
-export function TextBox({ onAttach, ...props }: Props) {
+export function TextBox({ onAttach, takesAnyFile, toolbar, ...props }: Props) {
   const { project } = useProject();
   const area = useRef<HTMLDivElement>(null);
   const [uploading, setUploading] = useState(0);
@@ -23,19 +28,21 @@ export function TextBox({ onAttach, ...props }: Props) {
   const box = () => area.current?.querySelector("textarea");
 
   // Stops the form being sent without a picture that is still on its way.
-  useEffect(() => box()?.setCustomValidity(uploading ? "Wait for the picture to finish uploading." : ""), [uploading]);
+  useEffect(() => box()?.setCustomValidity(uploading ? "Wait for the upload to finish." : ""), [uploading]);
 
   async function add(files: File[]) {
     setProblem(null);
     setUploading((count) => count + 1);
     try {
       for (const file of files) {
-        if (!PICTURE_TYPES.includes(file.type)) {
+        const isPicture = PICTURE_TYPES.includes(file.type);
+        if (!isPicture && !takesAnyFile) {
           throw new Error(`${file.name} can't be shown here. Use a PNG, JPEG, GIF or WebP picture, or attach it under Files.`);
         }
         const named = withUsefulName(file);
         const id = await onAttach(named);
-        insert(`![${named.name.replace(/\.\w+$/, "").replace(/[[\]\\]/g, " ")}](/api/attachments/${id}/picture)`);
+        const name = named.name.replace(/[[\]\\]/g, " ");
+        insert(isPicture ? `![${name.replace(/\.\w+$/, "")}](/api/attachments/${id}/picture)` : `[${name}](/api/attachments/${id})`);
       }
     } catch (cause) {
       setProblem(messageOf(cause));
@@ -44,15 +51,14 @@ export function TextBox({ onAttach, ...props }: Props) {
     }
   }
 
-  /** Puts a picture on a line of its own, where the person is typing. */
-  function insert(picture: string) {
+  /** Puts a picture or link on a line of its own, where the person is typing. */
+  function insert(added: string) {
     const element = box();
     if (!element) return;
     const place = element.selectionEnd;
     const before = /(^|\n)$/.test(element.value.slice(0, place)) ? "" : "\n";
-    element.setRangeText(`${before}${picture}\n`, place, place, "end");
-    // Lets whoever is listening for changes know, as if it had been typed.
-    element.dispatchEvent(new Event("input", { bubbles: true }));
+    const text = `${before}${added}\n`;
+    makeEdit(element, { start: place, end: place, text, selectStart: place + text.length, selectEnd: place + text.length });
   }
 
   function paste(event: ClipboardEvent) {
@@ -70,27 +76,34 @@ export function TextBox({ onAttach, ...props }: Props) {
     void add(files);
   }
 
+  const tools = (
+    <div className="text-box-tools">
+      {toolbar}
+      <label className="file-button">
+        {takesAnyFile ? "Add pictures or files" : "Add picture"}
+        <input
+          type="file"
+          multiple
+          accept={takesAnyFile ? undefined : PICTURE_TYPES.join(",")}
+          onChange={(event) => {
+            const files = [...(event.target.files ?? [])];
+            event.target.value = "";
+            box()?.focus();
+            void add(files);
+          }}
+        />
+      </label>
+      <span className="muted" role="status">
+        {uploading ? (takesAnyFile ? "Adding…" : "Adding picture…") : "or paste a screenshot"}
+      </span>
+    </div>
+  );
+
   return (
     <div className="text-box" ref={area}>
+      {toolbar && tools}
       <MentionBox {...props} onPaste={paste} onDrop={drop} onDragOver={(event) => event.dataTransfer.types.includes("Files") && event.preventDefault()} />
-      <div className="text-box-tools">
-        <label className="file-button">
-          Add picture
-          <input
-            type="file"
-            multiple
-            accept={PICTURE_TYPES.join(",")}
-            onChange={(event) => {
-              const files = [...(event.target.files ?? [])];
-              event.target.value = "";
-              void add(files);
-            }}
-          />
-        </label>
-        <span className="muted" role="status">
-          {uploading ? "Adding picture…" : "or paste a screenshot"}
-        </span>
-      </div>
+      {!toolbar && tools}
       <Problem message={problem} />
       <FormatHelp projectKey={project.key} />
     </div>

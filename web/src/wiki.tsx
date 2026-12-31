@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { type Named, api, messageOf } from "./api";
+import { type Attachment, type Named, api, messageOf } from "./api";
+import { FileList, attachTo } from "./files";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
-import { FormatHelp, Markdown, type PageSummary } from "./markdown";
-import { MentionBox } from "./mentions";
+import { Markdown, type PageSummary } from "./markdown";
+import { PageEditor } from "./page-editor";
 import { useProject } from "./project";
 import { Link, navigate } from "./router";
 import { ConfirmButton, Dialog, Field, Form, Problem, formatTime, textFrom } from "./ui";
@@ -11,9 +12,19 @@ interface Page extends PageSummary {
   body: string;
   version: number;
   updated_by_name: string;
+  attachments: Attachment[];
   followers: Named[];
   is_unread: boolean;
   versions: { version: number; title: string; user_name: string; created_at: string }[];
+}
+
+/** Pages people were part-way through editing when they went to another screen, by page. */
+const drafts = new Map<number, Draft>();
+
+interface Draft {
+  text: string;
+  /** The version they started from, so that nobody else's changes are replaced. */
+  version: number;
 }
 
 export function Wiki({ selected }: { selected: string }) {
@@ -138,7 +149,8 @@ function ParentChoice({ pages, value, not }: { pages: PageSummary[]; value: numb
 function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; onChanged: () => Promise<void> }) {
   const { project, account, canEdit, isAdmin } = useProject();
   const [page, setPage] = useState<Page | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(drafts.get(id) ?? null);
+  const editing = draft !== null;
   const [old, setOld] = useState<{ version: number; title: string; body: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -160,20 +172,30 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
 
   if (!page) return <Problem message={problem} />;
 
-  async function save(fields: { title: string; body: string; parent_id: number | null }) {
-    await api("PATCH", `/pages/${id}`, { ...fields, version: page!.version });
+  function keep(next: Draft | null) {
+    setDraft(next);
+    if (next) drafts.set(id, next);
+    else drafts.delete(id);
+  }
+
+  async function save(version: number, fields: { title: string; body: string; parent_id: number | null }) {
+    await api("PATCH", `/pages/${id}`, { ...fields, version });
     await Promise.all([reload(), onChanged()]);
   }
 
-  if (editing) {
+  if (draft) {
     return (
       <article>
         <Form
           submit="Save page"
-          onCancel={() => setEditing(false)}
+          onCancel={() => {
+            keep(null);
+            // Files added along the way stay with the page.
+            void reload().catch(() => {});
+          }}
           onSubmit={async (data) => {
-            await save({ title: textFrom(data, "title"), body: textFrom(data, "body"), parent_id: Number(data.get("parent_id")) || null });
-            setEditing(false);
+            await save(draft.version, { title: textFrom(data, "title"), body: draft.text, parent_id: Number(data.get("parent_id")) || null });
+            keep(null);
           }}
         >
           <div className="pair">
@@ -184,8 +206,7 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
               <ParentChoice pages={pages} value={page.parent_id} not={id} />
             </Field>
           </div>
-          <MentionBox name="body" className="page-editor" aria-label="Page text" autoFocus defaultValue={page.body} />
-          <FormatHelp projectKey={project.key} />
+          <PageEditor text={draft.text} pages={pages} onChange={(text) => keep({ ...draft, text })} onAttach={(file) => attachTo(`/pages/${id}`, file)} />
         </Form>
       </article>
     );
@@ -197,11 +218,11 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
         <h2>{page.title}</h2>
         <span className="space" />
         <FollowButton path={`/pages/${id}`} followers={page.followers} accountId={account.id} onChanged={reload} />
-        {canEdit && <button onClick={() => setEditing(true)}>Edit</button>}
+        {canEdit && <button onClick={() => keep({ text: page.body, version: page.version })}>Edit</button>}
         {isAdmin && (
           <ConfirmButton
             label="Delete"
-            question={`Delete "${page.title}" and all its versions? Pages under it move to the top level. This can't be undone.`}
+            question={`Delete "${page.title}" with its files and all its versions? Pages under it move to the top level. This can't be undone.`}
             onConfirm={async () => {
               await api("DELETE", `/pages/${id}`);
               await onChanged();
@@ -214,6 +235,21 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
         Last changed by {page.updated_by_name}, {formatTime(page.updated_at)}
       </p>
       {page.body ? <Markdown text={page.body} pages={pages} /> : <p className="muted">This page is empty.</p>}
+      {page.attachments.length > 0 && (
+        <>
+          <h3>Files</h3>
+          <FileList
+            files={page.attachments}
+            warningFor={(file) =>
+              new RegExp(`/api/attachments/${file.id}\\b`).test(page.body) ? "It is used on this page, and will be missing there." : "Earlier versions of this page may still use it."
+            }
+            onDelete={async (file) => {
+              await api("DELETE", `/attachments/${file.id}`);
+              await reload();
+            }}
+          />
+        </>
+      )}
       <FollowerNames followers={page.followers} />
       <details className="versions">
         <summary>Versions ({page.versions.length})</summary>
@@ -238,7 +274,7 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
               submit="Bring this version back"
               onCancel={() => setOld(null)}
               onSubmit={async () => {
-                await save({ title: old.title, body: old.body, parent_id: page.parent_id });
+                await save(page.version, { title: old.title, body: old.body, parent_id: page.parent_id });
                 setOld(null);
               }}
             >

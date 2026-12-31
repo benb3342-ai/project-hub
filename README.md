@@ -12,7 +12,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Turn an approved estimate into work items and compare it with the time recorded.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
-- **Wiki:** Markdown pages with version history and links to work items.
+- **Wiki:** pages with pictures, files, version history and links to work items. The editor has formatting buttons and a live preview, so nobody needs to know Markdown.
 - **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
 - **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look.
@@ -100,6 +100,7 @@ node tests/browser/writing.mjs target/release/project-hub
 node tests/browser/finding.mjs target/release/project-hub
 node tests/browser/table.mjs target/release/project-hub
 node tests/browser/board.mjs target/release/project-hub
+node tests/browser/wiki.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once
 ```
 

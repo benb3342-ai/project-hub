@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::attachments::{self, Holder};
 use super::notifications::has_unread;
 use super::{check_date_order, optional_date, required_text, safe, sprints};
 use crate::auth::{Role, User, require_role};
@@ -127,12 +128,7 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
          FROM comments JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY comments.id",
         [id],
     )?);
-    item["attachments"] = json!(db::rows(
-        db,
-        "SELECT attachments.id, user_id, users.name AS user_name, attachments.name, size, attachments.created_at
-         FROM attachments JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY attachments.id",
-        [id],
-    )?);
+    item["attachments"] = json!(attachments::list(db, Holder::Item(id))?);
     item["activity"] = json!(db::rows(
         db,
         "SELECT activity.id, coalesce(made_by, name) AS user_name, field, old_value, new_value, activity.created_at
@@ -277,23 +273,18 @@ pub async fn update_many(
 }
 
 pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let stored_names: Vec<String> = {
+    let stored_names = {
         let mut db = app.db();
         let tx = db.transaction()?;
         let project_id = project_of_item(&tx, id)?;
         require_role(&tx, &user, project_id, Role::Admin)?;
-        let names = tx
-            .prepare("SELECT stored_name FROM attachments WHERE item_id = ?")?
-            .query_map([id], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+        let names = attachments::stored_names(&tx, Holder::Item(id))?;
         tx.execute("DELETE FROM items WHERE id = ?", [id])?;
         sprints::snapshot_active(&tx, project_id)?;
         tx.commit()?;
         names
     };
-    for name in stored_names {
-        let _ = std::fs::remove_file(app.data_dir.join(db::FILES_FOLDER).join(name));
-    }
+    attachments::remove_files(&app, &stored_names);
     Ok(Json(json!({ "ok": true })))
 }
 

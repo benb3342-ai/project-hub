@@ -465,3 +465,55 @@ async fn only_real_pictures_are_shown_in_pages() {
     assert_ne!(server.request("GET", &addresses[0], &sam.cookie, vec![]).await.0, StatusCode::OK);
     assert_eq!(server.request("GET", &addresses[0], "", vec![]).await.0, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn pages_hold_files_of_their_own() {
+    let server = Server::new();
+    let ada = server.set_up().await;
+    let project = ada.project("WEB").await;
+    let new_page = json!({ "title": "Rack plan" });
+    let page = ada.call("POST", &format!("/projects/{}/pages", project["id"]), new_page).await;
+    let address = format!("/pages/{}", page["id"]);
+    ada.add_person("Mel", &project, "viewer").await;
+    let mel = server.sign_in("mel@example.com").await;
+    ada.add_person("Bo", &project, "member").await;
+    let bo = server.sign_in("bo@example.com").await;
+    let other = ada.project("OPS").await;
+    ada.add_person("Sam", &other, "admin").await;
+    let sam = server.sign_in("sam@example.com").await;
+
+    let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+    let upload = format!("{address}/attachments?name=rack.png");
+    for (person, expected) in [(&mel, StatusCode::FORBIDDEN), (&sam, StatusCode::NOT_FOUND)] {
+        assert_eq!(server.request("POST", &upload, &person.cookie, png.clone()).await.0, expected);
+    }
+    assert_eq!(stored_files(&server.folder.0), 0);
+    for _ in 0..2 {
+        assert_eq!(server.request("POST", &upload, &ada.cookie, png.clone()).await.0, StatusCode::OK);
+    }
+
+    let files = ada.get(&address).await["attachments"].clone();
+    assert_eq!((&files[0]["name"], &files[0]["user_name"]), (&json!("rack.png"), &json!("Ada")));
+    let picture = format!("/attachments/{}/picture", files[0]["id"]);
+    assert_eq!(server.request("GET", &picture, &mel.cookie, vec![]).await.2, png);
+    assert_ne!(server.request("GET", &picture, &sam.cookie, vec![]).await.0, StatusCode::OK);
+
+    // Backups include them.
+    let (_, _, archive) = server.request("GET", "/admin/backup", &ada.cookie, vec![]).await;
+    let file = server.folder.0.join("saved.tar");
+    std::fs::write(&file, archive).unwrap();
+    let elsewhere = Folder::new();
+    backup::restore(&file, &elsewhere.0).unwrap();
+    assert_eq!(stored_files(&elsewhere.0), 2);
+
+    // A deleted file's number is never used again, because old versions of the page still have it.
+    let last = format!("/attachments/{}", files[1]["id"]);
+    bo.refused("DELETE", &last, json!(null), StatusCode::FORBIDDEN, "Only the person who added").await;
+    ada.call("DELETE", &last, json!(null)).await;
+    let (_, _, body) = server.request("POST", &upload, &ada.cookie, png).await;
+    let newest: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(newest["id"].as_i64() > files[1]["id"].as_i64());
+
+    ada.call("DELETE", &address, json!(null)).await;
+    assert_eq!(stored_files(&server.folder.0), 0);
+}

@@ -1,5 +1,5 @@
 // Shows Markdown, turning WEB-12 into a link to that work item and [[Page title]] into a link to that page.
-// People mentioned with an @ stand out too, and pictures attached to work items are shown.
+// People mentioned with an @ stand out too, and pictures attached to work items and pages are shown.
 
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -27,7 +27,7 @@ interface Node {
 /** Where the server shows an attached picture. Pictures anywhere else would mean contacting another website. */
 const PICTURE = /^\/api\/attachments\/\d+\/picture$/;
 
-/** Starts a new line wherever the person did, as people expect in a comment. */
+/** Starts a new line wherever the person did, which Markdown would otherwise run together. */
 function keepLineBreaks() {
   function visit(node: Node) {
     node.children?.forEach(visit);
@@ -92,7 +92,7 @@ function addLinks(projectKey: string, members: Member[], addressOf: (title: stri
   return () => visit;
 }
 
-export function Markdown({ text, pages, keepLines }: { text: string; pages: PageSummary[]; keepLines?: boolean }) {
+export function Markdown({ text, pages }: { text: string; pages: PageSummary[] }) {
   const { project } = useProject();
   const addressOf = (title: string) => {
     const page = pages.find((other) => other.title.toLowerCase() === title.toLowerCase());
@@ -101,7 +101,7 @@ export function Markdown({ text, pages, keepLines }: { text: string; pages: Page
   return (
     <div className="prose">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, addLinks(project.key, project.members, addressOf) as never, linkPictures as never, ...(keepLines ? [keepLineBreaks as never] : [])]}
+        remarkPlugins={[remarkGfm, addLinks(project.key, project.members, addressOf) as never, linkPictures as never, keepLineBreaks as never]}
         components={{
           a: ({ href = "", children }) =>
             // The address is empty when it was unsafe, such as javascript:, and has been removed.
