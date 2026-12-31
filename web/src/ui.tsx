@@ -205,6 +205,11 @@ const FIELD_NAMES: Record<string, string> = {
   parent_id: "parent",
   assignee_id: "assignee",
   skill_id: "skill",
+  interval_id: "Planning Interval",
+  business_value: "business value",
+  time_criticality: "time criticality",
+  risk_reduction: "risk reduction",
+  job_size: "job size",
   start_date: "start date",
   due_date: "due date",
 };

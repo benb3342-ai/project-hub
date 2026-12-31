@@ -1,20 +1,13 @@
 // The waterfall view: a bar for each dated work item, with dependencies and milestones.
 
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
-import { type Item, api, messageOf } from "./api";
+import { type Dependency, type Item, type Milestone, api, messageOf } from "./api";
 import { useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
 import { ConfirmButton, Dialog, Field, Form, Problem, TypeIcon, formatDate, formatShortDate, textFrom, today } from "./ui";
 
-interface Milestone {
-  id: number;
-  name: string;
-  date: string;
-  is_reached: boolean;
-}
-
 interface TimelineData {
-  dependencies: { item_id: number; waits_for_id: number }[];
+  dependencies: Dependency[];
   milestones: Milestone[];
 }
 

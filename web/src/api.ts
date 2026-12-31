@@ -81,6 +81,28 @@ export interface Sprint extends Named {
   start_date: string | null;
   end_date: string | null;
   status: "planned" | "active" | "completed";
+  /** The Planning Interval it's part of, if any, and which step of it, counting from 1. */
+  interval_id: number | null;
+  iteration: number | null;
+  /** How many points the team expects to manage. */
+  capacity: number | null;
+}
+
+/** A run of sprints that every team works through together. */
+export interface Interval extends Named {
+  start_date: string;
+  end_date: string;
+  steps: { iteration: number; name: string; start_date: string; end_date: string }[];
+}
+
+export interface Milestone extends Named {
+  date: string;
+  is_reached: boolean;
+}
+
+export interface Dependency {
+  item_id: number;
+  waits_for_id: number;
 }
 
 export interface ProjectSummary extends Named {
@@ -97,6 +119,9 @@ export interface Project extends ProjectSummary {
   teams: Team[];
   members: Member[];
   sprints: Sprint[];
+  /** Whether to show the screens for planning across several teams. */
+  is_safe_on: boolean;
+  intervals: Interval[];
 }
 
 export interface Item {
@@ -147,6 +172,11 @@ export interface Attachment extends Named {
 }
 
 export interface FullItem extends Item {
+  interval_id: number | null;
+  business_value: number | null;
+  time_criticality: number | null;
+  risk_reduction: number | null;
+  job_size: number | null;
   description: string;
   created_by_name: string;
   comments: Comment[];

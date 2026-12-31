@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::items::{History, apply_changes};
-use super::{check_date_order, optional_date, required_text};
+use super::{amount, check_date_order, optional_date, required_text};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, conflict, invalid, not_found};
 use crate::{App, db};
@@ -106,6 +106,11 @@ pub async fn update(
         return Err(conflict("A completed sprint can't be changed."));
     }
     for (field, value) in &changes {
+        if field == "capacity" {
+            let capacity = value.as_f64().map(|points| amount(points, "The capacity")).transpose()?;
+            tx.execute("UPDATE sprints SET capacity = ? WHERE id = ?", params![capacity, id])?;
+            continue;
+        }
         let value = match field.as_str() {
             "name" => Some(required_text(value.as_str().unwrap_or_default(), "The sprint name", 100)?),
             "goal" => Some(value.as_str().unwrap_or_default().trim().to_owned()),

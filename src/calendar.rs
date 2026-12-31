@@ -51,6 +51,15 @@ impl WorkingWeek {
         self.on_or_after(next(day))
     }
 
+    /// The last working day before this one.
+    pub fn last_before(&self, day: NaiveDate) -> NaiveDate {
+        let mut day = day - Days::new(1);
+        while self.hours_on(day) == 0.0 {
+            day = day - Days::new(1);
+        }
+        day
+    }
+
     /// The day one person would finish, working only on this from `start`.
     pub fn finish(&self, start: NaiveDate, hours: f64) -> NaiveDate {
         let mut day = self.on_or_after(start);

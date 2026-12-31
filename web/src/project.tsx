@@ -7,6 +7,7 @@ import { Estimates } from "./estimates";
 import { type Account, type Item, type ItemChanges, type Project, type State, api, messageOf } from "./api";
 import { ItemPanel } from "./item-panel";
 import { Link, navigate, useLocation, withItem } from "./router";
+import { Planning } from "./planning";
 import { Settings } from "./settings";
 import { Sprints } from "./sprints";
 import { Timeline } from "./timeline";
@@ -20,6 +21,7 @@ const TABS = [
   ["board", "Board"],
   ["backlog", "Backlog"],
   ["sprints", "Sprints"],
+  ["planning", "Planning"],
   ["timeline", "Timeline"],
   ["estimates", "Estimates"],
   ["wiki", "Wiki"],
@@ -117,8 +119,11 @@ export function ProjectPage(props: {
       <header className="project-header">
         <h1>{value.project.name}</h1>
         <nav className="tabs" aria-label="Project">
-          {/* Estimates show rates, so viewers can't open them. */}
-          {TABS.filter(([name]) => name !== "estimates" || value.canEdit).map(([name, title]) => (
+          {TABS.filter(([name]) => {
+            // Estimates show rates, so viewers can't open them.
+            if (name === "estimates") return value.canEdit;
+            return name !== "planning" || value.project.is_safe_on;
+          }).map(([name, title]) => (
             <Link key={name} href={`/p/${projectKey}/${name}`} aria-current={tab === name ? "page" : undefined}>
               {title}
             </Link>
@@ -129,6 +134,7 @@ export function ProjectPage(props: {
       {tab === "board" && <Board />}
       {tab === "backlog" && <Backlog />}
       {tab === "sprints" && <Sprints />}
+      {tab === "planning" && <Planning screen={selected} />}
       {tab === "timeline" && <Timeline />}
       {tab === "estimates" && value.canEdit && <Estimates selected={selected} />}
       {tab === "wiki" && <Wiki selected={selected} />}

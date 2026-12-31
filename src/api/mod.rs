@@ -9,6 +9,7 @@ mod home;
 mod items;
 mod pages;
 mod projects;
+mod safe;
 mod sprints;
 mod timeline;
 
@@ -80,6 +81,13 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/milestones", post(timeline::create_milestone))
         .route("/milestones/{id}", patch(timeline::update_milestone).delete(timeline::delete_milestone))
         .route("/items/{id}/waits-for/{other}", put(timeline::add_dependency).delete(timeline::remove_dependency))
+        // SAFe planning
+        .route("/projects/{id}/planning", get(safe::get))
+        .route("/projects/{id}/intervals", post(safe::create_interval))
+        .route("/intervals/{id}", patch(safe::update_interval).delete(safe::delete_interval))
+        .route("/intervals/{id}/sprints", post(safe::add_team_sprints))
+        .route("/intervals/{id}/objectives", post(safe::create_objective))
+        .route("/objectives/{id}", patch(safe::update_objective).delete(safe::delete_objective))
         // Wiki
         .route("/projects/{id}/pages", get(pages::list).post(pages::create))
         .route("/pages/{id}", get(pages::get).patch(pages::update).delete(pages::delete))

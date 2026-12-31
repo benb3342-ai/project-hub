@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{check_date_order, optional_date, required_text, sprints};
+use super::{check_date_order, optional_date, required_text, safe, sprints};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, forbidden, internal, invalid, not_found};
 use crate::{App, db};
@@ -102,6 +102,11 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
     split_label_ids(&mut found);
     let mut item = found.pop().ok_or_else(|| not_found("That work item"))?;
     item["description"] = json!(db::value::<String>(db, "SELECT description FROM items WHERE id = ?", [id])?);
+    let planning =
+        "SELECT interval_id, business_value, time_criticality, risk_reduction, job_size FROM items WHERE id = ?";
+    if let Some(Value::Object(planning)) = db::row(db, planning, [id])? {
+        planning.into_iter().for_each(|(name, value)| item[name] = value);
+    }
     item["created_by_name"] = json!(db::value::<String>(
         db,
         "SELECT name FROM users WHERE id = (SELECT created_by FROM items WHERE id = ?)",
@@ -266,6 +271,8 @@ pub fn apply_changes(
         fields.insert("sprint_id".into(), Value::Null);
     }
 
+    safe::keep_features_consistent(db, &current, &mut fields)?;
+
     let mut changed = false;
     for (field, given) in &fields {
         if field == "label_ids" {
@@ -343,6 +350,8 @@ fn checked_value(db: &Connection, project_id: i64, field: &str, value: &Value) -
         "assignee_id" => {
             reference("SELECT 1 FROM memberships WHERE user_id = ? AND project_id = ? AND role <> 'viewer'", "person")
         }
+        "interval_id" => reference("SELECT 1 FROM intervals WHERE id = ? AND project_id = ?", "Planning Interval"),
+        score if safe::SCORES.contains(&score) => safe::checked_score(value),
         "skill_id" => reference("SELECT 1 FROM skills WHERE id = ?1 AND ?2 IS NOT NULL", "skill"),
         _ => Err(invalid(format!("Work items have no field called {field}."))),
     }
@@ -428,6 +437,7 @@ fn readable(db: &Connection, field: &str, value: &Value) -> Result<Option<String
         "state_id" => "SELECT name FROM states WHERE id = ?",
         "team_id" => "SELECT name FROM teams WHERE id = ?",
         "sprint_id" => "SELECT name FROM sprints WHERE id = ?",
+        "interval_id" => "SELECT name FROM intervals WHERE id = ?",
         "assignee_id" => "SELECT name FROM users WHERE id = ?",
         "skill_id" => "SELECT name FROM skills WHERE id = ?",
         "parent_id" => {

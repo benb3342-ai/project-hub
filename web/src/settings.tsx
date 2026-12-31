@@ -53,6 +53,7 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
         <Members />
         <Columns />
         <Teams />
+        <SafePlanning />
         <Repositories />
       </fieldset>
       <fieldset disabled={!canEdit}>
@@ -249,6 +250,27 @@ function Teams() {
       >
         <input name="name" required maxLength={50} placeholder="Team name" aria-label="Team name" />
       </Form>
+    </section>
+  );
+}
+
+function SafePlanning() {
+  const { project, attempt } = useProject();
+  return (
+    <section>
+      <h2>SAFe planning</h2>
+      <p className="muted">
+        For several teams that plan together. It adds a Planning tab, with Planning Intervals, team objectives, a board of what each team
+        needs from the others, and a way to rank features. Turning it off hides the tab and keeps the plans.
+      </p>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={project.is_safe_on}
+          onChange={(event) => attempt(() => api("PATCH", `/projects/${project.id}`, { is_safe_on: event.target.checked }))}
+        />{" "}
+        Use SAFe planning in this project
+      </label>
     </section>
   );
 }

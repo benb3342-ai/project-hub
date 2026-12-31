@@ -383,3 +383,34 @@ legend { font-weight: 600; padding: 0; }
   .wiki { grid-template-columns: 1fr; }
   .timeline { grid-template-columns: 130px minmax(0, 1fr); }
 }
+
+/* SAFe planning */
+.planning-page section { margin-top: 28px; }
+.planning-board { overflow-x: auto; }
+.planning-grid { position: relative; display: grid; gap: 10px; }
+.planning-step { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; font-size: 12px; }
+.planning-step h2 { font-size: 13px; }
+.planning-milestone { display: flex; align-items: center; gap: 6px; }
+.planning-milestone.reached .diamond { background: var(--green); }
+.planning-team h3 { margin: 8px 0; overflow-wrap: anywhere; }
+.planning-cell { background: var(--sunken); border-radius: 8px; padding: 6px 14px 14px; min-height: 96px; }
+.planning-cell li + li { margin-top: 10px; }
+.drop-here { outline: 2px solid var(--accent); outline-offset: -2px; }
+.load { background: none; border: 0; padding: 2px 0; font-size: 12px; }
+.load:disabled { opacity: 1; }
+.note { position: relative; gap: 4px; padding: 8px; border-left: 3px solid var(--line); font-size: 13px; }
+.note.feature { border-left-color: var(--amber); }
+.note .muted { font-size: 11px; white-space: nowrap; }
+.waiting ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin: 10px 0; padding: 10px; background: var(--sunken); border-radius: 8px; }
+.waiting li.muted { grid-column: 1 / -1; }
+.planning-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.planning-lines .late .arrow { stroke: var(--danger); stroke-width: 2.5px; }
+.planning-lines .late .arrow-tip { fill: var(--danger); }
+.planning-lines .same .arrow { stroke: var(--amber); }
+.planning-lines .same .arrow-tip { fill: var(--amber); }
+.standing { font-weight: 600; white-space: nowrap; }
+.standing.late { color: var(--danger); }
+.standing.same { color: var(--amber); }
+.standing.finished, .standing.in-time { color: var(--green); }
+.ranking td { vertical-align: middle; }
+.ranking th { max-width: 110px; }

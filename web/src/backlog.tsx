@@ -4,21 +4,21 @@ import { dragProps, useDropList } from "./drag";
 import { useFilters } from "./filters";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
-import { CompleteSprint, SprintForm, sprintDates } from "./sprints";
+import { CompleteSprint, SprintForm, sprintDates, sprintName } from "./sprints";
 import { Avatar, PriorityIcon, TYPE_NAMES, TypeIcon } from "./ui";
 
 const isLarge = (item: Item) => item.type === "epic" || item.type === "feature";
 
 export function Backlog() {
   const { project, canEdit, stateOf } = useProject();
-  const { bar, visible, active } = useFilters();
+  const { bar, visible, active, teamId } = useFilters();
   const [creating, setCreating] = useState(false);
 
   const isFinished = (item: Item) => ["done", "cancelled"].includes(stateOf(item)?.category ?? "");
   const work = visible.filter((item) => !isLarge(item));
   const large = visible.filter((item) => isLarge(item) && !isFinished(item));
   const open = project.sprints
-    .filter((sprint) => sprint.status !== "completed")
+    .filter((sprint) => sprint.status !== "completed" && (teamId === null || sprint.team_id === teamId))
     .sort((a, b) => Number(b.status === "active") - Number(a.status === "active"));
 
   return (
@@ -34,12 +34,14 @@ export function Backlog() {
         title="Backlog"
         items={work.filter((item) => item.sprint_id === null && !isFinished(item))}
         sprintId={null}
+        teamId={teamId}
         empty={active ? "Nothing in the backlog matches." : "The backlog is empty. Add the first piece of work below."}
       />
       <Section
         title="Epics and features"
         items={large}
         sprintId={null}
+        teamId={teamId}
         types={["epic", "feature"]}
         empty={active ? "No epics or features match." : "Use epics and features to group related work."}
       />
@@ -49,12 +51,12 @@ export function Backlog() {
 }
 
 function SprintSection({ sprint, items }: { sprint: Sprint; items: Item[] }) {
-  const { canEdit, attempt } = useProject();
+  const { project, canEdit, attempt } = useProject();
   const [dialog, setDialog] = useState<"edit" | "complete" | null>(null);
   return (
     <>
       <Section
-        title={sprint.name}
+        title={sprintName(sprint, project)}
         note={[sprint.status === "active" ? "Running" : "Planned", sprintDates(sprint), sprint.goal].filter(Boolean).join(" · ")}
         items={items}
         sprintId={sprint.id}
@@ -85,6 +87,8 @@ function Section(props: {
   note?: string;
   items: Item[];
   sprintId: number | null;
+  /** The team new work goes to. A sprint already says which. */
+  teamId?: number | null;
   empty: string;
   types?: ItemType[];
   actions?: ReactNode;
@@ -122,7 +126,7 @@ function Section(props: {
           section={props.title}
           types={props.types ?? ["story", "bug", "task"]}
           onAdd={(title, type) =>
-            attempt(() => api("POST", `/projects/${project.id}/items`, { title, type, sprint_id: sprintId }))
+            attempt(() => api("POST", `/projects/${project.id}/items`, { title, type, sprint_id: sprintId, ...(props.teamId && { team_id: props.teamId }) }))
           }
         />
       )}
@@ -148,7 +152,7 @@ function Row({ item }: { item: Item }) {
   );
 }
 
-function QuickAdd(props: { section: string; types: ItemType[]; onAdd: (title: string, type: ItemType) => Promise<void> }) {
+export function QuickAdd(props: { section: string; types: ItemType[]; onAdd: (title: string, type: ItemType) => Promise<void> }) {
   const [title, setTitle] = useState("");
   const [type, setType] = useState(props.types[0]!);
   return (

@@ -5,6 +5,7 @@ import { type Comment, type FullItem, type ItemChanges, type ItemType, type Link
 import { GitLinks } from "./git";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
+import { sprintName } from "./sprints";
 import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, describe, formatDate, formatSize, formatTime, textFrom, today } from "./ui";
 
 /** Which types can hold which: an epic holds everything below it, and so on. */
@@ -63,7 +64,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
     .map((member) => (skill && member.skill_ids.includes(skill.id) ? { ...member, name: `${member.name} (${skill.name})` } : member));
   const waitsFor = new Set(item.waits_for.map((other) => other.id));
   const canWaitFor = items.filter((other) => other.id !== item.id && !waitsFor.has(other.id));
-  const sprints = project.sprints.filter((sprint) => sprint.status !== "completed" || sprint.id === item.sprint_id);
+  const sprints = project.sprints.filter((sprint) => sprint.status !== "completed" || sprint.id === item.sprint_id).map((sprint) => ({ id: sprint.id, name: sprintName(sprint, project) }));
 
   return (
     <aside className="panel" aria-label={`${item.key} ${item.title}`}>
@@ -117,6 +118,11 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
           <Property label="Sprint">
             <Choice value={item.sprint_id} options={sprints} none="Backlog" onChoose={(id) => save({ sprint_id: id })} />
           </Property>
+          {project.is_safe_on && item.type === "feature" && (
+            <Property label="Planning Interval">
+              <Choice value={item.interval_id} options={project.intervals} none="None" onChoose={(id) => save({ interval_id: id })} />
+            </Property>
+          )}
           {project.teams.length > 1 && (
             <Property label="Team">
               <Choice value={item.team_id} options={project.teams} onChoose={(id) => save({ team_id: id! })} />

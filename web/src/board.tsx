@@ -4,6 +4,7 @@ import { dragProps, useDropList } from "./drag";
 import { useFilters } from "./filters";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
+import { sprintName } from "./sprints";
 import { Avatar, PriorityIcon, TypeIcon, formatShortDate, today } from "./ui";
 
 interface Lane {
@@ -16,14 +17,18 @@ interface Lane {
 
 export function Board() {
   const { project, items } = useProject();
-  const { bar, visible } = useFilters();
-  const running = project.sprints.filter((sprint) => sprint.status === "active");
+  const { bar, visible, teamId } = useFilters();
+  const running = project.sprints.filter((sprint) => sprint.status === "active" && (teamId === null || sprint.team_id === teamId));
   const [chosen, setChosen] = useState<string | null>(null);
   const [groupBy, setGroupBy] = useState("");
 
-  // Start on the running sprint, if there is one.
-  const scope = chosen ?? (running[0] ? String(running[0].id) : "all");
-  const shown = visible.filter((item) => scope === "all" || item.sprint_id === Number(scope));
+  // Start on the running sprints, if there are any.
+  const scope = chosen ?? (running.length > 0 ? "running" : "all");
+  const inScope = {
+    all: () => true,
+    running: (item: Item) => running.some((sprint) => sprint.id === item.sprint_id),
+  }[scope] ?? ((item: Item) => item.sprint_id === Number(scope));
+  const shown = visible.filter(inScope);
   // An empty "cancelled" column is only clutter.
   const states = project.states.filter(
     (state) => state.category !== "cancelled" || shown.some((item) => item.state_id === state.id),
@@ -67,11 +72,12 @@ export function Board() {
           Show{" "}
           <select value={scope} onChange={(event) => setChosen(event.target.value)}>
             <option value="all">All work</option>
+            {(running.length > 0 || scope === "running") && <option value="running">Running {running.length > 1 ? "sprints" : "sprint"}</option>}
             {project.sprints
               .filter((sprint) => sprint.status !== "completed")
               .map((sprint) => (
                 <option key={sprint.id} value={sprint.id}>
-                  {sprint.name}
+                  {sprintName(sprint, project)}
                 </option>
               ))}
           </select>

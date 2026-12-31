@@ -36,6 +36,7 @@ pub struct ProjectChanges {
     description: Option<String>,
     /// Hours for each day of the week, Monday first.
     working_hours: Option<[f64; 7]>,
+    is_safe_on: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -133,7 +134,7 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     let db = app.read();
     let mut project = db::row(
         &db,
-        "SELECT id, name, key, description, working_hours FROM projects WHERE key = ?",
+        "SELECT id, name, key, description, working_hours, is_safe_on FROM projects WHERE key = ?",
         [key.to_uppercase()],
     )?
     .ok_or_else(|| not_found("That project"))?;
@@ -169,9 +170,11 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     )?);
     project["sprints"] = json!(db::rows(
         &db,
-        "SELECT id, team_id, name, goal, start_date, end_date, status FROM sprints WHERE project_id = ? ORDER BY id",
+        "SELECT id, team_id, name, goal, start_date, end_date, status, interval_id, iteration, capacity
+         FROM sprints WHERE project_id = ? ORDER BY id",
         [id],
     )?);
+    project["intervals"] = json!(super::safe::intervals_of(&db, id)?);
     Ok(Json(project))
 }
 
@@ -189,8 +192,9 @@ pub async fn update(
         db.execute("UPDATE projects SET working_hours = ? WHERE id = ?", params![json!(hours).to_string(), id])?;
     }
     db.execute(
-        "UPDATE projects SET name = coalesce(?, name), description = coalesce(?, description) WHERE id = ?",
-        params![name, changes.description, id],
+        "UPDATE projects SET name = coalesce(?, name), description = coalesce(?, description),
+                is_safe_on = coalesce(?, is_safe_on) WHERE id = ?",
+        params![name, changes.description, changes.is_safe_on, id],
     )?;
     done()
 }
@@ -461,9 +465,12 @@ pub async fn delete_team(State(app): State<App>, user: User, Path(id): Path<i64>
     let db = app.db();
     let project_id = project_of(&db, "teams", id, "That team")?;
     require_role(&db, &user, project_id, Role::Admin)?;
-    let in_use = "SELECT 1 FROM items WHERE team_id = ?1 UNION SELECT 1 FROM sprints WHERE team_id = ?1";
+    let in_use = "SELECT 1 FROM items WHERE team_id = ?1 UNION SELECT 1 FROM sprints WHERE team_id = ?1
+                  UNION SELECT 1 FROM objectives WHERE team_id = ?1";
     if db::exists(&db, in_use, [id])? {
-        return Err(conflict("Move this team's work items and sprints to another team first."));
+        return Err(conflict(
+            "Move this team's work items to another team, and delete its sprints and objectives, first.",
+        ));
     }
     if !db::exists(&db, "SELECT 1 FROM teams WHERE project_id = ? AND id <> ?", [project_id, id])? {
         return Err(invalid("A project needs at least one team."));

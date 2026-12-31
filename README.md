@@ -9,6 +9,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Boards:** Kanban columns you can rename and reorder, grouped by person or epic.
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Turn an approved estimate into work items and compare it with the time recorded.
+- **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
 - **Wiki:** Markdown pages with version history and links to work items.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
 - **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look.
@@ -90,6 +91,7 @@ cargo test                                       # API tests
 node tests/browser/sprint.mjs target/release/project-hub     # browser walkthroughs, need Playwright
 node tests/browser/planning.mjs target/release/project-hub
 node tests/browser/git.mjs target/release/project-hub
+node tests/browser/safe.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once
 ```
 
@@ -109,7 +111,7 @@ Set the new version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, m
 2. ~~Core planning: logins, projects, work items, backlog, Kanban and sprint boards.~~
 3. ~~Wiki and waterfall planning: linked pages, timeline, dependencies, milestones, and a basis of estimate with hours, skills and rates.~~
 4. ~~Git links (GitHub, and Forgejo for air-gapped sites), offline upgrades and the first full release.~~
-5. SAFe 6 planning for several teams, at the Essential level.
+5. ~~SAFe 6 planning for several teams, at the Essential level.~~
 
 ## Licence
 

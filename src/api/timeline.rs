@@ -24,17 +24,26 @@ fn done() -> Result<Json<Value>> {
 pub async fn get(State(app): State<App>, user: User, Path(project_id): Path<i64>) -> Result<Json<Value>> {
     let db = app.read();
     require_role(&db, &user, project_id, Role::Viewer)?;
-    let dependencies = db::rows(
-        &db,
+    Ok(Json(json!({
+        "dependencies": dependencies(&db, project_id)?,
+        "milestones": milestones(&db, project_id)?,
+    })))
+}
+
+pub fn dependencies(db: &Connection, project_id: i64) -> Result<Vec<Value>> {
+    Ok(db::rows(
+        db,
         "SELECT item_id, waits_for_id FROM dependencies JOIN items ON items.id = item_id WHERE project_id = ?",
         [project_id],
-    )?;
-    let milestones = db::rows(
-        &db,
+    )?)
+}
+
+pub fn milestones(db: &Connection, project_id: i64) -> Result<Vec<Value>> {
+    Ok(db::rows(
+        db,
         "SELECT id, name, date, is_reached FROM milestones WHERE project_id = ? ORDER BY date, id",
         [project_id],
-    )?;
-    Ok(Json(json!({ "dependencies": dependencies, "milestones": milestones })))
+    )?)
 }
 
 // Dependencies

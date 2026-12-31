@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type Sprint, api } from "./api";
+import { type Project, type Sprint, api } from "./api";
 import { BurndownChart } from "./burndown";
 import { useProject } from "./project";
 import { ConfirmButton, Dialog, Field, Form, formatDate, formatShortDate, textFrom } from "./ui";
@@ -7,6 +7,12 @@ import { ConfirmButton, Dialog, Field, Form, formatDate, formatShortDate, textFr
 export function sprintDates(sprint: Sprint): string {
   if (!sprint.start_date || !sprint.end_date) return "No dates yet";
   return `${formatShortDate(sprint.start_date)} to ${formatDate(sprint.end_date)}`;
+}
+
+/** A sprint's name, with its team's when there are several. */
+export function sprintName(sprint: Sprint, project: Project): string {
+  const team = project.teams.length > 1 && project.teams.find((other) => other.id === sprint.team_id);
+  return team ? `${sprint.name} (${team.name})` : sprint.name;
 }
 
 const STATUS_NAMES = { active: "Running", planned: "Planned", completed: "Completed" };
@@ -28,7 +34,7 @@ export function Sprints() {
             <select value={sprint.id} onChange={(event) => setChosenId(Number(event.target.value))}>
               {sprints.map((option) => (
                 <option key={option.id} value={option.id}>
-                  {option.name} ({STATUS_NAMES[option.status].toLowerCase()})
+                  {sprintName(option, project)}, {STATUS_NAMES[option.status].toLowerCase()}
                 </option>
               ))}
             </select>
@@ -90,6 +96,7 @@ export function SprintForm({ sprint, onClose }: { sprint?: Sprint; onClose: () =
       goal: textFrom(data, "goal"),
       start_date: textFrom(data, "start_date"),
       end_date: textFrom(data, "end_date"),
+      ...(data.has("capacity") && { capacity: data.get("capacity") ? Number(data.get("capacity")) : null }),
     };
     if (sprint) await api("PATCH", `/sprints/${sprint.id}`, fields);
     else await api("POST", `/projects/${project.id}/sprints`, { ...fields, team_id: Number(data.get("team_id") ?? project.teams[0]?.id) });
@@ -113,6 +120,11 @@ export function SprintForm({ sprint, onClose }: { sprint?: Sprint; onClose: () =
             <input name="end_date" type="date" defaultValue={sprint?.end_date ?? ""} />
           </Field>
         </div>
+        {sprint && project.is_safe_on && (
+          <Field label="Capacity in points (optional)" hint="How much this team expects to manage in the sprint.">
+            <input name="capacity" type="number" min="0" step="any" defaultValue={sprint.capacity ?? ""} />
+          </Field>
+        )}
         {!sprint && project.teams.length > 1 && (
           <Field label="Team">
             <select name="team_id">

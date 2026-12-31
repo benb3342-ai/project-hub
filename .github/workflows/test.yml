@@ -30,11 +30,11 @@ jobs:
         run: cargo test --locked
       - name: Build the program
         run: cargo build --release --locked
-      - name: Walk through sprints and waterfall planning with networking blocked
+      - name: Walk through each kind of planning with networking blocked
         run: |
           npm install --global playwright
           npx playwright install --with-deps chromium
-          for walkthrough in sprint planning git; do
+          for walkthrough in sprint planning git safe; do
             sudo env "PATH=$PATH" "PLAYWRIGHT=$(npm root --global)/playwright" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
               unshare --net python3 tests/offline.py node "tests/browser/$walkthrough.mjs" target/release/project-hub
           done

@@ -5,13 +5,14 @@ import { type Item, type ItemType, api } from "./api";
 import { useProject } from "./project";
 import { TYPE_NAMES } from "./ui";
 
-/** Returns the filter bar, and the work items that pass it. */
+/** Returns the filter bar, the work items that pass it, and the chosen team (null for all of them). */
 export function useFilters() {
   const { project, items } = useProject();
   const [text, setText] = useState("");
   const [type, setType] = useState("");
   const [assignee, setAssignee] = useState("");
   const [label, setLabel] = useState("");
+  const [team, setTeam] = useState("");
   // The server searches descriptions too, which the lists here don't hold.
   const [found, setFound] = useState<Set<number> | null>(null);
 
@@ -36,13 +37,24 @@ export function useFilters() {
       (!found || found.has(item.id)) &&
       (!type || item.type === type) &&
       (!assignee || String(item.assignee_id ?? "nobody") === assignee) &&
-      (!label || item.label_ids.includes(Number(label))),
+      (!label || item.label_ids.includes(Number(label))) &&
+      (!team || item.team_id === Number(team)),
   );
-  const active = Boolean(text || type || assignee || label);
+  const active = Boolean(text || type || assignee || label || team);
 
   const bar = (
     <search className="filters">
       <input type="search" placeholder="Search" aria-label="Search work items" value={text} onChange={(event) => setText(event.target.value)} />
+      {project.teams.length > 1 && (
+        <select aria-label="Team" value={team} onChange={(event) => setTeam(event.target.value)}>
+          <option value="">All teams</option>
+          {project.teams.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name}
+            </option>
+          ))}
+        </select>
+      )}
       <select aria-label="Type" value={type} onChange={(event) => setType(event.target.value)}>
         <option value="">All types</option>
         {(Object.keys(TYPE_NAMES) as ItemType[]).map((name) => (
@@ -78,6 +90,7 @@ export function useFilters() {
             setType("");
             setAssignee("");
             setLabel("");
+            setTeam("");
           }}
         >
           Clear
@@ -85,5 +98,5 @@ export function useFilters() {
       )}
     </search>
   );
-  return { bar, visible, active };
+  return { bar, visible, active, teamId: team ? Number(team) : null };
 }
