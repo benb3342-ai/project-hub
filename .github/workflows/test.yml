@@ -39,7 +39,8 @@ jobs:
               unshare --net python3 tests/offline.py node "tests/browser/$walkthrough.mjs" target/release/project-hub
           done
       - name: Check 30 people can work at once
-        run: python3 tests/load.py target/release/project-hub
+        # Keeps its data in memory, because the disks on GitHub's machines are sometimes too slow to judge by.
+        run: TMPDIR=/dev/shm python3 tests/load.py target/release/project-hub
 
   docker:
     runs-on: ubuntu-latest
@@ -50,4 +51,4 @@ jobs:
       - name: Check 30 people can work at once with the image's own program
         run: |
           docker cp "$(docker create project-hub):/project-hub" ./project-hub-from-image
-          python3 tests/load.py ./project-hub-from-image
+          TMPDIR=/dev/shm python3 tests/load.py ./project-hub-from-image
