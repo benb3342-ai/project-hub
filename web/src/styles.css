@@ -62,6 +62,8 @@ input[type="color"] { width: 40px; height: 32px; padding: 3px; }
 .pair, .buttons, .toolbar, .filters, .settings-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .check { display: flex; gap: 8px; align-items: baseline; }
 .space { flex: 1; }
+/* Only for screen readers. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .grow { flex: 1; min-width: 120px; }
 .problem { color: var(--danger); margin: 8px 0; padding: 8px 12px; border: 1px solid currentColor; border-radius: 6px; }
 
@@ -216,6 +218,50 @@ kbd { margin-left: auto; font: inherit; font-size: 11px; color: var(--muted); }
 .result .note-text { font-size: 12px; max-width: 45%; text-align: right; }
 .result .excerpt { display: block; font-size: 13px; overflow-wrap: anywhere; }
 mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-decoration-color: var(--accent); }
+
+/* Ticking and changing several */
+
+.tick { display: flex; align-items: center; cursor: pointer; }
+.rows > li:has(> .tick) { display: flex; }
+.rows > li > .tick { padding-left: 12px; }
+.rows > li > .tick + .row { flex: 1; min-width: 0; }
+.chosen-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: max-content;
+  margin: 12px auto 0;
+  padding: 8px 8px 8px 16px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.16);
+}
+.change-dialog { width: min(560px, calc(100vw - 32px)); }
+
+/* Table */
+
+.table-page { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.work-table { flex: 1; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.work-table > p { padding: 0 12px; }
+.work-table table { margin: 0; min-width: 100%; border-collapse: separate; border-spacing: 0; }
+.work-table th { position: sticky; top: 0; z-index: 1; padding: 4px 0; background: var(--sunken); white-space: nowrap; }
+.work-table th button { font-size: 12px; font-weight: 600; padding: 4px 10px; }
+.work-table td { height: 36px; padding: 0 10px; white-space: nowrap; }
+.work-table td:has(> .cell, > .cell-editor) { padding: 0; }
+.work-table .tick-cell { width: 36px; padding: 0 0 0 12px; }
+.work-table .cell { position: relative; display: block; width: 100%; min-height: 35px; max-width: 260px; padding: 0 10px; border-color: transparent; border-radius: 0; background: none; text-align: inherit; overflow: hidden; text-overflow: ellipsis; }
+.work-table .column-title .cell { max-width: 420px; min-width: 220px; }
+.work-table .cell:hover { background: var(--sunken); }
+.work-table .cell:focus-visible { outline-offset: -2px; }
+.work-table .cell :is(.type-icon, .priority-icon) { vertical-align: -2px; }
+.work-table .chosen { background: var(--accent-soft); }
+.cell-editor { position: relative; }
+.cell-editor > :is(input, select) { width: 100%; min-width: 130px; height: 35px; border-radius: 0; }
+.column-title .cell-editor > input { min-width: 320px; }
 
 /* Board */
 

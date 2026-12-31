@@ -1,4 +1,4 @@
-// The saved views, search box and filters above the board and backlog.
+// The saved views, search box and filters above the board, backlog and table.
 
 import { useEffect, useState } from "react";
 import { type Item, type Skill, api } from "./api";
@@ -22,7 +22,7 @@ import { ViewMenu } from "./views";
 /** The filters that are always there. The rest are under "More filters" until they're used. */
 const ALWAYS_SHOWN: FilterField[] = ["state", "type", "assignee", "priority", "team"];
 
-/** Returns the filter bar, the filters themselves, and the work items that pass them. */
+/** Returns the filter bar, the filters themselves, the work items that pass them, and the skills there are. */
 export function useFilters() {
   const { project, items, account, filters, setFilters } = useProject();
   const { text } = filters;
@@ -121,7 +121,7 @@ export function useFilters() {
       )}
     </search>
   );
-  return { bar, visible, active, filters };
+  return { bar, visible, active, filters, skills };
 }
 
 function FilterButton(props: {

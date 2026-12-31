@@ -3,17 +3,14 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { QuickAdd } from "./backlog";
 import { type Comment, type FullItem, type ItemChanges, type ItemType, type LinkedItem, type Named, type Priority, api, messageOf } from "./api";
+import { LEVEL, assignableTo, parentsFor, sprintsFor } from "./choices";
 import { GitLinks } from "./git";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Markdown, type PageSummary } from "./markdown";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
-import { sprintName } from "./sprints";
 import { TextBox } from "./text-box";
 import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, describe, formatDate, formatSize, formatTime, textFrom, today } from "./ui";
-
-/** Which types can hold which: an epic holds everything below it, and so on. */
-const LEVEL: Record<ItemType, number> = { epic: 0, feature: 1, story: 2, bug: 2, task: 3 };
 
 /** Descriptions people were part-way through when they closed the panel, by work item. */
 const drafts = new Map<number, Draft>();
@@ -99,15 +96,12 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
 
   const children = items.filter((other) => other.parent_id === item.id);
   const childTypes = (Object.keys(LEVEL) as ItemType[]).filter((type) => LEVEL[type] > LEVEL[item.type]);
-  const possibleParents = items.filter((other) => LEVEL[other.type] < LEVEL[item.type]);
   const skill = skills.find((option) => option.id === item.skill_id);
-  const assignable = project.members
-    .filter((member) => (member.role !== "viewer" && member.is_active) || member.id === item.assignee_id)
+  const assignable = assignableTo(project, item)
     // Point out who has the skill this work needs.
     .map((member) => (skill && member.skill_ids.includes(skill.id) ? { ...member, name: `${member.name} (${skill.name})` } : member));
   const waitsFor = new Set(item.waits_for.map((other) => other.id));
   const canWaitFor = items.filter((other) => other.id !== item.id && !waitsFor.has(other.id));
-  const sprints = project.sprints.filter((sprint) => sprint.status !== "completed" || sprint.id === item.sprint_id).map((sprint) => ({ id: sprint.id, name: sprintName(sprint, project) }));
 
   return (
     <aside className="panel" aria-label={`${item.key} ${item.title}`}>
@@ -160,7 +154,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
             </select>
           </Property>
           <Property label="Sprint">
-            <Choice value={item.sprint_id} options={sprints} none="Backlog" onChoose={(id) => save({ sprint_id: id })} />
+            <Choice value={item.sprint_id} options={sprintsFor(project, item)} none="Backlog" onChoose={(id) => save({ sprint_id: id })} />
           </Property>
           {project.is_safe_on && item.type === "feature" && (
             <Property label="Planning Interval">
@@ -175,7 +169,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
           <Property label="Parent">
             <Choice
               value={item.parent_id}
-              options={possibleParents.map((parent) => ({ id: parent.id, name: `${parent.key} ${parent.title}` }))}
+              options={parentsFor(items, [item])}
               none="None"
               onChoose={(id) => save({ parent_id: id })}
             />

@@ -1,4 +1,4 @@
-// Loads a project once and shares it with the board, backlog, sprint and settings screens.
+// Loads a project once and shares it with the board, backlog, table, sprint and settings screens.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Backlog } from "./backlog";
@@ -11,6 +11,7 @@ import { Link, navigate, useLocation, withItem } from "./router";
 import { Planning } from "./planning";
 import { Settings } from "./settings";
 import { Sprints } from "./sprints";
+import { TableView } from "./table";
 import { Timeline } from "./timeline";
 import { Problem } from "./ui";
 import { Wiki } from "./wiki";
@@ -21,6 +22,7 @@ const REFRESH_EVERY = 15_000;
 const TABS = [
   ["board", "Board"],
   ["backlog", "Backlog"],
+  ["table", "Table"],
   ["sprints", "Sprints"],
   ["planning", "Planning"],
   ["timeline", "Timeline"],
@@ -42,7 +44,9 @@ interface ProjectContext {
   attempt: (action: () => Promise<unknown>) => Promise<void>;
   /** Puts a card in front of another one (or last, for null), changing other fields with it. */
   move: (item: Item, beforeId: number | null, changes: ItemChanges) => Promise<void>;
-  /** What the board and backlog are narrowed to. */
+  /** Changes some of a work item's fields. */
+  save: (item: Item, changes: ItemChanges) => Promise<void>;
+  /** What the board, backlog and table are narrowed to. */
   filters: Filters;
   setFilters: (filters: Filters) => void;
   /** The saved view the filters came from, if any. */
@@ -133,6 +137,11 @@ export function ProjectPage(props: {
         });
         return attempt(() => api("POST", `/items/${item.id}/move`, { before_id: beforeId, changes }));
       },
+      save(item, changes) {
+        // Shown straight away, and corrected by the reload, as in `move`.
+        setItems((current) => current.map((other) => (other.id === item.id ? { ...other, ...changes } : other)));
+        return attempt(() => api("PATCH", `/items/${item.id}`, changes));
+      },
       filters: shown.filters,
       // Clearing everything leaves the view too. Other changes can be saved back to it.
       setFilters: (filters) => setShown((current) => ({ filters, viewId: filters === NO_FILTERS ? null : current.viewId })),
@@ -161,6 +170,7 @@ export function ProjectPage(props: {
       <Problem message={problem} />
       {tab === "board" && <Board />}
       {tab === "backlog" && <Backlog />}
+      {tab === "table" && <TableView />}
       {tab === "sprints" && <Sprints />}
       {tab === "planning" && <Planning screen={selected} />}
       {tab === "timeline" && <Timeline />}

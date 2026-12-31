@@ -34,7 +34,7 @@ jobs:
         run: |
           npm install --global playwright
           npx playwright install --with-deps chromium
-          for walkthrough in sprint planning git safe inbox writing finding; do
+          for walkthrough in sprint planning git safe inbox writing finding table; do
             sudo env "PATH=$PATH" "PLAYWRIGHT=$(npm root --global)/playwright" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
               unshare --net python3 tests/offline.py node "tests/browser/$walkthrough.mjs" target/release/project-hub
           done
