@@ -202,6 +202,9 @@ async fn merging_moves_the_work_a_pull_request_is_for() {
     let item = ada.get("/items/by-key/WEB-2").await;
     assert_eq!(item["activity"][0]["user_name"], "Pull request #8");
     assert_eq!(item["git"][0]["status"], "merged");
+    // Ada made the link, but didn't make this change, so it is news to Ada too.
+    let news = ada.get("/notifications?unread=true").await;
+    assert_eq!((&news[0]["made_by"], &news[0]["field"]), (&json!("Pull request #8"), &json!("state_id")));
 
     // Someone who reopens the work isn't overruled by the next check.
     ada.call("PATCH", &format!("/items/{}", item["id"]), json!({ "state_id": backlog })).await;

@@ -6,9 +6,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::notifications::has_unread;
 use super::{check_date_order, optional_date, required_text, safe, sprints};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, forbidden, internal, invalid, not_found};
+use crate::notifications::{self, Subject};
 use crate::{App, db};
 
 /// What lists and boards show for each work item.
@@ -24,7 +26,7 @@ pub fn project_of_item(db: &Connection, item_id: i64) -> Result<i64> {
     db::value(db, "SELECT project_id FROM items WHERE id = ?", [item_id])?.ok_or_else(|| not_found("That work item"))
 }
 
-/// Adds a line to a work item's history.
+/// Adds a line to a work item's history, and tells its followers.
 pub fn record(
     db: &Connection,
     item_id: i64,
@@ -39,7 +41,7 @@ pub fn record(
         db::NOW
     ))?
     .execute(params![item_id, user_id, field, old, new])?;
-    Ok(())
+    notifications::item_changed(db, item_id, user_id, db.last_insert_rowid(), field)
 }
 
 /// Turns the "1,2,3" that SQLite gives us into a proper list.
@@ -93,7 +95,9 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
         .optional()?
         .ok_or_else(missing)?;
     require_role(&db, &user, project_id, Role::Viewer)?;
-    Ok(Json(full_item(&db, id)?))
+    let mut item = full_item(&db, id)?;
+    item["is_unread"] = json!(has_unread(&db, &user, Subject::Item(id))?);
+    Ok(Json(item))
 }
 
 /// A work item with everything its side panel shows.
@@ -148,6 +152,7 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
         "SELECT id, title FROM pages JOIN page_items ON page_id = id WHERE item_id = ? ORDER BY title COLLATE NOCASE",
         [id],
     )?);
+    item["followers"] = json!(notifications::followers(db, Subject::Item(id))?);
     item["git"] = json!(super::git::links_for(db, id)?);
     Ok(item)
 }
@@ -189,6 +194,7 @@ pub fn insert(db: &Connection, user: &User, project_id: i64, title: &str, fields
     let id = db.last_insert_rowid();
     db.execute("UPDATE projects SET next_number = next_number + 1 WHERE id = ?", [project_id])?;
     record(db, id, user.id, "created", None, None)?;
+    notifications::follow_if_new(db, Subject::Item(id), user.id)?;
     apply_changes(db, user, id, fields, History::Skip)?;
     Ok(id)
 }
@@ -295,6 +301,15 @@ pub fn apply_changes(
                 (readable(db, field, old)?, readable(db, field, &new)?)
             };
             record(db, id, user.id, field, old.as_deref(), new.as_deref())?;
+        }
+        match (field.as_str(), &new) {
+            ("assignee_id", Value::Number(_)) => {
+                notifications::assigned(db, id, user.id, new.as_i64().unwrap_or_default())?;
+            }
+            ("description", Value::String(text)) => {
+                notifications::mentioned(db, Subject::Item(id), user.id, None, old.as_str().unwrap_or_default(), text)?;
+            }
+            _ => {}
         }
     }
     if changed {
@@ -539,13 +554,17 @@ pub async fn add_comment(
     Json(comment): Json<CommentText>,
 ) -> Result<Json<Value>> {
     let body = required_text(&comment.body, "The comment", 20_000)?;
-    let db = app.db();
-    require_role(&db, &user, project_of_item(&db, item_id)?, Role::Member)?;
-    db.execute(
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    require_role(&tx, &user, project_of_item(&tx, item_id)?, Role::Member)?;
+    tx.execute(
         &format!("INSERT INTO comments (item_id, user_id, body, created_at) VALUES (?, ?, ?, {})", db::NOW),
         params![item_id, user.id, body],
     )?;
-    Ok(Json(json!({ "id": db.last_insert_rowid() })))
+    let id = tx.last_insert_rowid();
+    notifications::commented(&tx, item_id, user.id, id, &body)?;
+    tx.commit()?;
+    Ok(Json(json!({ "id": id })))
 }
 
 /// Finds a comment and checks the person can still work in its project.
@@ -565,12 +584,17 @@ pub async fn edit_comment(
     Json(comment): Json<CommentText>,
 ) -> Result<Json<Value>> {
     let body = required_text(&comment.body, "The comment", 20_000)?;
-    let db = app.db();
-    let (author, _) = comment_access(&db, &user, id)?;
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let (author, _) = comment_access(&tx, &user, id)?;
     if author != user.id {
         return Err(forbidden("You can only edit your own comments."));
     }
-    db.execute(&format!("UPDATE comments SET body = ?, edited_at = {} WHERE id = ?", db::NOW), params![body, id])?;
+    let (item_id, before): (i64, String) =
+        tx.query_row("SELECT item_id, body FROM comments WHERE id = ?", [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    tx.execute(&format!("UPDATE comments SET body = ?, edited_at = {} WHERE id = ?", db::NOW), params![body, id])?;
+    notifications::mentioned(&tx, Subject::Item(item_id), user.id, Some(id), &before, &body)?;
+    tx.commit()?;
     Ok(Json(json!({ "ok": true })))
 }
 

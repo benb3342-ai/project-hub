@@ -1,7 +1,10 @@
 // Shows Markdown, turning WEB-12 into a link to that work item and [[Page title]] into a link to that page.
+// People mentioned with an @ stand out too.
 
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import type { Member } from "./api";
+import { mentionPattern } from "./mentions";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
 
@@ -18,11 +21,13 @@ interface Node {
   value?: string;
   url?: string;
   children?: Node[];
+  data?: object;
 }
 
-/** Splits plain text wherever a link belongs. Text inside existing links and code is left alone. */
-function addLinks(projectKey: string, addressOf: (title: string) => string | null) {
+/** Splits plain text wherever a link or a mention belongs. Text inside existing links and code is left alone. */
+function addLinks(projectKey: string, members: Member[], addressOf: (title: string) => string | null) {
   const pattern = new RegExp(`\\[\\[([^\\]\\n]+)\\]\\]|(?<![\\p{L}\\p{N}-])${projectKey}-\\d+(?![\\p{L}\\p{N}])`, "gu");
+  const person = new RegExp(members.length ? mentionPattern(members) : "(?!)", "giu");
   const link = (url: string, value: string): Node => ({ type: "link", url, children: [{ type: "text", value }] });
 
   function split(text: string): Node[] {
@@ -40,10 +45,23 @@ function addLinks(projectKey: string, addressOf: (title: string) => string | nul
     return parts;
   }
 
+  function splitMentions(text: string): Node[] {
+    const parts: Node[] = [];
+    let end = 0;
+    for (const match of text.matchAll(person)) {
+      parts.push({ type: "text", value: text.slice(end, match.index) });
+      const look = { hName: "span", hProperties: { className: "mention" } };
+      parts.push({ type: "emphasis", data: look, children: [{ type: "text", value: match[0] }] });
+      end = match.index + match[0].length;
+    }
+    return [...parts, { type: "text", value: text.slice(end) }];
+  }
+
   function visit(node: Node) {
     if (node.type === "link" || !node.children) return;
     node.children.forEach(visit);
     node.children = node.children.flatMap((child) => (child.type === "text" ? split(child.value ?? "") : [child]));
+    node.children = node.children.flatMap((child) => (child.type === "text" ? splitMentions(child.value ?? "") : [child]));
   }
   return () => visit;
 }
@@ -57,7 +75,7 @@ export function Markdown({ text, pages }: { text: string; pages: PageSummary[] }
   return (
     <div className="prose">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, addLinks(project.key, addressOf) as never]}
+        remarkPlugins={[remarkGfm, addLinks(project.key, project.members, addressOf) as never]}
         components={{
           a: ({ href = "", children }) =>
             // The address is empty when it was unsafe, such as javascript:, and has been removed.

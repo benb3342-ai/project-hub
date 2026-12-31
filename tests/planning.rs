@@ -188,7 +188,13 @@ async fn data_from_the_first_version_is_upgraded() {
     old.execute_batch(
         "PRAGMA user_version = 1;
          INSERT INTO projects (name, key, created_at) VALUES ('Old', 'OLD', '2026-12-30T00:00:00Z');
-         INSERT INTO skills (name) VALUES ('Engineer');",
+         INSERT INTO skills (name) VALUES ('Engineer');
+         INSERT INTO users (name, email, password_hash, is_admin, created_at)
+             VALUES ('Old Hand', 'old@example.com', 'none', 1, '2026-12-30T00:00:00Z');
+         INSERT INTO states (project_id, name, category, position) VALUES (1, 'To do', 'todo', 0);
+         INSERT INTO teams (project_id, name) VALUES (1, 'Team');
+         INSERT INTO items (project_id, number, title, rank, state_id, team_id, assignee_id, created_by, created_at, updated_at)
+             VALUES (1, 1, 'Old work', 1, 1, 1, 1, 1, '2026-12-30T00:00:00Z', '2026-12-30T00:00:00Z');",
     )
     .unwrap();
     drop(old);
@@ -203,7 +209,12 @@ async fn data_from_the_first_version_is_upgraded() {
     let copy = rusqlite::Connection::open(restored.0.join("data.db")).unwrap();
     assert_eq!(project_hub::db::schema_version(&copy).unwrap(), 1);
 
-    let ada = server.set_up().await;
+    // The old account's password is unknown here, so give it one the way a person can't.
+    let hash = project_hub::auth::hash_password(common::PASSWORD).unwrap();
+    server.app.db().execute("UPDATE users SET password_hash = ?", [hash]).unwrap();
+    let ada = server.sign_in("old@example.com").await;
+    // People already involved in something follow it.
+    assert_eq!(ada.get("/items/by-key/OLD-1").await["followers"][0]["name"], "Old Hand");
     assert_eq!(ada.get("/projects/OLD").await["working_hours"][4], 7.0);
     assert_eq!(ada.get("/skills").await[0]["hourly_rate"], json!(null));
 }

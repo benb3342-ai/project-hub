@@ -6,15 +6,17 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::notifications::has_unread;
 use super::required_text;
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, conflict, invalid, not_found};
 use crate::mentions::mentioned_numbers;
+use crate::notifications::{self, Subject};
 use crate::{App, db};
 
 const MAX_BODY: usize = 1_000_000;
 
-fn project_of_page(db: &Connection, id: i64) -> Result<i64> {
+pub fn project_of_page(db: &Connection, id: i64) -> Result<i64> {
     db::value(db, "SELECT project_id FROM pages WHERE id = ?", [id])?.ok_or_else(|| not_found("That page"))
 }
 
@@ -66,7 +68,7 @@ pub async fn create(
     )?;
     let id = tx.last_insert_rowid();
     set_parent(&tx, project_id, id, new.parent_id)?;
-    save(&tx, &user, id, 1, &title, &new.body)?;
+    save(&tx, &user, id, 1, &title, "", &new.body)?;
     tx.commit()?;
     Ok(Json(json!({ "id": id })))
 }
@@ -87,6 +89,8 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
          FROM page_versions JOIN users ON users.id = user_id WHERE page_id = ? ORDER BY version DESC",
         [id],
     )?);
+    page["followers"] = json!(notifications::followers(&db, Subject::Page(id))?);
+    page["is_unread"] = json!(has_unread(&db, &user, Subject::Page(id))?);
     Ok(Json(page))
 }
 
@@ -137,7 +141,7 @@ pub async fn update(
     set_parent(&tx, project_id, id, changes.parent_id)?;
     // Moving a page isn't a new version of what it says.
     if title != old_title || changes.body != old_body {
-        save(&tx, &user, id, version + 1, &title, &changes.body)?;
+        save(&tx, &user, id, version + 1, &title, &old_body, &changes.body)?;
     }
     tx.commit()?;
     Ok(Json(json!({ "ok": true })))
@@ -151,8 +155,8 @@ pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> 
     Ok(Json(json!({ "ok": true })))
 }
 
-/// Writes the page's words, and keeps a copy as one of its versions.
-fn save(db: &Connection, user: &User, id: i64, version: i64, title: &str, body: &str) -> Result<()> {
+/// Writes the page's words, keeps a copy as one of its versions, and tells people about it.
+fn save(db: &Connection, user: &User, id: i64, version: i64, title: &str, old_body: &str, body: &str) -> Result<()> {
     if body.len() > MAX_BODY {
         return Err(invalid("The page is too long. Split it into several pages."));
     }
@@ -181,7 +185,9 @@ fn save(db: &Connection, user: &User, id: i64, version: i64, title: &str, body: 
             [id, number],
         )?;
     }
-    Ok(())
+    notifications::follow_if_new(db, Subject::Page(id), user.id)?;
+    let told = notifications::mentioned(db, Subject::Page(id), user.id, None, old_body, body)?;
+    notifications::page_changed(db, id, user.id, told)
 }
 
 fn set_parent(db: &Connection, project_id: i64, id: i64, parent_id: Option<i64>) -> Result<()> {

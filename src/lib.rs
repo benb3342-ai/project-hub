@@ -4,7 +4,8 @@
 //! - `auth` covers passwords, sessions and permissions.
 //! - `calendar` works out dates around weekends and working hours.
 //! - `db` opens and upgrades the SQLite database.
-//! - `git` reads news from GitHub and Forgejo, and `mentions` spots work item keys in it.
+//! - `git` reads news from GitHub and Forgejo, and `mentions` spots work item keys and people's names in text.
+//! - `notifications` decides who hears about what.
 //! - `backup` saves and restores everything as a single file.
 //! - `web` serves the web interface, which is built into the program.
 
@@ -16,6 +17,7 @@ pub mod db;
 pub mod error;
 pub mod git;
 pub mod mentions;
+pub mod notifications;
 pub mod web;
 
 use std::collections::HashMap;

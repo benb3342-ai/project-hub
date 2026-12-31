@@ -5,6 +5,7 @@ import { Account as AccountPage } from "./account";
 import { Admin } from "./admin";
 import { type Account, type ProjectSummary, api, messageOf } from "./api";
 import { Home } from "./home";
+import { Inbox, useUnreadCount } from "./inbox";
 import { ProjectPage } from "./project";
 import { Link, navigate, useLocation } from "./router";
 import { SignIn } from "./sign-in";
@@ -41,6 +42,7 @@ function SignedIn({ account }: { account: Account }) {
   const { path } = useLocation();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [creating, setCreating] = useState(false);
+  const unread = useUnreadCount();
   const [, page = "", projectKey = "", tab = "board", selected = ""] = path.split("/");
 
   const loadProjects = useCallback(async () => setProjects(await api("GET", "/projects")), []);
@@ -60,6 +62,9 @@ function SignedIn({ account }: { account: Account }) {
         </Link>
         <Link href="/" aria-current={here("/")}>
           Home
+        </Link>
+        <Link href="/inbox" aria-current={here("/inbox")}>
+          Inbox {unread > 0 && <span className="count" aria-label={`${unread} unread`}>{unread}</span>}
         </Link>
         <h2>Projects</h2>
         {projects.map((project) => (
@@ -93,6 +98,7 @@ function SignedIn({ account }: { account: Account }) {
         {page === "p" && (
           <ProjectPage key={projectKey} projectKey={projectKey} tab={tab} selected={selected} account={account} onProjectChanged={loadProjects} />
         )}
+        {page === "inbox" && <Inbox unread={unread} />}
         {page === "admin" && account.is_admin && <Admin account={account} />}
         {page === "account" && <AccountPage account={account} />}
       </main>
