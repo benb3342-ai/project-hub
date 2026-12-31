@@ -53,8 +53,8 @@ export function MentionBox({ onKeyDown, onBlur, ...props }: TextareaHTMLAttribut
   }
 
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
-    onKeyDown?.(event);
-    if (!typing) return;
+    // While there are suggestions, Enter and the arrows are for choosing one.
+    if (!typing) return onKeyDown?.(event);
     const count = typing.people.length;
     if (event.key === "ArrowDown") setChosen((chosen + 1) % count);
     else if (event.key === "ArrowUp") setChosen((chosen + count - 1) % count);

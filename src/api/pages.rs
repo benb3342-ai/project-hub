@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::attachments::{self, Holder};
 use super::notifications::has_unread;
 use super::required_text;
 use crate::auth::{Role, User, require_role};
@@ -89,6 +90,7 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
          FROM page_versions JOIN users ON users.id = user_id WHERE page_id = ? ORDER BY version DESC",
         [id],
     )?);
+    page["attachments"] = json!(attachments::list(&db, Holder::Page(id))?);
     page["followers"] = json!(notifications::followers(&db, Subject::Page(id))?);
     page["is_unread"] = json!(has_unread(&db, &user, Subject::Page(id))?);
     Ok(Json(page))
@@ -149,9 +151,16 @@ pub async fn update(
 
 /// Pages underneath move up to the top level rather than being deleted.
 pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let db = app.db();
-    require_role(&db, &user, project_of_page(&db, id)?, Role::Admin)?;
-    db.execute("DELETE FROM pages WHERE id = ?", [id])?;
+    let stored_names = {
+        let mut db = app.db();
+        let tx = db.transaction()?;
+        require_role(&tx, &user, project_of_page(&tx, id)?, Role::Admin)?;
+        let names = attachments::stored_names(&tx, Holder::Page(id))?;
+        tx.execute("DELETE FROM pages WHERE id = ?", [id])?;
+        tx.commit()?;
+        names
+    };
+    attachments::remove_files(&app, &stored_names);
     Ok(Json(json!({ "ok": true })))
 }
 

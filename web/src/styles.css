@@ -425,7 +425,21 @@ th, td { text-align: left; padding: 4px 24px 4px 0; border-bottom: 1px solid var
 .wiki nav ul ul { margin-left: 14px; }
 .page-header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .page-header h2 { font-size: 20px; margin: 0; overflow-wrap: anywhere; }
-.page-editor { min-height: 50vh; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+/* While writing, the list of pages makes room for the text and its preview. */
+.wiki:has(.page-editor) { grid-template-columns: minmax(0, 1fr); }
+.wiki:has(.page-editor) nav { display: none; }
+.page-editor { --height: max(300px, calc(100vh - 340px)); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.page-editor > .segments { display: none; }
+.page-editor .text-box { display: contents; }
+.page-editor .text-box > :not(.mention-box) { grid-column: 1 / -1; }
+.page-editor .text-box-tools { flex-wrap: wrap; gap: 4px; }
+.page-editor .text-box-tools > :is(button, select, .file-button) { font-size: 13px; padding: 4px 8px; }
+.page-editor .text-box-tools select { max-width: 150px; }
+.page-editor .bold { font-weight: 700; min-width: 30px; }
+.page-editor .italic { font-style: italic; min-width: 30px; }
+.page-editor textarea { height: var(--height); padding: 12px; resize: none; line-height: 1.6; }
+.page-editor .mention-box, .page-preview { grid-row: 2; }
+.page-preview { height: var(--height); overflow-y: auto; padding: 0 16px; border: 1px solid var(--line); border-radius: 6px; }
 .versions { margin-top: 32px; }
 .old-version { max-height: 50vh; overflow-y: auto; margin-bottom: 16px; }
 .format-help li { margin: 6px 0; }
@@ -514,6 +528,10 @@ legend { font-weight: 600; padding: 0; }
   .sidebar-end { display: flex; margin: 0; padding: 0; }
   .row .parent, .row .tag { display: none; }
   .wiki { grid-template-columns: 1fr; }
+  .page-editor { grid-template-columns: minmax(0, 1fr); }
+  .page-editor > .segments { display: flex; }
+  .page-editor .mention-box, .page-preview { grid-row: auto; }
+  .page-editor[data-showing="write"] .page-preview, .page-editor[data-showing="preview"] :is(.mention-box, .text-box-tools) { display: none; }
   .timeline { grid-template-columns: 130px minmax(0, 1fr); }
 }
 

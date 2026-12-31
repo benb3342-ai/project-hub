@@ -4,13 +4,14 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { QuickAdd } from "./backlog";
 import { type Comment, type FullItem, type ItemChanges, type ItemType, type LinkedItem, type Named, type Priority, api, messageOf } from "./api";
 import { LEVEL, assignableTo, parentsFor, sprintsFor } from "./choices";
+import { FileList, attachTo } from "./files";
 import { GitLinks } from "./git";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Markdown, type PageSummary } from "./markdown";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
 import { TextBox } from "./text-box";
-import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, describe, formatDate, formatSize, formatTime, textFrom, today } from "./ui";
+import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, describe, formatDate, formatTime, textFrom, today } from "./ui";
 
 /** Descriptions people were part-way through when they closed the panel, by work item. */
 const drafts = new Map<number, Draft>();
@@ -73,11 +74,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
 
   const save = (changes: ItemChanges) => attempt(() => api("PATCH", `/items/${item.id}`, changes));
 
-  async function attach(file: File): Promise<number> {
-    if (file.size > 50 * 1024 * 1024) throw new Error(`${file.name} is over the 50 MB limit.`);
-    const { id } = await api<{ id: number }>("POST", `/items/${item!.id}/attachments?name=${encodeURIComponent(file.name)}`, file);
-    return id;
-  }
+  const attach = (file: File) => attachTo(`/items/${item.id}`, file);
   async function attachPicture(file: File): Promise<number> {
     const id = await attach(file);
     void reload().catch(() => {});
@@ -315,23 +312,11 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
       <GitLinks links={item.git} />
 
       <h3>Files</h3>
-      <ul className="files">
-        {item.attachments.map((file) => (
-          <li key={file.id}>
-            <a href={`/api/attachments/${file.id}`}>{file.name}</a>
-            <span className="muted">
-              {formatSize(file.size)}, {file.user_name}
-            </span>
-            {canEdit && (isAdmin || file.user_id === account.id) && (
-              <ConfirmButton
-                label="Delete file"
-                question={`Delete ${file.name}? ${isShown(file.id) ? "It is shown in the description or a comment, and will be missing there. " : ""}This can't be undone.`}
-                onConfirm={() => attempt(() => api("DELETE", `/attachments/${file.id}`))}
-              />
-            )}
-          </li>
-        ))}
-      </ul>
+      <FileList
+        files={item.attachments}
+        warningFor={(file) => (isShown(file.id) ? "It is shown in the description or a comment, and will be missing there." : "")}
+        onDelete={(file) => attempt(() => api("DELETE", `/attachments/${file.id}`))}
+      />
       {canEdit && (
         <label className="file-button">
           Attach files
@@ -461,7 +446,7 @@ function Description(props: {
           />
         </Form>
       ) : item.description ? (
-        <Markdown text={item.description} pages={props.pages} keepLines />
+        <Markdown text={item.description} pages={props.pages} />
       ) : (
         <p className="muted">No description</p>
       )}
@@ -514,7 +499,7 @@ function CommentView(props: {
           <TextBox onAttach={props.onAttach} name="body" required rows={3} aria-label="Edit comment" defaultValue={comment.body} />
         </Form>
       ) : (
-        <Markdown text={comment.body} pages={props.pages} keepLines />
+        <Markdown text={comment.body} pages={props.pages} />
       )}
     </article>
   );

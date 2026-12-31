@@ -84,7 +84,10 @@ pub fn router(app: App) -> Router {
         .route("/items/{id}/move", post(items::move_item))
         .route("/items/{id}/comments", post(items::add_comment))
         .route("/comments/{id}", patch(items::edit_comment).delete(items::delete_comment))
-        .route("/items/{id}/attachments", post(attachments::upload).layer(DefaultBodyLimit::max(attachments::MAX_SIZE)))
+        .route(
+            "/items/{id}/attachments",
+            post(attachments::upload_to_item).layer(DefaultBodyLimit::max(attachments::MAX_SIZE)),
+        )
         .route("/attachments/{id}", get(attachments::download).delete(attachments::delete))
         .route("/attachments/{id}/picture", get(attachments::picture))
         .route("/items/{id}/time", post(timeline::record_time))
@@ -106,6 +109,10 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/pages", get(pages::list).post(pages::create))
         .route("/pages/{id}", get(pages::get).patch(pages::update).delete(pages::delete))
         .route("/pages/{id}/versions/{version}", get(pages::get_version))
+        .route(
+            "/pages/{id}/attachments",
+            post(attachments::upload_to_page).layer(DefaultBodyLimit::max(attachments::MAX_SIZE)),
+        )
         // Estimates
         .route("/projects/{id}/estimates", get(estimates::list).post(estimates::create))
         .route("/estimates/{id}", get(estimates::get).patch(estimates::update).delete(estimates::delete))
