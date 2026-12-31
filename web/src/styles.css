@@ -268,10 +268,21 @@ mark { background: none; color: inherit; font-weight: 700; text-decoration: unde
 .board-page { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .board { flex: 1; overflow: auto; }
 .columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 12px; min-width: max-content; }
+/* Long titles must not widen a column, or it would no longer line up with its heading. */
+.columns > * { contain: inline-size; }
 .column-names { position: sticky; top: 0; background: var(--surface); padding-bottom: 8px; z-index: 1; }
 .column-names h2 { font-size: 13px; padding: 0 8px; }
 .column { background: var(--sunken); border-radius: 8px; padding: 8px; min-height: 90px; }
 .column > li + li { margin-top: 8px; }
+.column.over-limit { background: light-dark(#fbebea, #2c1b1b); }
+.limit-count { font-weight: 600; color: var(--muted); }
+.limit-count.over { color: var(--danger); }
+.add-work > button { width: 100%; text-align: left; padding: 5px 8px; }
+.add-work > button:hover { color: var(--ink); }
+.add-work form { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; }
+.hidden-work { margin: 0; }
+.hidden-work:not(:empty) { margin: 0 0 12px; }
+.add-work small { color: var(--muted); overflow-wrap: anywhere; }
 .lane-name { margin: 16px 8px 8px; }
 .card {
   display: flex;
@@ -362,6 +373,7 @@ mark { background: none; color: inherit; font-weight: 700; text-decoration: unde
 .settings-list { margin-bottom: 12px; }
 .settings-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .settings-list .problem { margin: 4px 0 0; }
+.settings-list .limit { width: 92px; }
 .code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .git-links .tag { flex: none; }
 .git-links .merged { color: var(--purple); }

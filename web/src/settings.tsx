@@ -154,7 +154,10 @@ function Columns() {
   return (
     <section>
       <h2>Board columns</h2>
-      <p className="muted">The category tells charts what a column means, so you can name columns however you like.</p>
+      <p className="muted">
+        The category tells charts what a column means, so you can name columns however you like. Set a limit to be
+        warned on the board when a column holds too much at once. Limits count stories, bugs and tasks, and never stop anyone moving work.
+      </p>
       <ul className="settings-list">
         {project.states.map((state, index) => (
           <li key={state.id}>
@@ -162,6 +165,21 @@ function Columns() {
             <select aria-label={`Category for ${state.name}`} value={state.category} onChange={(event) => change(state.id, { category: event.target.value })}>
               <Options names={CATEGORY_NAMES} />
             </select>
+            <input
+              key={state.wip_limit}
+              type="number"
+              className="limit"
+              aria-label={`Limit for ${state.name}`}
+              placeholder="No limit"
+              min="0"
+              max="999"
+              defaultValue={state.wip_limit ?? ""}
+              onBlur={(event) => {
+                const { value, validity } = event.target;
+                if (!validity.valid) event.target.value = String(state.wip_limit ?? "");
+                else if (Number(value) !== (state.wip_limit ?? 0)) change(state.id, { wip_limit: Number(value) });
+              }}
+            />
             <button aria-label={`Move ${state.name} left`} disabled={index === 0} onClick={() => change(state.id, { position: index - 1 })}>
               ←
             </button>

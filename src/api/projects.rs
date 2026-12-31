@@ -21,6 +21,8 @@ const FIRST_STATES: [(&str, &str); 5] = [
     ("Cancelled", "cancelled"),
 ];
 const CATEGORIES: [&str; 5] = ["backlog", "todo", "in_progress", "done", "cancelled"];
+/// The highest limit a column can have.
+const MOST_WIP: i64 = 999;
 
 #[derive(Deserialize)]
 pub struct NewProject {
@@ -56,6 +58,8 @@ pub struct StateChanges {
     category: Option<String>,
     /// Where the column should sit, counting from 0.
     position: Option<usize>,
+    /// How much work the column should hold, or 0 for no limit.
+    wip_limit: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -161,8 +165,11 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
         member["skill_ids"] = json!(ids(&db, skills, member["id"].as_i64())?);
     }
     project["members"] = json!(members);
-    project["states"] =
-        json!(db::rows(&db, "SELECT id, name, category FROM states WHERE project_id = ? ORDER BY position", [id],)?);
+    project["states"] = json!(db::rows(
+        &db,
+        "SELECT id, name, category, wip_limit FROM states WHERE project_id = ? ORDER BY position",
+        [id],
+    )?);
     project["labels"] = json!(db::rows(
         &db,
         "SELECT id, name, colour FROM labels WHERE project_id = ? ORDER BY name COLLATE NOCASE",
@@ -321,6 +328,12 @@ pub async fn update_state(
         tx.execute("UPDATE states SET category = ? WHERE id = ?", params![category, id])?;
         require_usable_states(&tx, project_id)?;
         super::sprints::snapshot_active(&tx, project_id)?;
+    }
+    if let Some(limit) = changes.wip_limit {
+        if !(0..=MOST_WIP).contains(&limit) {
+            return Err(invalid(format!("The limit must be from 1 to {MOST_WIP}, or 0 for no limit.")));
+        }
+        tx.execute("UPDATE states SET wip_limit = nullif(?, 0) WHERE id = ?", [limit, id])?;
     }
     if let Some(position) = changes.position {
         let mut order = state_ids(&tx, project_id)?;

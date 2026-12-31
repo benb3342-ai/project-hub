@@ -1,6 +1,6 @@
 // What each filter can be set to, and which work items pass. filters.tsx draws the controls.
 
-import type { Account, Item, Named, Project } from "./api";
+import type { Account, Item, ItemChanges, Named, Priority, Project } from "./api";
 import { sprintName } from "./sprints";
 import { PRIORITY_NAMES, TYPE_NAMES, formatDate, localDay, today } from "./ui";
 
@@ -172,6 +172,25 @@ export const asksFor = (filters: Filters, field: FilterField, value?: string) =>
 export function teamsShown(filters: Filters, project: Project): number[] {
   const rules = activeRules(filters).filter((rule) => rule.field === "team");
   return project.teams.map((team) => team.id).filter((id) => rules.every((rule) => rule.values.includes(String(id)) !== rule.is_not));
+}
+
+/**
+ * What to set on new work so that the filters show it, where they ask for something that can be set.
+ * The board works out the sprint, team and type itself.
+ */
+export function fieldsToMatch(filters: Filters, account: Account): ItemChanges {
+  const fields: ItemChanges = {};
+  for (const { field, is_not, values } of activeRules(filters)) {
+    // New work starts with nothing set, which is what "none" asks for.
+    if (is_not || values.includes("none")) continue;
+    const value = values[0]!;
+    if (field === "assignee") fields.assignee_id = value === "me" ? account.id : Number(value);
+    if (field === "priority") fields.priority = value as Priority;
+    if (field === "label") fields.label_ids = [Number(value)];
+    if (field === "parent") fields.parent_id = Number(value);
+    if (field === "skill") fields.skill_id = Number(value);
+  }
+  return fields;
 }
 
 /** Returns a function that says whether a work item passes every rule. */

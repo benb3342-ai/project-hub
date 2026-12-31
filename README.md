@@ -8,7 +8,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Backlog and sprints:** drag work into order, plan it into sprints, and follow a burndown chart.
 - **Finding things:** search every project's work, wiki pages and comments from one box with Ctrl+K. Filter boards and backlogs by status, person, sprint, dates and more, and save the filters as a view for yourself or the whole project.
 - **Table:** see work as a spreadsheet, choose and sort the columns, and edit in place. Tick several items here or in the backlog to change them together.
-- **Boards:** Kanban columns you can rename and reorder, grouped by person or epic.
+- **Boards:** Kanban columns you can rename and reorder, grouped by person or epic. Type a title at the bottom of a column to add work there, and set limits to see when a column holds too much.
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Turn an approved estimate into work items and compare it with the time recorded.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
@@ -99,6 +99,7 @@ node tests/browser/inbox.mjs target/release/project-hub
 node tests/browser/writing.mjs target/release/project-hub
 node tests/browser/finding.mjs target/release/project-hub
 node tests/browser/table.mjs target/release/project-hub
+node tests/browser/board.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once
 ```
 
