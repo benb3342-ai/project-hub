@@ -31,10 +31,13 @@ def call(method, path, body=None, cookie=""):
         return json.load(response), (response.headers.get("Set-Cookie") or "").split(";")[0]
 
 
-def work(email, project, timings, failures, stop_at):
+def work(email, project, timings, failures, everyone_ready):
     try:
         _, cookie = call("POST", "/login", {"email": email, "password": PASSWORD})
         states = [state["id"] for state in project["states"]]
+        # Checking passwords is slow on purpose, so let everyone finish signing in before timing anything.
+        everyone_ready.wait(timeout=60)
+        stop_at = time.time() + SECONDS
         while time.time() < stop_at:
             started = time.perf_counter()
             items, _ = call("GET", f"/projects/{project['id']}/items", cookie=cookie)
@@ -65,9 +68,9 @@ def main():
 
         timings = {"Load the board": [], "Move a card": []}
         failures = []
-        stop_at = time.time() + SECONDS
+        everyone_ready = threading.Barrier(PEOPLE)
         people = [
-            threading.Thread(target=work, args=(f"{number}@example.com", project, timings, failures, stop_at))
+            threading.Thread(target=work, args=(f"{number}@example.com", project, timings, failures, everyone_ready))
             for number in range(PEOPLE)
         ]
         for person in people:
