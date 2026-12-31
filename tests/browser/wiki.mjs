@@ -149,6 +149,8 @@ await walkthrough("wiki", 18090, async ({ page, address, picture }) => {
   await page.setViewportSize({ width: 1360, height: 820 });
 
   await press("Save page");
+  // The preview looks much like the saved page, so wait for the editor to go.
+  await box.waitFor({ state: "detached" });
   const prose = page.locator(".prose");
   await prose.locator("img").waitFor();
   const files = page.locator(".files li");
