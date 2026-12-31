@@ -1,24 +1,29 @@
 import { type ReactNode, useState } from "react";
 import { type Item, type ItemType, type Sprint, api } from "./api";
 import { dragProps, useDropList } from "./drag";
+import { asksFor, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
-import { CompleteSprint, SprintForm, sprintDates, sprintName } from "./sprints";
+import { CompleteSprint, STATUS_NAMES, SprintForm, sprintDates, sprintName } from "./sprints";
 import { Avatar, PriorityIcon, TYPE_NAMES, TypeIcon } from "./ui";
 
 const isLarge = (item: Item) => item.type === "epic" || item.type === "feature";
 
 export function Backlog() {
   const { project, canEdit, stateOf } = useProject();
-  const { bar, visible, active, teamId } = useFilters();
+  const { bar, visible, active, filters } = useFilters();
   const [creating, setCreating] = useState(false);
 
-  const isFinished = (item: Item) => ["done", "cancelled"].includes(stateOf(item)?.category ?? "");
+  const teams = teamsShown(filters, project);
+  // New work goes to the team being looked at, when there is just one.
+  const teamId = teams.length === 1 ? teams[0]! : null;
+  // Finished work is left out, unless someone filters by status to find it.
+  const isHidden = (item: Item) => !asksFor(filters, "state") && ["done", "cancelled"].includes(stateOf(item)?.category ?? "");
   const work = visible.filter((item) => !isLarge(item));
-  const large = visible.filter((item) => isLarge(item) && !isFinished(item));
+  const large = visible.filter((item) => isLarge(item) && !isHidden(item));
   const open = project.sprints
-    .filter((sprint) => sprint.status !== "completed" && (teamId === null || sprint.team_id === teamId))
+    .filter((sprint) => teams.includes(sprint.team_id) && (sprint.status !== "completed" || asksFor(filters, "sprint", String(sprint.id))))
     .sort((a, b) => Number(b.status === "active") - Number(a.status === "active"));
 
   return (
@@ -32,7 +37,7 @@ export function Backlog() {
       ))}
       <Section
         title="Backlog"
-        items={work.filter((item) => item.sprint_id === null && !isFinished(item))}
+        items={work.filter((item) => item.sprint_id === null && !isHidden(item))}
         sprintId={null}
         teamId={teamId}
         empty={active ? "Nothing in the backlog matches." : "The backlog is empty. Add the first piece of work below."}
@@ -57,12 +62,13 @@ function SprintSection({ sprint, items }: { sprint: Sprint; items: Item[] }) {
     <>
       <Section
         title={sprintName(sprint, project)}
-        note={[sprint.status === "active" ? "Running" : "Planned", sprintDates(sprint), sprint.goal].filter(Boolean).join(" · ")}
+        isClosed={sprint.status === "completed"}
+        note={[STATUS_NAMES[sprint.status], sprintDates(sprint), sprint.goal].filter(Boolean).join(" · ")}
         items={items}
         sprintId={sprint.id}
         empty="Drag work here to plan this sprint."
         actions={
-          canEdit && (
+          canEdit && sprint.status !== "completed" && (
             <>
               <button className="quiet" onClick={() => setDialog("edit")}>
                 Edit
@@ -92,13 +98,15 @@ function Section(props: {
   empty: string;
   types?: ItemType[];
   actions?: ReactNode;
+  /** True for a sprint that has finished, which can't take more work. */
+  isClosed?: boolean;
 }) {
   const { items, sprintId } = props;
   const { project, move, canEdit, attempt } = useProject();
   const points = items.reduce((total, item) => total + (item.points ?? 0), 0);
   const { target, listProps } = useDropList(items, (item, beforeId) => {
     // Epics and features span many sprints, so they stay in their own list.
-    if (isLarge(item) !== Boolean(props.types)) return;
+    if (props.isClosed || isLarge(item) !== Boolean(props.types)) return;
     move(item, beforeId, item.sprint_id === sprintId ? {} : { sprint_id: sprintId });
   });
   return (
@@ -121,7 +129,7 @@ function Section(props: {
           </li>
         ))}
       </ul>
-      {canEdit && (
+      {canEdit && !props.isClosed && (
         <QuickAdd
           section={props.title}
           types={props.types ?? ["story", "bug", "task"]}

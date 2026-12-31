@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Item, ItemChanges, State } from "./api";
 import { dragProps, useDropList } from "./drag";
+import { activeRules, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
@@ -17,13 +18,15 @@ interface Lane {
 
 export function Board() {
   const { project, items } = useProject();
-  const { bar, visible, teamId } = useFilters();
-  const running = project.sprints.filter((sprint) => sprint.status === "active" && (teamId === null || sprint.team_id === teamId));
+  const { bar, visible, filters } = useFilters();
+  const teams = teamsShown(filters, project);
+  const running = project.sprints.filter((sprint) => sprint.status === "active" && teams.includes(sprint.team_id));
   const [chosen, setChosen] = useState<string | null>(null);
   const [groupBy, setGroupBy] = useState("");
 
-  // Start on the running sprints, if there are any.
-  const scope = chosen ?? (running.length > 0 ? "running" : "all");
+  // Start on the running sprints, if there are any. Filtering by sprint takes over from this.
+  const hasSprintFilter = activeRules(filters).some((rule) => rule.field === "sprint");
+  const scope = hasSprintFilter ? "all" : (chosen ?? (running.length > 0 ? "running" : "all"));
   const inScope = {
     all: () => true,
     running: (item: Item) => running.some((sprint) => sprint.id === item.sprint_id),
@@ -68,20 +71,22 @@ export function Board() {
     <div className="board-page">
       <div className="toolbar">
         {bar}
-        <label>
-          Show{" "}
-          <select value={scope} onChange={(event) => setChosen(event.target.value)}>
-            <option value="all">All work</option>
-            {(running.length > 0 || scope === "running") && <option value="running">Running {running.length > 1 ? "sprints" : "sprint"}</option>}
-            {project.sprints
-              .filter((sprint) => sprint.status !== "completed")
-              .map((sprint) => (
-                <option key={sprint.id} value={sprint.id}>
-                  {sprintName(sprint, project)}
-                </option>
-              ))}
-          </select>
-        </label>
+        {!hasSprintFilter && (
+          <label>
+            Show{" "}
+            <select value={scope} onChange={(event) => setChosen(event.target.value)}>
+              <option value="all">All work</option>
+              {(running.length > 0 || scope === "running") && <option value="running">Running {running.length > 1 ? "sprints" : "sprint"}</option>}
+              {project.sprints
+                .filter((sprint) => sprint.status !== "completed")
+                .map((sprint) => (
+                  <option key={sprint.id} value={sprint.id}>
+                    {sprintName(sprint, project)}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
         <label>
           Group by{" "}
           <select value={groupBy} onChange={(event) => setGroupBy(event.target.value)}>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { type Activity, type ItemType, type Priority, api, messageOf } from "./api";
 import { Link } from "./router";
-import { PriorityIcon, Problem, TypeIcon, describe, formatShortDate, formatTime, today } from "./ui";
+import { PriorityIcon, Problem, TypeIcon, addressOf, describe, formatShortDate, formatTime, today } from "./ui";
 
 interface HomeData {
   assigned: {
@@ -15,9 +15,6 @@ interface HomeData {
   }[];
   activity: (Activity & { key: string; title: string })[];
 }
-
-/** The address that opens a work item from outside its project. */
-const addressOf = (key: string) => `/p/${key.split("-")[0]}/board?item=${key}`;
 
 export function Home({ hasProjects, onCreate }: { hasProjects: boolean; onCreate: () => void }) {
   const [data, setData] = useState<HomeData | null>(null);

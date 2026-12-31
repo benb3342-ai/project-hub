@@ -133,7 +133,9 @@ await walkthrough("safe", 18084, async ({ page, address, picture }) => {
   // Choosing a team narrows the backlog to its own sprints and work.
   await tab("Backlog");
   await page.getByRole("heading", { name: "PI 1 Sprint 1 (Facilities)" }).waitFor();
-  await page.getByLabel("Team").selectOption("Networks");
+  await page.getByRole("button", { name: "Team", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Networks" }).check();
+  await page.keyboard.press("Escape");
   await page.getByRole("heading", { name: "PI 1 Sprint 1 (Facilities)" }).waitFor({ state: "detached" });
   await page.getByText("Survey the building").waitFor();
   await picture("team-backlog");

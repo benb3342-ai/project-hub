@@ -8,6 +8,7 @@ import { Home } from "./home";
 import { Inbox, useUnreadCount } from "./inbox";
 import { ProjectPage } from "./project";
 import { Link, navigate, useLocation } from "./router";
+import { SearchButton } from "./search";
 import { SignIn } from "./sign-in";
 import { Avatar, Dialog, Field, Form, Problem, textFrom } from "./ui";
 
@@ -60,6 +61,7 @@ function SignedIn({ account }: { account: Account }) {
         <Link href="/" className="brand">
           <img src="/icon.svg" alt="" /> Project Hub
         </Link>
+        <SearchButton />
         <Link href="/" aria-current={here("/")}>
           Home
         </Link>
