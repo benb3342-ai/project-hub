@@ -32,10 +32,13 @@ exists() { docker container inspect "$1" >/dev/null 2>&1; }
 
 command -v docker >/dev/null || { echo "Docker isn't installed. See https://docs.docker.com/engine/install"; exit 1; }
 docker info >/dev/null 2>&1 || { echo "Docker isn't running, or you need to run this with sudo."; exit 1; }
-if exists "$OLD"; then
-    echo "An earlier upgrade didn't finish, and left a container called $OLD."
-    echo "Check that Project Hub works, then run: docker rm $OLD"
+if exists "$OLD" && exists "$NAME"; then
+    echo "An earlier upgrade was interrupted, and left a container called $OLD."
+    echo "If Project Hub works, run this and try again: docker rm $OLD"
     exit 1
+elif exists "$OLD"; then
+    echo "An earlier upgrade was interrupted. Carrying on from there."
+    docker rename "$OLD" "$NAME"
 fi
 
 echo "Loading Project Hub $VERSION..."
