@@ -124,7 +124,11 @@ async fn upgrading_keeps_old_velocity_and_works_out_a_running_sprint() {
     rusqlite::Connection::open(&file)
         .unwrap()
         .execute_batch(
-            "DROP TABLE days_off;
+            "DROP TABLE panels;
+             DROP TRIGGER item_created;
+             DROP TRIGGER item_moved;
+             DROP TABLE stays;
+             DROP TABLE days_off;
              DROP TABLE retro_cards;
              ALTER TABLE team_members DROP COLUMN time_share;
              DROP TABLE sprint_work;

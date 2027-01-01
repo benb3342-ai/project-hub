@@ -13,7 +13,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "p
 export const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
 /**
- * Runs a walkthrough. `steps` is given the page, its address, and a function that saves a picture.
+ * Runs a walkthrough. `steps` is given the page, its address, a function that saves a picture, and the data folder.
  * It fails if the browser reports an error, or asks any other computer for anything.
  */
 export async function walkthrough(name, port, steps) {
@@ -43,7 +43,7 @@ export async function walkthrough(name, port, steps) {
     await page.getByLabel("Email address").fill("ada@example.com");
     await page.getByLabel("Password").fill("correct horse battery");
     await page.getByRole("button", { name: "Create account" }).click();
-    await steps({ page, address, picture });
+    await steps({ page, address, picture, data });
     assert.deepEqual(faults, []);
     console.log(`The ${name} walkthrough passed.`);
   } catch (problem) {

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { type Item, type Skill, api } from "./api";
 import {
   type FilterField,
+  type Filters,
   NO_FILTERS,
   type Rule,
   type Surroundings,
@@ -23,15 +24,13 @@ import { ViewMenu } from "./views";
 /** The filters that are always there. The rest are under "More filters" until they're used. */
 const ALWAYS_SHOWN: FilterField[] = ["state", "type", "assignee", "priority", "team"];
 
-/** Returns the filter bar, the filters themselves, the work items that pass them, and the skills there are. */
-export function useFilters() {
-  const { project, items, account, filters, setFilters } = useProject();
+/** Returns the work items that pass some filters, and what the filters needed to know. */
+export function useMatching(filters: Filters) {
+  const { project, items, account } = useProject();
   const { text } = filters;
   const [skills, setSkills] = useState<Skill[]>([]);
   // The server searches descriptions too, which the lists here don't hold.
   const [found, setFound] = useState<Set<number> | null>(null);
-  /** A filter chosen from "More filters" that has nothing picked yet. */
-  const [added, setAdded] = useState<FilterField | null>(null);
 
   useEffect(() => void api<Skill[]>("GET", "/skills").then(setSkills, () => {}), []);
 
@@ -54,7 +53,18 @@ export function useFilters() {
 
   const surroundings: Surroundings = { project, items, account, skills };
   const passes = itemFilter(filters, surroundings);
-  const visible = items.filter((item) => (!found || found.has(item.id)) && passes(item));
+  return { visible: items.filter((item) => (!found || found.has(item.id)) && passes(item)), surroundings };
+}
+
+/** Returns the filter bar, the filters themselves, the work items that pass them, and the skills there are. */
+export function useFilters() {
+  const { project, filters, setFilters } = useProject();
+  const { text } = filters;
+  const { visible, surroundings } = useMatching(filters);
+  const { skills } = surroundings;
+  /** A filter chosen from "More filters" that has nothing picked yet. */
+  const [added, setAdded] = useState<FilterField | null>(null);
+
   const used = activeRules(filters).map((rule) => rule.field);
   const active = Boolean(text.trim()) || used.length > 0;
 

@@ -12,6 +12,7 @@ mod details;
 mod estimates;
 mod export;
 mod fields;
+mod flow;
 mod git;
 mod home;
 mod import;
@@ -19,6 +20,7 @@ mod items;
 mod links;
 mod notifications;
 mod pages;
+mod panels;
 mod projects;
 pub mod repeats;
 mod retrospectives;
@@ -115,6 +117,12 @@ pub fn router(app: App) -> Router {
         .route("/sprints/{id}/burndown", get(sprints::burndown))
         .route("/sprints/{id}/report", get(sprints::report))
         .route("/projects/{id}/velocity", get(sprints::velocity))
+        // Dashboards, and charts of how work moves
+        .route("/projects/{id}/panels", post(panels::create))
+        .route("/panels/{id}", patch(panels::update).delete(panels::delete))
+        .route("/panels/{id}/move", post(panels::move_panel))
+        .route("/projects/{id}/flow", get(flow::flow))
+        .route("/projects/{id}/times", get(flow::times))
         // Who has time, and retrospectives
         .route("/projects/{id}/capacity", get(capacity::get))
         .route("/projects/{id}/days-off", post(capacity::add_days_off))

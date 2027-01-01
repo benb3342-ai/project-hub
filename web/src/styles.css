@@ -11,6 +11,9 @@
   --accent-soft: light-dark(#e3efeb, #20342f);
   --danger: light-dark(#b3261e, #ff8f85);
   --chart: light-dark(#2a78d6, #3987e5);
+  /* The two ends of a run of shades for columns: the first column, and finished work. */
+  --run-start: light-dark(#86b6ef, #2f67ad);
+  --run-end: light-dark(#0d4a8c, #c2dcfa);
   --blue: light-dark(#2f6fc4, #6ba4ee);
   --purple: light-dark(#7a4fc0, #b294ec);
   --green: light-dark(#2e7d46, #6abf83);
@@ -524,6 +527,42 @@ th, td { text-align: left; padding: 4px 24px 4px 0; border-bottom: 1px solid var
 .key-block { width: 12px; height: 12px; border-radius: 3px; background: var(--chart); }
 .key-block.planned { background: color-mix(in srgb, var(--muted) 65%, var(--surface)); }
 .key-block.finished { margin-left: 12px; }
+/* Later columns are darker, or lighter in dark mode. The outline leaves a gap between bands. */
+.chart .flow-band { fill: color-mix(in oklab, var(--run-end) var(--shade), var(--run-start)); stroke: var(--surface); stroke-width: 1.5; stroke-linejoin: round; }
+.flow-key { background: color-mix(in oklab, var(--run-end) var(--shade), var(--run-start)); }
+.flow-legend { flex-wrap: wrap; gap: 4px 14px; margin: 8px 0; }
+.flow-legend li { display: flex; gap: 6px; align-items: center; }
+.chart .typical { stroke: var(--muted); stroke-dasharray: 6 4; }
+.chart .typical.most { stroke-dasharray: 2 4; }
+.key-line.typical { border-top: 2px dashed var(--muted); margin-left: 12px; }
+.key-line.typical.most { border-top-style: dotted; }
+.work-dot { cursor: pointer; }
+.work-dot .reach { fill: transparent; }
+.dot-mark { fill: var(--chart); stroke: var(--surface); stroke-width: 1.5; }
+.dot-mark.pointed { stroke: var(--ink); }
+.key-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--chart); }
+.dot-title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.explanation { max-width: 720px; }
+
+/* Dashboard */
+.panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.dashboard-panel { min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; }
+.dashboard-panel.wide { grid-column: 1 / -1; }
+.dashboard-panel > header { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.dashboard-panel > header h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dashboard-panel > header.movable { cursor: grab; }
+.panel-tools { display: flex; }
+.panel-tools button { padding: 2px 6px; }
+.dashboard-panel .burndown { margin: 0; max-width: none; }
+.dashboard-panel .burndown figcaption { font-size: 14px; }
+.dashboard-panel .totals { margin: 0; }
+.dashboard-panel .totals .late { color: var(--danger); }
+.dashboard-panel .person { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count-bars button { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: center; width: 100%; padding: 4px 0; color: var(--ink); text-align: left; }
+.count-bars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count-bars button:hover .name { text-decoration: underline; }
+.count-bars .track { display: flex; gap: 8px; align-items: center; padding-right: 32px; }
+.count-bar { flex: none; height: 14px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--chart); }
 .sprint-screens { margin-bottom: 16px; }
 .totals { display: flex; gap: 12px 32px; flex-wrap: wrap; margin: 12px 0; }
 .totals dt { color: var(--muted); font-size: 12px; }
@@ -716,6 +755,7 @@ legend { font-weight: 600; padding: 0; }
   .sidebar .brand { margin: 0; }
   .sidebar-end { display: flex; margin: 0; padding: 0; }
   .row .parent, .row .tag { display: none; }
+  .panels { grid-template-columns: minmax(0, 1fr); }
   .wiki { grid-template-columns: 1fr; }
   .page-editor { grid-template-columns: minmax(0, 1fr); }
   .page-editor > .segments { display: flex; }

@@ -4,15 +4,13 @@ import { useEffect, useState } from "react";
 import { type Sprint, type SprintWork, api, messageOf } from "./api";
 import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
-import { Problem } from "./ui";
+import { Problem, count } from "./ui";
 
 interface Report {
   /** False for a sprint that was completed before Project Hub kept reports. */
   is_recorded: boolean;
   work: SprintWork[];
 }
-
-const count = (number: number, word: string) => `${Math.round(number * 10) / 10} ${word}${number === 1 ? "" : "s"}`;
 
 /** The total of some points, or null if nobody gave any. */
 function pointsIn(points: (number | null)[]): number | null {

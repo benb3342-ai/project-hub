@@ -101,6 +101,9 @@ export function Form(props: {
   );
 }
 
+/** A number and a word that takes an "s", such as "3 days". */
+export const count = (number: number, word: string) => `${Math.round(number * 10) / 10} ${word}${number === 1 ? "" : "s"}`;
+
 /** The lines of some text, without blank ones. */
 export const linesIn = (text: string) =>
   text

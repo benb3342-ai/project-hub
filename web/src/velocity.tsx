@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { type SprintTotals, api, messageOf } from "./api";
+import { marksUpTo, round, useWidth } from "./chart";
 import { useProject } from "./project";
 import { Problem, formatDate, formatShortDate } from "./ui";
 
-const WIDTH = 720;
 const HEIGHT = 280;
 const LEFT = 40;
 const TOP = 24;
@@ -13,8 +13,9 @@ const BOTTOM = 44;
 const BAR = 24;
 /** The space between a sprint's two bars. */
 const GAP = 2;
-/** How many sprints the chart has room for. */
+/** How many sprints the chart shows, and the least width that each needs. */
 const MOST_SHOWN = 10;
+const LEAST_BAND = 62;
 /** How many of the latest sprints make up the average. */
 const AVERAGED = 3;
 
@@ -35,7 +36,6 @@ export interface Velocity {
   averaged: number;
 }
 
-const round = (value: number) => Math.round(value * 10) / 10;
 const amount = (value: number, unit: Velocity["unit"]) => `${round(value)} ${round(value) === 1 ? unit.slice(0, -1) : unit}`;
 
 /** Uses points if the team has given any, and otherwise counts work items. */
@@ -93,7 +93,6 @@ export function VelocityScreen() {
   const { project } = useProject();
   const [chosenId, setChosenId] = useState<number | null>(null);
   const team = project.teams.find((option) => option.id === chosenId) ?? project.teams[0];
-  const { velocity, problem } = useVelocity(team?.id);
   return (
     <section>
       {project.teams.length > 1 && (
@@ -108,10 +107,16 @@ export function VelocityScreen() {
           </select>
         </label>
       )}
-      <Problem message={problem} />
-      {velocity && (velocity.averaged > 0 ? <VelocityChart velocity={velocity} /> : <p className="muted">The velocity chart appears once a sprint is completed.</p>)}
+      <TeamVelocity teamId={team?.id} />
     </section>
   );
+}
+
+export function TeamVelocity({ teamId }: { teamId: number | undefined }) {
+  const { velocity, problem } = useVelocity(teamId);
+  if (!velocity) return <Problem message={problem} />;
+  if (velocity.averaged === 0) return <p className="muted">The velocity chart appears once a sprint is completed.</p>;
+  return <VelocityChart velocity={velocity} />;
 }
 
 /** A bar that stands on the axis, with its top corners rounded. */
@@ -122,12 +127,13 @@ function barPath(x: number, top: number, bottom: number): string {
 
 function VelocityChart({ velocity: { unit, sprints, average, averaged } }: { velocity: Velocity }) {
   const [hovered, setHovered] = useState<number | null>(null);
-  const shown = sprints.slice(-MOST_SHOWN);
+  const [box, width] = useWidth();
+  const shown = sprints.slice(-Math.min(MOST_SHOWN, Math.floor((width - LEFT) / LEAST_BAND)));
   const highest = Math.max(1, ...shown.map((sprint) => Math.max(sprint.planned, sprint.finished)));
-  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((size) => highest / size <= 5) ?? Math.ceil(highest / 5);
-  const top = Math.ceil(highest / step) * step;
+  const marks = marksUpTo(highest);
+  const top = marks.at(-1)!;
   // A few sprints sit together on the left, rather than far apart.
-  const band = Math.min(120, (WIDTH - LEFT) / shown.length);
+  const band = Math.min(120, (width - LEFT) / shown.length);
   const middle = (index: number) => LEFT + band * (index + 0.5);
   const y = (value: number) => TOP + (1 - value / top) * (HEIGHT - TOP - BOTTOM);
   const longest = Math.floor(band / 7);
@@ -139,16 +145,16 @@ function VelocityChart({ velocity: { unit, sprints, average, averaged } }: { vel
         <strong>{amount(average, unit)} a sprint</strong>{" "}
         <span className="muted">{averaged === 1 ? "from the one sprint completed so far" : `on average over the last ${averaged} sprints`}</span>
       </figcaption>
-      <div className="chart">
+      <div className="chart" ref={box}>
         <svg
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          viewBox={`0 0 ${width} ${HEIGHT}`}
           role="img"
           aria-label={`Velocity chart. ${amount(average, unit)} finished a sprint on average. The figures are in the table below.`}
           onPointerLeave={() => setHovered(null)}
         >
-          {Array.from({ length: Math.round(top / step) + 1 }, (_, index) => index * step).map((value) => (
+          {marks.map((value) => (
             <g key={value}>
-              <line className="grid" x1={LEFT} x2={WIDTH} y1={y(value)} y2={y(value)} />
+              <line className="grid" x1={LEFT} x2={width} y1={y(value)} y2={y(value)} />
               <text x={LEFT - 8} y={y(value) + 4} textAnchor="end">
                 {value}
               </text>
@@ -169,7 +175,7 @@ function VelocityChart({ velocity: { unit, sprints, average, averaged } }: { vel
           ))}
         </svg>
         {pointed && hovered !== null && (
-          <div className={hovered > shown.length / 2 && shown.length > 4 ? "tooltip before" : "tooltip"} style={{ left: `${(middle(hovered) / WIDTH) * 100}%` }}>
+          <div className={hovered > shown.length / 2 && shown.length > 4 ? "tooltip before" : "tooltip"} style={{ left: `${(middle(hovered) / width) * 100}%` }}>
             <strong>{pointed.name}</strong>
             <div className="muted">{pointed.dates}</div>
             <div>Planned: {amount(pointed.planned, unit)}</div>

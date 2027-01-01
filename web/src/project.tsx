@@ -5,6 +5,7 @@ import { Backlog } from "./backlog";
 import { Bin } from "./bin";
 import { Board } from "./board";
 import { Calendar } from "./calendar";
+import { DashboardPage } from "./dashboard";
 import { Estimates } from "./estimates";
 import { type Account, type Item, type ItemChanges, type Project, type ProjectSummary, type SavedView, type State, api, messageOf } from "./api";
 import { typeOf } from "./choices";
@@ -24,6 +25,7 @@ import { Wiki } from "./wiki";
 const REFRESH_EVERY = 15_000;
 
 const TABS = [
+  ["dashboard", "Dashboard"],
   ["board", "Board"],
   ["backlog", "Backlog"],
   ["table", "Table"],
@@ -192,6 +194,7 @@ export function ProjectPage(props: {
         </nav>
       </header>
       <Problem message={problem} />
+      {tab === "dashboard" && <DashboardPage screen={selected} />}
       {tab === "board" && <Board />}
       {tab === "backlog" && <Backlog />}
       {tab === "table" && <TableView />}

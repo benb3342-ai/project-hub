@@ -17,6 +17,8 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Table:** see work as a spreadsheet, choose and sort the columns, and edit in place. Tick several items here or in the backlog to change them together.
 - **Boards:** Kanban columns you can rename and reorder, grouped by person or epic. Type a title at the bottom of a column to add work there, and set limits to see when a column holds too much. Fold away columns and rows you aren't working on.
 - **Cards:** choose what they show, or make them compact for a busy board. Blocked, overdue and urgent cards stand out in colours you choose, and each card says how long it has been in its column. Give a column a definition of done to remind people what must be true before work moves on.
+- **Dashboard:** put the charts and lists that matter on one page for the whole project, such as key numbers, overdue work, a saved view, milestones or the running sprint's burndown.
+- **Flow:** a cumulative flow chart shows which column work is piling up in, and a chart of cycle and lead times shows how long work takes once started, and once asked for.
 - **Calendar:** see dated work and milestones a month at a time, and drag work to another day.
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Print one or save it as a PDF, choosing whether the reader sees your rates. Turn an approved estimate into work items and compare it with the time recorded.
@@ -119,6 +121,7 @@ node tests/browser/board.mjs target/release/project-hub
 node tests/browser/cards.mjs target/release/project-hub
 node tests/browser/calendar.mjs target/release/project-hub
 node tests/browser/reports.mjs target/release/project-hub
+node tests/browser/dashboard.mjs target/release/project-hub
 node tests/browser/capacity.mjs target/release/project-hub
 node tests/browser/retrospective.mjs target/release/project-hub
 node tests/browser/wiki.mjs target/release/project-hub
