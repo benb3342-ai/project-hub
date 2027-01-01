@@ -1,6 +1,6 @@
 [package]
 name = "project-hub"
-version = "1.7.0"
+version = "1.8.0"
 edition = "2024"
 rust-version = "1.89"
 license = "AGPL-3.0-only"
@@ -10,6 +10,7 @@ description = "Project planning, boards and a wiki for small teams. Runs fully o
 argon2 = { version = "0.5", features = ["std"] }
 axum = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["now", "std"] }
+csv = "1"
 futures-util = { version = "0.3", default-features = false }
 mimalloc = { version = "3.7.3", default-features = false }
 mime_guess = "2"

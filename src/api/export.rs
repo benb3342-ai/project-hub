@@ -1,0 +1,200 @@
+//! Saving work items, recorded time and estimates as CSV files, for Excel and other tools.
+
+use std::collections::HashMap;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::response::IntoResponse;
+use rusqlite::Connection;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::attachments::download_as;
+use super::estimates::{lines, open};
+use super::timeline::working_week;
+use crate::auth::{Role, User, require_role};
+use crate::error::Result;
+use crate::{App, db, spreadsheet};
+
+/// The headings and what goes under them. `import` recognises the same headings.
+const ITEM_COLUMNS: [(&str, &str); 20] = [
+    ("Number", "key"),
+    ("Type", "type"),
+    ("Title", "title"),
+    ("Description", "description"),
+    ("Status", "state"),
+    ("Assignee", "assignee"),
+    ("Priority", "priority"),
+    ("Sprint", "sprint"),
+    ("Team", "team"),
+    ("Parent", "parent"),
+    ("Labels", "labels"),
+    ("Points", "points"),
+    ("Hours", "hours"),
+    ("Hours recorded", "hours_spent"),
+    ("Skill needed", "skill"),
+    ("Starts", "start_date"),
+    ("Due", "due_date"),
+    ("Created by", "created_by"),
+    ("Created (UTC)", "created_at"),
+    ("Updated (UTC)", "updated_at"),
+];
+
+const TIME_COLUMNS: [(&str, &str); 8] = [
+    ("Day", "day"),
+    ("Person", "person"),
+    ("Hours", "hours"),
+    ("Note", "note"),
+    ("Number", "key"),
+    ("Title", "title"),
+    ("Type", "type"),
+    ("Sprint", "sprint"),
+];
+
+/// The work items to save, in the order to list them.
+#[derive(Deserialize)]
+pub struct Chosen {
+    item_ids: Vec<i64>,
+}
+
+fn csv_file(name: &str, columns: &[(&str, &str)], rows: &[Value]) -> impl IntoResponse + use<> {
+    let headers = [
+        (CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
+        (CONTENT_DISPOSITION, download_as(&format!("{name}.csv"))),
+    ];
+    (headers, spreadsheet::write(columns, rows))
+}
+
+/// Writes "in_progress" style words the way people see them.
+fn capitalise(row: &mut Value, field: &str) {
+    let text = row[field].as_str().unwrap_or_default();
+    row[field] = json!(text[..text.len().min(1)].to_uppercase() + text.get(1..).unwrap_or_default());
+}
+
+pub async fn items(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Json(chosen): Json<Chosen>,
+) -> Result<impl IntoResponse> {
+    let db = app.read();
+    require_role(&db, &user, project_id, Role::Viewer)?;
+    let rows = db::rows(
+        &db,
+        "SELECT items.id, projects.key || '-' || items.number AS key, items.type, items.title, items.description,
+                states.name AS state, people.name AS assignee, nullif(items.priority, 'none') AS priority,
+                sprints.name AS sprint, teams.name AS team, projects.key || '-' || parents.number AS parent,
+                (SELECT group_concat(name, '; ' ORDER BY name) FROM labels JOIN item_labels ON label_id = labels.id
+                 WHERE item_id = items.id) AS labels,
+                items.points, items.hours,
+                (SELECT sum(hours) FROM time_entries WHERE item_id = items.id) AS hours_spent,
+                skills.name AS skill, items.start_date, items.due_date, creators.name AS created_by,
+                strftime('%Y-%m-%d %H:%M', items.created_at) AS created_at,
+                strftime('%Y-%m-%d %H:%M', items.updated_at) AS updated_at
+         FROM items
+         JOIN projects ON projects.id = items.project_id
+         JOIN states ON states.id = items.state_id
+         JOIN teams ON teams.id = items.team_id
+         JOIN users AS creators ON creators.id = items.created_by
+         LEFT JOIN users AS people ON people.id = items.assignee_id
+         LEFT JOIN sprints ON sprints.id = items.sprint_id
+         LEFT JOIN skills ON skills.id = items.skill_id
+         LEFT JOIN items AS parents ON parents.id = items.parent_id
+         WHERE items.project_id = ?",
+        [project_id],
+    )?;
+    let mut by_id: HashMap<i64, Value> =
+        rows.into_iter().filter_map(|row| row["id"].as_i64().map(|id| (id, row))).collect();
+    // Anything deleted since the list was shown is left out.
+    let mut rows: Vec<Value> = chosen.item_ids.iter().filter_map(|id| by_id.remove(id)).collect();
+    for row in &mut rows {
+        capitalise(row, "type");
+        capitalise(row, "priority");
+    }
+    Ok(csv_file("Work items", &ITEM_COLUMNS, &rows))
+}
+
+/// The time recorded on some work items, latest first.
+pub async fn time(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Json(chosen): Json<Chosen>,
+) -> Result<impl IntoResponse> {
+    let db = app.read();
+    require_role(&db, &user, project_id, Role::Viewer)?;
+    let mut rows = db::rows(
+        &db,
+        "SELECT day, users.name AS person, time_entries.hours, note, key || '-' || number AS key, title, type,
+                sprints.name AS sprint
+         FROM time_entries
+         JOIN users ON users.id = user_id
+         JOIN items ON items.id = item_id
+         JOIN projects ON projects.id = items.project_id
+         LEFT JOIN sprints ON sprints.id = sprint_id
+         WHERE items.project_id = ?1 AND items.id IN (SELECT value FROM json_each(?2))
+         ORDER BY day DESC, time_entries.id DESC",
+        (project_id, json!(chosen.item_ids).to_string()),
+    )?;
+    rows.iter_mut().for_each(|row| capitalise(row, "type"));
+    Ok(csv_file("Recorded time", &TIME_COLUMNS, &rows))
+}
+
+/// Every task in some estimates. These show rates, so check the person is at least a member first.
+fn estimate_file(db: &Connection, project_id: i64, name: &str, chosen: &[Value]) -> Result<impl IntoResponse + use<>> {
+    let average_day = working_week(db, project_id)?.average_day();
+    let currency: String = db::value(db, "SELECT value FROM settings WHERE name = 'currency'", [])?.unwrap_or_default();
+    let mut rows = Vec::new();
+    for estimate in chosen {
+        for mut line in lines(db, estimate["id"].as_i64().unwrap_or_default(), average_day)? {
+            line["estimate"] = estimate["name"].clone();
+            line["status"] = json!(if estimate["approved_at"].is_null() { "Draft" } else { "Approved" });
+            for amount in ["rate", "cost"] {
+                line[amount] = json!(line[amount].as_f64().map(|hundredths| hundredths / 100.0));
+            }
+            if line["rate"].is_null() {
+                line["rate_type"] = Value::Null;
+            }
+            capitalise(&mut line, "rate_type");
+            rows.push(line);
+        }
+    }
+    let (rate, cost) = (format!("Rate ({currency})"), format!("Cost ({currency})"));
+    let columns = [
+        ("Estimate", "estimate"),
+        ("Approval", "status"),
+        ("Phase", "phase"),
+        ("Task", "task"),
+        ("Basis", "basis"),
+        ("Skill", "skill_name"),
+        ("Quantity", "quantity"),
+        ("Hours each", "hours_each"),
+        ("Hours", "hours"),
+        (rate.as_str(), "rate"),
+        ("Rate is for each", "rate_type"),
+        (cost.as_str(), "cost"),
+        ("Work item", "item_key"),
+        ("Hours recorded", "hours_spent"),
+    ];
+    Ok(csv_file(name, &columns, &rows))
+}
+
+pub async fn estimate(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<impl IntoResponse> {
+    let db = app.read();
+    let (project_id, _) = open(&db, &user, id, Role::Member)?;
+    let found = db::rows(&db, "SELECT id, name, approved_at FROM estimates WHERE id = ?", [id])?;
+    let name = found.first().and_then(|estimate| estimate["name"].as_str()).unwrap_or_default();
+    estimate_file(&db, project_id, name, &found)
+}
+
+pub async fn estimates(State(app): State<App>, user: User, Path(project_id): Path<i64>) -> Result<impl IntoResponse> {
+    let db = app.read();
+    require_role(&db, &user, project_id, Role::Member)?;
+    let found = db::rows(
+        &db,
+        "SELECT id, name, approved_at FROM estimates WHERE project_id = ? ORDER BY id DESC",
+        [project_id],
+    )?;
+    estimate_file(&db, project_id, "Estimates", &found)
+}

@@ -137,6 +137,11 @@ export function Dialog({ title, className, onClose, children }: { title: string;
   );
 }
 
+/** Lines a panel up with the right of its button when it would go off the edge. */
+function keepOnScreen(panel: HTMLElement | null) {
+  if (panel && panel.getBoundingClientRect().right > window.innerWidth) panel.style.right = "0";
+}
+
 /** A button that opens a small panel beneath it, until Escape is pressed or something else is clicked. */
 export function Popover(props: {
   label: string;
@@ -183,7 +188,11 @@ export function Popover(props: {
       <button type="button" className={props.isActive ? "in-use" : ""} aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
         <span>{props.label}</span> <span aria-hidden="true">▾</span>
       </button>
-      {open && <div className="popover-panel">{props.children(close)}</div>}
+      {open && (
+        <div className="popover-panel" ref={keepOnScreen}>
+          {props.children(close)}
+        </div>
+      )}
     </div>
   );
 }

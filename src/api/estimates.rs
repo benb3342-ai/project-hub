@@ -21,7 +21,7 @@ fn done() -> Result<Json<Value>> {
 }
 
 /// Finds an estimate's project, checks the person's role, and says whether it's approved.
-fn open(db: &Connection, user: &User, id: i64, needed: Role) -> Result<(i64, bool)> {
+pub fn open(db: &Connection, user: &User, id: i64, needed: Role) -> Result<(i64, bool)> {
     let (project_id, approved) = db
         .query_row("SELECT project_id, approved_at IS NOT NULL FROM estimates WHERE id = ?", [id], |row| {
             Ok((row.get(0)?, row.get(1)?))
@@ -94,6 +94,29 @@ fn cost(hours: f64, rate_type: &str, rate: Option<i64>, average_day: f64) -> Opt
     rate.map(|rate| (units * rate as f64).round() as i64)
 }
 
+/// An estimate's tasks in order, each with its hours and cost.
+pub fn lines(db: &Connection, id: i64, average_day: f64) -> Result<Vec<Value>> {
+    let mut lines = db::rows(
+        db,
+        "SELECT estimate_lines.id, phase, task, basis, quantity, hours_each, estimate_lines.skill_id,
+                skills.name AS skill_name, rate_type, rate, item_id, key || '-' || number AS item_key,
+                quantity * hours_each AS hours,
+                (SELECT sum(hours) FROM time_entries WHERE time_entries.item_id = estimate_lines.item_id) AS hours_spent
+         FROM estimate_lines
+         LEFT JOIN skills ON skills.id = estimate_lines.skill_id
+         LEFT JOIN items ON items.id = item_id
+         LEFT JOIN projects ON projects.id = project_id
+         WHERE estimate_id = ? ORDER BY estimate_lines.id",
+        [id],
+    )?;
+    for line in &mut lines {
+        let hours = line["hours"].as_f64().unwrap_or_default();
+        let rate_type = line["rate_type"].as_str().unwrap_or("hour");
+        line["cost"] = json!(cost(hours, rate_type, line["rate"].as_i64(), average_day));
+    }
+    Ok(lines)
+}
+
 /// The whole estimate, with its sums worked out.
 pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
     let db = app.read();
@@ -106,25 +129,13 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
         [id],
     )?
     .ok_or_else(|| not_found("That estimate"))?;
-    let mut lines = db::rows(
-        &db,
-        "SELECT estimate_lines.id, phase, task, basis, quantity, hours_each, estimate_lines.skill_id,
-                skills.name AS skill_name, rate_type, rate, item_id, key || '-' || number AS item_key,
-                quantity * hours_each AS hours,
-                (SELECT sum(hours) FROM time_entries WHERE time_entries.item_id = estimate_lines.item_id) AS hours_spent
-         FROM estimate_lines
-         LEFT JOIN skills ON skills.id = estimate_lines.skill_id
-         LEFT JOIN items ON items.id = item_id
-         LEFT JOIN projects ON projects.id = project_id
-         WHERE estimate_id = ? ORDER BY estimate_lines.id",
-        [id],
-    )?;
+    let lines = lines(&db, id, average_day)?;
 
     let (mut by_skill, mut by_phase, mut total) = (BTreeMap::new(), BTreeMap::new(), Total::default());
     let (mut without_rate, mut hours_spent) = (0, 0.0);
-    for line in &mut lines {
+    for line in &lines {
         let hours = line["hours"].as_f64().unwrap_or_default();
-        let line_cost = cost(hours, line["rate_type"].as_str().unwrap_or("hour"), line["rate"].as_i64(), average_day);
+        let line_cost = line["cost"].as_i64();
         without_rate += i64::from(line_cost.is_none());
         hours_spent += line["hours_spent"].as_f64().unwrap_or_default();
         let skill = line["skill_name"].as_str().unwrap_or("No skill chosen").to_owned();
@@ -133,7 +144,6 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
             group.hours += hours;
             group.cost += line_cost.unwrap_or_default();
         }
-        line["cost"] = json!(line_cost);
     }
     estimate["lines"] = json!(lines);
     estimate["by_skill"] = json!(totals(by_skill));

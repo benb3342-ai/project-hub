@@ -177,6 +177,31 @@ pub async fn create(
 
 /// Adds a work item at the end of the backlog and returns its id.
 pub fn insert(db: &Connection, user: &User, project_id: i64, title: &str, fields: Map<String, Value>) -> Result<i64> {
+    let id = insert_untold(db, user, project_id, title)?;
+    notifications::follow_if_new(db, Subject::Item(id), user.id)?;
+    apply_changes(db, user, id, fields, History::Skip)?;
+    Ok(id)
+}
+
+/// Adds one of many work items from a file. Nobody is told, or they might find hundreds of
+/// things in their inbox. Call `sprints::snapshot_active` after the last one.
+pub fn insert_imported(
+    db: &Connection,
+    user: &User,
+    project_id: i64,
+    title: &str,
+    fields: Map<String, Value>,
+) -> Result<i64> {
+    let id = insert_untold(db, user, project_id, title)?;
+    if let Some(assignee) = fields.get("assignee_id").and_then(Value::as_i64) {
+        notifications::follow_if_new(db, Subject::Item(id), assignee)?;
+    }
+    change_fields(db, user, id, fields, History::SkipAndTellNobody)?;
+    Ok(id)
+}
+
+/// Adds a work item with only a title.
+fn insert_untold(db: &Connection, user: &User, project_id: i64, title: &str) -> Result<i64> {
     let title = required_text(title, "The title", 300)?;
     db.execute(
         &format!(
@@ -195,8 +220,6 @@ pub fn insert(db: &Connection, user: &User, project_id: i64, title: &str, fields
     let id = db.last_insert_rowid();
     db.execute("UPDATE projects SET next_number = next_number + 1 WHERE id = ?", [project_id])?;
     record(db, id, user.id, "created", None, None)?;
-    notifications::follow_if_new(db, Subject::Item(id), user.id)?;
-    apply_changes(db, user, id, fields, History::Skip)?;
     Ok(id)
 }
 
@@ -292,10 +315,12 @@ pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> 
 pub enum History {
     Record,
     Skip,
+    /// For work that comes from a file, where telling people about each item would be too much.
+    SkipAndTellNobody,
 }
 
 /// Higher levels can hold lower ones: an epic holds features, stories, bugs and tasks.
-fn level(item_type: &str) -> Option<u8> {
+pub fn level(item_type: &str) -> Option<u8> {
     match item_type {
         "epic" => Some(0),
         "feature" => Some(1),
@@ -320,7 +345,7 @@ pub fn apply_changes(
 }
 
 /// Does the work of `apply_changes`, except for today's burndown figures. Says whether anything changed.
-fn change_fields(
+pub fn change_fields(
     db: &Connection,
     user: &User,
     id: i64,
@@ -369,6 +394,7 @@ fn change_fields(
             record(db, id, user.id, field, old.as_deref(), new.as_deref())?;
         }
         match (field.as_str(), &new) {
+            _ if history == History::SkipAndTellNobody => {}
             ("assignee_id", Value::Number(_)) => {
                 notifications::assigned(db, id, user.id, new.as_i64().unwrap_or_default())?;
             }

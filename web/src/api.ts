@@ -226,8 +226,8 @@ export class ApiError extends Error {
 
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
-/** Calls the server. A `File` is sent as it is; anything else is sent as JSON. */
-export async function api<T = unknown>(method: Method, path: string, body?: unknown): Promise<T> {
+/** Sends a request, and explains what went wrong if it fails. */
+async function request(method: Method, path: string, body?: unknown): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
@@ -238,12 +238,29 @@ export async function api<T = unknown>(method: Method, path: string, body?: unkn
   } catch {
     throw new ApiError("Project Hub can't be reached. Check your connection and try again.", 0);
   }
-  const result = await response.json().catch(() => null);
   if (!response.ok) {
+    const result = await response.json().catch(() => null);
     if (response.status === 401 && path !== "/login") window.dispatchEvent(new Event("signed-out"));
     throw new ApiError(result?.error ?? `The request failed (${response.status}).`, response.status);
   }
-  return result as T;
+  return response;
+}
+
+/** Calls the server. A `File` is sent as it is; anything else is sent as JSON. */
+export async function api<T = unknown>(method: Method, path: string, body?: unknown): Promise<T> {
+  const response = await request(method, path, body);
+  return (await response.json().catch(() => null)) as T;
+}
+
+/** Asks the server to make a file, and saves it under a name. */
+export async function download(path: string, body: unknown, name: string): Promise<void> {
+  const file = await (await request("POST", path, body)).blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = name;
+  link.click();
+  // The browser needs the address for a moment after the click.
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
 export function messageOf(problem: unknown): string {

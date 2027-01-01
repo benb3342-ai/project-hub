@@ -4,8 +4,10 @@ mod accounts;
 mod admin;
 mod attachments;
 mod estimates;
+mod export;
 mod git;
 mod home;
+mod import;
 mod items;
 mod notifications;
 mod pages;
@@ -68,6 +70,12 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/sprints", post(sprints::create))
         .route("/projects/{id}/items", get(items::list).post(items::create))
         .route("/projects/{id}/items/change", post(items::update_many))
+        // Spreadsheets
+        .route("/projects/{id}/items/export", post(export::items))
+        .route("/projects/{id}/time/export", post(export::time))
+        .route("/projects/{id}/estimates/export", get(export::estimates))
+        .route("/estimates/{id}/export", get(export::estimate))
+        .route("/projects/{id}/import", post(import::import).layer(DefaultBodyLimit::max(import::MAX_SIZE)))
         .route("/projects/{id}/views", post(views::create))
         .route("/views/{id}", patch(views::update).delete(views::delete))
         .route("/states/{id}", patch(projects::update_state).delete(projects::delete_state))
