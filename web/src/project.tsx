@@ -101,7 +101,7 @@ export function ProjectPage(props: {
   tab: string;
   /** The page or estimate that is open, when the address names one. */
   selected: string;
-  /** What comes after that in the address, such as "print" for an estimate. */
+  /** What comes after that in the address, such as "print" for an estimate, or a sprint for its retrospective. */
   detail: string;
   account: Account;
   projects: ProjectSummary[];
@@ -195,7 +195,7 @@ export function ProjectPage(props: {
       {tab === "board" && <Board />}
       {tab === "backlog" && <Backlog />}
       {tab === "table" && <TableView />}
-      {tab === "sprints" && <Sprints screen={selected} />}
+      {tab === "sprints" && <Sprints screen={selected} sprintId={Number(detail) || null} />}
       {tab === "planning" && <Planning screen={selected} />}
       {tab === "calendar" && <Calendar selected={selected} />}
       {tab === "timeline" && <Timeline />}

@@ -1,18 +1,23 @@
 // Dragging cards between and within lists, using the browser's own drag and drop.
 
 import { type DragEvent, useState } from "react";
-import type { Item } from "./api";
+
+/** Anything with an id can be dragged. A screen only ever has one kind of card. */
+interface Card {
+  id: number;
+}
 
 /** The card being dragged. Browsers hide the dragged data until the drop, so it's kept here. */
-let dragged: Item | null = null;
+let dragged: Card | null = null;
 
-export function dragProps(item: Item, enabled: boolean) {
+/** `text` is what other programs get if the card is dropped there. */
+export function dragProps(card: Card, enabled: boolean, text: string) {
   return {
     draggable: enabled,
     onDragStart(event: DragEvent) {
-      dragged = item;
+      dragged = card;
       event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", `${item.key} ${item.title}`);
+      event.dataTransfer.setData("text/plain", text);
     },
     onDragEnd() {
       dragged = null;
@@ -21,7 +26,7 @@ export function dragProps(item: Item, enabled: boolean) {
 }
 
 /** Makes a list accept cards. Each card in it needs a `data-item` attribute holding its id. */
-export function useDropList(items: Item[], onDrop: (item: Item, beforeId: number | null) => void) {
+export function useDropList<T extends Card>(cards: T[], onDrop: (card: T, beforeId: number | null) => void) {
   // The card the drop would land in front of: null for the end, undefined when nothing is over the list.
   const [target, setTarget] = useState<number | null | undefined>();
 
@@ -29,9 +34,9 @@ export function useDropList(items: Item[], onDrop: (item: Item, beforeId: number
     const card = (event.target as Element).closest<HTMLElement>("[data-item]");
     if (!card) return null;
     const box = card.getBoundingClientRect();
-    const index = items.findIndex((item) => item.id === Number(card.dataset.item));
+    const index = cards.findIndex((other) => other.id === Number(card.dataset.item));
     const inTopHalf = event.clientY < box.top + box.height / 2;
-    return (inTopHalf ? items[index] : items[index + 1])?.id ?? null;
+    return (inTopHalf ? cards[index] : cards[index + 1])?.id ?? null;
   }
 
   return {
@@ -50,7 +55,7 @@ export function useDropList(items: Item[], onDrop: (item: Item, beforeId: number
         event.preventDefault();
         const beforeId = findTarget(event);
         setTarget(undefined);
-        if (beforeId !== dragged.id) onDrop(dragged, beforeId);
+        if (beforeId !== dragged.id) onDrop(dragged as T, beforeId);
       },
     },
   };

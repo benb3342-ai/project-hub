@@ -350,6 +350,38 @@ export type SprintWork = {
   | { id: null }
 );
 
+/** When someone is away. It shows in every project they are in. */
+export interface DaysOff {
+  id: number;
+  user_id: number;
+  start_date: string;
+  end_date: string;
+  /** Whether they still work for half of each day. */
+  is_half: boolean;
+}
+
+export interface Capacity {
+  /** The percentage of each person's working week that their team has. */
+  time_shares: { team_id: number; user_id: number; time_share: number }[];
+  days_off: DaysOff[];
+}
+
+export type RetroList = "good" | "bad" | "action";
+
+/** Something a person said about a sprint. */
+export interface RetroCard {
+  id: number;
+  list: RetroList;
+  text: string;
+  user_id: number;
+  user_name: string;
+  /** Whether it has become a work item. The rest is empty if that has since moved to another project. */
+  is_made: boolean;
+  item_key: string | null;
+  state_name: string | null;
+  category: Category | null;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,

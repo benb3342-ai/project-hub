@@ -124,7 +124,10 @@ async fn upgrading_keeps_old_velocity_and_works_out_a_running_sprint() {
     rusqlite::Connection::open(&file)
         .unwrap()
         .execute_batch(
-            "DROP TABLE sprint_work;
+            "DROP TABLE days_off;
+             DROP TABLE retro_cards;
+             ALTER TABLE team_members DROP COLUMN time_share;
+             DROP TABLE sprint_work;
              UPDATE sprint_days SET day = '2026-12-15' WHERE sprint_id = 2;
              UPDATE items SET created_at = '2026-12-10T09:00:00Z';
              UPDATE items SET created_at = '2026-12-18T09:00:00Z' WHERE title = 'Made later';

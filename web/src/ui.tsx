@@ -58,6 +58,8 @@ export function Form(props: {
   onSubmit: (data: FormData) => Promise<unknown>;
   submit: string;
   onCancel?: () => void;
+  /** What the button that leaves says, if "Cancel" would be wrong. */
+  cancel?: string;
   /** Empty the form after it succeeds, ready for another entry. */
   clearAfter?: boolean;
   className?: string;
@@ -91,7 +93,7 @@ export function Form(props: {
         </button>
         {props.onCancel && (
           <button type="button" onClick={props.onCancel}>
-            Cancel
+            {props.cancel ?? "Cancel"}
           </button>
         )}
       </div>

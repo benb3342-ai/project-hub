@@ -532,6 +532,39 @@ th, td { text-align: left; padding: 4px 24px 4px 0; border-bottom: 1px solid var
 .sprint-report .late { padding: 0 8px; font-size: 12px; white-space: nowrap; border-radius: 10px; color: var(--amber); border: 1px solid currentColor; }
 .sprint-report .row > .muted:not(.title) { white-space: nowrap; }
 
+/* Capacity */
+
+.capacity { overflow-x: auto; }
+.capacity table { width: 100%; }
+.capacity :is(th, td) { padding-right: 16px; }
+.capacity thead th { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.capacity .number { text-align: right; white-space: nowrap; }
+.capacity :is(tbody, tfoot) th { font-weight: 600; }
+.capacity tfoot :is(th, td) { padding-top: 10px; border-bottom: 0; font-weight: 600; }
+.capacity td > .quiet { margin-left: -10px; text-align: left; white-space: normal; }
+.capacity .rows { margin: 4px 0 8px 32px; }
+.person { display: flex; gap: 8px; align-items: center; }
+.share { white-space: nowrap; }
+.share input { width: 68px; }
+.days-off { display: block; white-space: nowrap; }
+.balance { min-width: 200px; }
+.balance-bar { position: relative; height: 10px; }
+.balance-bar > span { position: absolute; top: 0; height: 100%; border-radius: 3px; }
+.balance-bar .time { background: color-mix(in srgb, var(--muted) 28%, var(--surface)); }
+.balance-bar .fits { background: var(--chart); }
+.balance-bar .extra { background: var(--danger); margin-left: 2px; }
+.over { color: var(--danger); }
+
+/* Retrospectives */
+
+.retro { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.page .retro section { margin: 0; min-width: 0; }
+.page .retro section > h2 { margin: 0 0 8px; }
+.retro .card { cursor: grab; }
+.card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.retro .card-end button { padding: 2px 8px; font-size: 12px; }
+.retro-add { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+
 /* Wiki */
 
 .wiki { display: grid; grid-template-columns: 220px minmax(0, 760px); gap: 32px; }

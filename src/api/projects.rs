@@ -507,7 +507,11 @@ pub async fn update_team(
         tx.execute("UPDATE teams SET name = ? WHERE id = ?", params![name, id])?;
     }
     if let Some(member_ids) = changes.member_ids {
-        tx.execute("DELETE FROM team_members WHERE team_id = ?", [id])?;
+        // People who stay in the team keep the share of their time that it has.
+        tx.execute(
+            "DELETE FROM team_members WHERE team_id = ? AND user_id NOT IN (SELECT value FROM json_each(?))",
+            params![id, json!(member_ids).to_string()],
+        )?;
         for member_id in member_ids {
             // Only people already in the project can join its teams.
             tx.execute(
