@@ -76,7 +76,7 @@ await walkthrough("planning", 18082, async ({ page, address, picture }) => {
   const panel = page.locator(".panel");
   const waitFor = async (title, other) => {
     await page.locator(".undated").getByRole("link", { name: title }).click();
-    await panel.getByLabel("Add work this waits for").selectOption({ label: other });
+    await panel.getByLabel("Work to link to").selectOption({ label: other });
     await panel.locator(".linked").getByText(other.slice(other.indexOf(" ") + 1)).waitFor();
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "detached" });

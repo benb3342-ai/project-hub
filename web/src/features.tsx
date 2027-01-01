@@ -2,7 +2,7 @@
 
 import { type Item, type ItemChanges, api } from "./api";
 import { QuickAdd } from "./backlog";
-import { typeChanges, typesIn } from "./choices";
+import { startChanges, startsIn } from "./choices";
 import type { FeaturePlan, FeatureScores } from "./planning";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
@@ -93,8 +93,8 @@ export function FeatureRanking({ features }: { features: FeaturePlan[] }) {
       {canEdit && (
         <QuickAdd
           section="features"
-          types={typesIn(project).filter((option) => option.type === "feature")}
-          onAdd={(title, type) => attempt(() => api("POST", `/projects/${project.id}/items`, { title, ...typeChanges(type) }))}
+          starts={startsIn(project).filter((option) => option.type === "feature")}
+          onAdd={(title, start) => attempt(() => api("POST", `/projects/${project.id}/items`, { title, ...startChanges(start) }))}
         />
       )}
     </div>

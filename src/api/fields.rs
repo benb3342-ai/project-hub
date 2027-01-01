@@ -57,6 +57,16 @@ pub fn options_of(db: &Connection, field_id: i64) -> Result<Vec<Value>> {
     Ok(db::rows(db, "SELECT id, name FROM field_options WHERE field_id = ? ORDER BY id", [field_id])?)
 }
 
+/// Finds a field by its id, as it is written in `field_values`.
+fn find(db: &Connection, project_id: i64, id: &str) -> Result<Field> {
+    db.prepare_cached("SELECT id, name, kind FROM fields WHERE id = ? AND project_id = ?")?
+        .query_row(params![id.parse::<i64>().ok(), project_id], |row| {
+            Ok(Field { id: row.get(0)?, name: row.get(1)?, kind: row.get(2)? })
+        })
+        .optional()?
+        .ok_or_else(|| invalid("That field isn't available in this project."))
+}
+
 // Values
 
 /// Changes some of a work item's own fields. `given` has a value for each field's id, or null to empty it.
@@ -71,11 +81,7 @@ pub fn change_values(
     let given = given.as_object().ok_or_else(|| invalid("Say which fields to change, by their ids."))?;
     let mut is_changed = false;
     for (id, value) in given {
-        let (id, name, kind): (i64, String, String) = db
-            .prepare_cached("SELECT id, name, kind FROM fields WHERE id = ? AND project_id = ?")?
-            .query_row(params![id.parse::<i64>().ok(), project_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-            .optional()?
-            .ok_or_else(|| invalid("That field isn't available in this project."))?;
+        let Field { id, name, kind } = find(db, project_id, id)?;
         let new = checked_value(db, id, &name, &kind, value)?;
         let text = || -> Result<Option<String>> {
             Ok(db::value(db, "SELECT text FROM field_texts WHERE item_id = ? AND field_id = ?", [item_id, id])?)
@@ -99,6 +105,13 @@ pub fn change_values(
         }
     }
     Ok(is_changed)
+}
+
+/// Checks a value that a template or repeating work will fill in later. It stays in the form it was given.
+pub fn check_value(db: &Connection, project_id: i64, id: &str, value: &Value) -> Result<Value> {
+    let field = find(db, project_id, id)?;
+    checked_value(db, field.id, &field.name, &field.kind, value)?;
+    Ok(value.clone())
 }
 
 /// Checks a value for a field and returns it in the form we store, or nothing if it is empty.

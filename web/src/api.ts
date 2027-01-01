@@ -79,6 +79,9 @@ export interface LinkedItem {
   state_name: string;
 }
 
+/** How a work item is linked to another, read from its own side. */
+export type LinkKind = "waits_for" | "blocks" | "relates_to" | "duplicates" | "duplicated_by" | "caused_by" | "causes";
+
 export interface GitLink {
   kind: "commit" | "branch" | "pull";
   /** The commit's hash, the branch's name or the pull request's number. */
@@ -135,6 +138,51 @@ export interface ProjectSummary extends Named {
   description: string;
 }
 
+/** What new work starts with. Anything can be left out. */
+export type Details = Partial<
+  Pick<
+    FullItem,
+    "title" | "description" | "type" | "work_type_id" | "priority" | "assignee_id" | "skill_id" | "points" | "hours" | "label_ids"
+  >
+> & {
+  state_id?: number | null;
+  team_id?: number | null;
+  field_values?: Record<string, FieldValue | boolean>;
+};
+
+export interface Template extends Named {
+  details: Details;
+}
+
+/** As much about a template as it takes to choose one. */
+export interface TemplateSummary extends Named {
+  type: ItemType;
+  work_type_id: number | null;
+  /** What the title of new work starts with, or empty. */
+  title: string;
+}
+
+/** How often something happens, counted from its first day. */
+export interface Repetition {
+  every: number;
+  /** "weekday" is every so many months on the same weekday, such as the second Tuesday. */
+  unit: "day" | "week" | "month" | "weekday";
+  start_date: string;
+}
+
+/** Work that is created again and again. */
+export interface Repeat extends Repetition {
+  id: number;
+  details: Details;
+  /** How many days after it starts each one is due. */
+  due_after: number | null;
+  is_for_sprint: boolean;
+  is_paused: boolean;
+  next_date: string;
+  /** The last work item it created, if there is one. */
+  last_key: string | null;
+}
+
 /** A set of filters kept under a name. The server sends the person's own, and any that are shared. */
 export interface SavedView extends Named {
   filters: Filters;
@@ -158,6 +206,7 @@ export interface Project extends ProjectSummary {
   views: SavedView[];
   types: WorkType[];
   fields: OwnField[];
+  templates: TemplateSummary[];
 }
 
 export interface Item {
@@ -224,6 +273,10 @@ export interface FullItem extends Item {
   activity: Activity[];
   waits_for: LinkedItem[];
   blocks: LinkedItem[];
+  /** The other kinds of link. */
+  links: (LinkedItem & { kind: LinkKind })[];
+  /** How often it repeats, if repeating work created it. */
+  repeat: Repetition | null;
   time: TimeEntry[];
   pages: { id: number; title: string }[];
   git: GitLink[];
@@ -232,7 +285,7 @@ export interface FullItem extends Item {
   is_unread: boolean;
 }
 
-export type ItemChanges = Partial<Omit<FullItem, "field_values" | "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "time" | "pages" | "git" | "followers" | "is_unread">> & {
+export type ItemChanges = Partial<Omit<FullItem, "field_values" | "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "links" | "repeat" | "time" | "pages" | "git" | "followers" | "is_unread">> & {
   /** Only the fields to change. Null empties one. */
   field_values?: Record<string, FieldValue | boolean | null>;
 };

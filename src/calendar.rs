@@ -1,6 +1,6 @@
 //! Working days: turning hours into dates, and moving dates around weekends.
 
-use chrono::{Datelike, Days, NaiveDate};
+use chrono::{Datelike, Days, Months, NaiveDate};
 
 use crate::error::{Result, internal, invalid};
 
@@ -88,6 +88,68 @@ fn next(day: NaiveDate) -> NaiveDate {
     day.checked_add_days(Days::new(1)).unwrap_or(day)
 }
 
+/// What repeating work counts in.
+#[derive(Clone, Copy)]
+pub enum Unit {
+    Day,
+    Week,
+    /// The same day of each month, or the last one in months that are too short.
+    Month,
+    /// The same weekday of each month, such as the second Tuesday. A fifth one means the last.
+    Weekday,
+}
+
+impl Unit {
+    pub fn parse(name: &str) -> Option<Unit> {
+        match name {
+            "day" => Some(Unit::Day),
+            "week" => Some(Unit::Week),
+            "month" => Some(Unit::Month),
+            "weekday" => Some(Unit::Weekday),
+            _ => None,
+        }
+    }
+}
+
+/// Days that come round again and again, such as every 2 weeks from 4 January.
+pub struct Repetition {
+    pub start: NaiveDate,
+    /// At least 1.
+    pub every: u32,
+    pub unit: Unit,
+}
+
+impl Repetition {
+    /// Every day, in order. Each is counted from the first, so 31 January leads to 28 February and then 31 March.
+    fn days(&self) -> impl Iterator<Item = NaiveDate> {
+        (0..).map_while(|count: u32| {
+            let count = count.checked_mul(self.every)?;
+            match self.unit {
+                Unit::Day => self.start.checked_add_days(Days::new(count.into())),
+                Unit::Week => self.start.checked_add_days(Days::new(u64::from(count) * 7)),
+                Unit::Month => self.start.checked_add_months(Months::new(count)),
+                Unit::Weekday => {
+                    let month = self.start.with_day(1)?.checked_add_months(Months::new(count))?;
+                    let place = (self.start.day0() / 7 + 1) as u8;
+                    let find = |place| {
+                        NaiveDate::from_weekday_of_month_opt(month.year(), month.month(), self.start.weekday(), place)
+                    };
+                    find(place).or_else(|| find(4))
+                }
+            }
+        })
+    }
+
+    pub fn on_or_after(&self, day: NaiveDate) -> NaiveDate {
+        self.days().find(|found| *found >= day).unwrap_or(NaiveDate::MAX)
+    }
+
+    /// The latest one before a day, if it had started by then.
+    pub fn last_before(&self, day: NaiveDate) -> Option<NaiveDate> {
+        self.days().take_while(|found| *found < day).last()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +189,30 @@ mod tests {
             week().finish_after_move(day("2027-01-07"), day("2027-01-11"), day("2027-01-13")),
             day("2027-01-15")
         );
+    }
+
+    #[test]
+    fn repeating_days_keep_their_place_in_the_month() {
+        let next = |start: &str, every: u32, unit: Unit, count: usize| {
+            let repetition = Repetition { start: day(start), every, unit };
+            repetition.days().skip(1).take(count).map(|day| day.to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(next("2027-01-04", 2, Unit::Week, 2), ["2027-01-18", "2027-02-01"]);
+        assert_eq!(next("2027-01-31", 1, Unit::Month, 3), ["2027-02-28", "2027-03-31", "2027-04-30"]);
+        // The second Tuesday of each month.
+        assert_eq!(next("2027-01-12", 1, Unit::Weekday, 3), ["2027-02-09", "2027-03-09", "2027-04-13"]);
+        // The fifth Friday of January is the last one, and so are these.
+        assert_eq!(next("2027-01-29", 1, Unit::Weekday, 3), ["2027-02-26", "2027-03-26", "2027-04-30"]);
+    }
+
+    #[test]
+    fn repeating_days_can_be_found_from_any_day() {
+        let daily = Repetition { start: day("2027-01-04"), every: 3, unit: Unit::Day };
+        assert_eq!(daily.on_or_after(day("2026-12-25")), day("2027-01-04"));
+        assert_eq!(daily.on_or_after(day("2027-01-07")), day("2027-01-07"));
+        assert_eq!(daily.on_or_after(day("2027-01-08")), day("2027-01-10"));
+        assert_eq!(daily.last_before(day("2027-01-10")), Some(day("2027-01-07")));
+        assert_eq!(daily.last_before(day("2027-01-04")), None);
     }
 
     #[test]

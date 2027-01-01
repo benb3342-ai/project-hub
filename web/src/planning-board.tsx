@@ -3,7 +3,7 @@
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { type Interval, type Item, type Milestone, type Sprint, api } from "./api";
 import { QuickAdd } from "./backlog";
-import { isLarge, typeChanges, typesIn } from "./choices";
+import { isLarge, startChanges, startsIn } from "./choices";
 import { dragProps, useDropList } from "./drag";
 import type { PlanningData } from "./planning";
 import { ItemIcon, useProject } from "./project";
@@ -186,8 +186,8 @@ function Waiting(props: { interval: Interval; items: Item[]; onPlace: (item: Ite
           <p className="muted">Drag each one to the team and sprint that should finish it, or open it and choose the sprint.</p>
           <QuickAdd
             section="features to place"
-            types={typesIn(project).filter((option) => option.type === "feature")}
-            onAdd={(title, type) => attempt(() => api("POST", `/projects/${project.id}/items`, { title, ...typeChanges(type), interval_id: props.interval.id }))}
+            starts={startsIn(project).filter((option) => option.type === "feature")}
+            onAdd={(title, start) => attempt(() => api("POST", `/projects/${project.id}/items`, { title, ...startChanges(start), interval_id: props.interval.id }))}
           />
         </>
       )}
@@ -213,7 +213,7 @@ function Needs({ needs }: { needs: Need[] }) {
     <section>
       <h2>What teams need from each other</h2>
       {needs.length === 0 ? (
-        <p className="muted">Nothing yet. Open a work item and choose another team's work under "Waits for".</p>
+        <p className="muted">Nothing yet. Open a work item and choose the other team's work under Links.</p>
       ) : (
         <div className="table-scroll">
           <table className="lines">

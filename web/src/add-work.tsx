@@ -1,9 +1,10 @@
 // Adding work at the bottom of a board column.
 
 import { useEffect, useRef, useState } from "react";
-import { type TypeOption, isLarge, typesIn } from "./choices";
+import { type Start, isLarge, startOfTitle, startsIn } from "./choices";
 import { asksFor } from "./filter-rules";
 import { useProject } from "./project";
+import { StartSelect } from "./templates";
 
 export function AddWork(props: {
   column: string;
@@ -11,16 +12,17 @@ export function AddWork(props: {
   count: number;
   sprint?: string;
   /** Says whether it worked. */
-  onAdd: (title: string, type: TypeOption) => Promise<boolean>;
+  onAdd: (title: string, start: Start) => Promise<boolean>;
 }) {
   const { project, filters } = useProject();
-  const types = typesIn(project).filter((option) => !isLarge(option));
+  const starts = startsIn(project).filter((option) => !isLarge(option));
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [picked, setPicked] = useState("");
   const form = useRef<HTMLFormElement>(null);
   // Start on a type that the filters show.
-  const type = types.find((option) => option.key === picked) ?? types.find((option) => asksFor(filters, "type", option.key)) ?? types[0]!;
+  const start = starts.find((option) => option.key === picked) ?? starts.find((option) => asksFor(filters, "type", option.key)) ?? starts[0]!;
+  const blank = startOfTitle(start);
 
   // Each new card pushes the box down, so keep it in view for the next one.
   useEffect(() => {
@@ -43,18 +45,18 @@ export function AddWork(props: {
         onSubmit={async (event) => {
           event.preventDefault();
           if (!title.trim()) return;
-          setTitle("");
+          setTitle(blank);
           // Give the title back if it wasn't saved, unless they've started on the next one.
-          if (!(await props.onAdd(title, type))) setTitle((current) => current || title);
+          if (!(await props.onAdd(title, start))) setTitle((current) => (current === blank ? title : current));
         }}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.stopPropagation();
-          setTitle("");
+          setTitle(blank);
           setOpen(false);
         }}
         onBlur={(event) => {
-          if (!title.trim() && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+          if ((title === blank || !title.trim()) && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
         }}
       >
         <input
@@ -65,13 +67,15 @@ export function AddWork(props: {
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />
-        <select aria-label="Type of new work" value={type.key} onChange={(event) => setPicked(event.target.value)}>
-          {types.map((option) => (
-            <option key={option.key} value={option.key}>
-              {option.name}
-            </option>
-          ))}
-        </select>
+        <StartSelect
+          label="Type of new work"
+          starts={starts}
+          value={start}
+          onChoose={(next) => {
+            setPicked(next.key);
+            if (title === blank) setTitle(startOfTitle(next));
+          }}
+        />
         {props.sprint && <small>Goes into {props.sprint}</small>}
       </form>
     </li>

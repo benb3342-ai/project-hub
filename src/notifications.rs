@@ -157,6 +157,21 @@ pub fn assigned(db: &Connection, item_id: i64, actor_id: i64, assignee_id: i64) 
     Ok(())
 }
 
+/// Tells someone about work that Project Hub made for them by itself. `activity_id` is the line in its
+/// history that says what made it.
+pub fn assigned_automatically(
+    db: &Connection,
+    item_id: i64,
+    on_behalf_of: i64,
+    assignee_id: i64,
+    activity_id: i64,
+) -> Result<()> {
+    let subject = Subject::Item(item_id);
+    follow_if_new(db, subject, assignee_id)?;
+    let activity_id = Some(activity_id);
+    tell(db, assignee_id, News { kind: "assigned", subject, actor_id: on_behalf_of, activity_id, comment_id: None })
+}
+
 /// Tells people who are named in some text, and weren't in the version before it.
 /// Returns the people it told.
 pub fn mentioned(

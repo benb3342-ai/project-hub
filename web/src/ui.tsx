@@ -277,6 +277,15 @@ const FIELD_NAMES: Record<string, string> = {
   due_date: "due date",
 };
 
+/** How the history words each kind of link, before the name of the other work item. */
+const LINK_WORDS: Record<string, string> = {
+  relates_to: "relates to",
+  duplicates: "duplicates",
+  duplicated_by: "is duplicated by",
+  caused_by: "was caused by",
+  causes: "caused",
+};
+
 const IS_DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 /** Describes one change in words, to follow the person's name. */
@@ -291,6 +300,7 @@ export function describe({ field, old_value, new_value }: Pick<Activity, "field"
   if (field === "description") return "edited the description";
   if (field === "attachment") return after ? `attached ${after}` : `deleted the file ${before}`;
   if (field === "waits_for") return after ? `made this wait for ${after}` : `stopped this waiting for ${before}`;
+  if (LINK_WORDS[field]) return after ? `said this ${LINK_WORDS[field]} ${after}` : `removed the link that said this ${LINK_WORDS[field]} ${before}`;
   if (after == null) return `removed the ${name} (was ${before})`;
   if (before == null) return `set the ${name} to ${after}`;
   return `changed the ${name} from ${before} to ${after}`;

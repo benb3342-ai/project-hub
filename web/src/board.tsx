@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { AddWork } from "./add-work";
 import { type FullItem, type Item, type ItemChanges, type State, api } from "./api";
-import { type TypeOption, isLarge, typeChanges } from "./choices";
+import { type Start, isLarge, startChanges } from "./choices";
 import { dragProps, useDropList } from "./drag";
 import { type Filters, activeRules, asksFor, fieldsToMatch, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
 import { ItemIcon, useProject } from "./project";
-import { Link, withItem } from "./router";
+import { Link, navigate, withItem } from "./router";
 import { sprintName } from "./sprints";
 import { Avatar, PriorityIcon, formatShortDate, today } from "./ui";
 
@@ -67,7 +67,7 @@ export function Board() {
   const newSprint = sprintForNewWork();
 
   /** Says whether it worked. */
-  async function add(state: State, lane: Lane, title: string, type: TypeOption): Promise<boolean> {
+  async function add(state: State, lane: Lane, title: string, start: Start): Promise<boolean> {
     const matching = fieldsToMatch(filters, account, project);
     let isAdded = false;
     await attempt(async () => {
@@ -77,11 +77,13 @@ export function Board() {
         parent_id: matching.parent_id ?? lane.epicId ?? null,
         ...(newSprint ? { sprint_id: newSprint.id } : teams.length === 1 && { team_id: teams[0] }),
         title,
-        ...typeChanges(type),
+        ...startChanges(start),
         state_id: state.id,
       });
       setAdded({ item, filters, scope });
       isAdded = true;
+      // A template has gaps to fill in.
+      if (start.template) navigate(withItem(item.key));
     });
     return isAdded;
   }
@@ -181,7 +183,7 @@ export function Board() {
                     state={state}
                     lane={lane}
                     sprint={newSprint && sprintName(newSprint, project)}
-                    onAdd={(title, type) => add(state, lane, title, type)}
+                    onAdd={(title, start) => add(state, lane, title, start)}
                   />
                 ))}
               </div>
@@ -220,7 +222,7 @@ function Column(props: {
   lane: Lane;
   /** The name of the sprint that added work goes into, if any. */
   sprint?: string;
-  onAdd: (title: string, type: TypeOption) => Promise<boolean>;
+  onAdd: (title: string, start: Start) => Promise<boolean>;
 }) {
   const { state, lane } = props;
   const { items: everything, move, canEdit } = useProject();

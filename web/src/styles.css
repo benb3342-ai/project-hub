@@ -115,6 +115,7 @@ main { overflow: auto; padding: 20px 24px; min-width: 0; display: flex; flex-dir
 .page.narrow { max-width: 720px; }
 .page section, .page fieldset section { margin-top: 28px; }
 .page section > h2, .narrow h2 { margin: 24px 0 10px; }
+.page dialog > h2 { margin: 0 0 14px; }
 
 .project-header { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
 .tabs { display: flex; gap: 4px; }
@@ -551,7 +552,18 @@ th, td { text-align: left; padding: 4px 24px 4px 0; border-bottom: 1px solid var
 .currency { margin-top: 16px; align-items: center; }
 .linked li { display: flex; align-items: center; }
 .linked .row { flex: 1; min-width: 0; }
-.linked + select { margin-top: 8px; width: 100%; }
+.link-group h4 { margin: 10px 0 4px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.add-link { display: flex; gap: 8px; margin-top: 8px; }
+.add-link select:last-child { flex: 1; min-width: 0; }
+.actions { display: flex; flex-direction: column; }
+.actions button { text-align: left; color: var(--ink); }
+.details-dialog { width: min(680px, calc(100vw - 32px)); }
+.details-dialog fieldset { display: flex; flex-direction: column; gap: 8px; }
+.details-dialog fieldset p { margin: 0; }
+.details-dialog .properties { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
+.details-dialog .field { min-width: 0; }
+.details-dialog .pair select { max-width: 100%; }
+.short-number { width: 70px; }
 .time-form input[name="hours"] { flex: 0 1 90px; min-width: 80px; }
 legend { font-weight: 600; padding: 0; }
 

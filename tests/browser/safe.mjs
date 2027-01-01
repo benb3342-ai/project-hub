@@ -79,7 +79,7 @@ await walkthrough("safe", 18084, async ({ page, address, picture }) => {
   // The Wi-Fi needs a room that isn't ready until the sprint after, which the board points out.
   await note("Guest Wi-Fi").click();
   const panel = page.locator(".panel");
-  await panel.getByLabel("Add work this waits for").selectOption({ label: "OM-1 Move the server room" });
+  await panel.getByLabel("Work to link to").selectOption({ label: "OM-1 Move the server room" });
   await panel.locator(".linked").getByText("Move the server room").waitFor();
   await page.keyboard.press("Escape");
   await panel.waitFor({ state: "detached" });

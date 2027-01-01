@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::items::{History, apply_changes, project_of_item, record};
+use super::items::{History, apply_changes, key_and_title, project_of_item, record};
 use super::{amount, optional_date, required_text};
 use crate::auth::{Role, User, require_role};
 use crate::calendar::{WorkingWeek, parse_date};
@@ -48,15 +48,6 @@ pub fn milestones(db: &Connection, project_id: i64) -> Result<Vec<Value>> {
 }
 
 // Dependencies
-
-fn key_and_title(db: &Connection, item_id: i64) -> Result<Option<String>> {
-    Ok(db::value(
-        db,
-        "SELECT key || '-' || number || ' ' || title FROM items JOIN projects ON projects.id = project_id
-         WHERE items.id = ?",
-        [item_id],
-    )?)
-}
 
 /// Makes one work item wait for another to finish.
 pub async fn add_dependency(
