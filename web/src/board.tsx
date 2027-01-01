@@ -367,7 +367,7 @@ function Column(props: {
   return (
     <ul className={className} aria-label={state.name} {...listProps}>
       {items.map((item) => (
-        <li key={item.id} data-item={item.id} className={target === item.id ? "drop-before" : ""} {...dragProps(item, canEdit)}>
+        <li key={item.id} data-item={item.id} className={target === item.id ? "drop-before" : ""} {...dragProps(item, canEdit, `${item.key} ${item.title}`)}>
           <Card item={item} look={props.look} facts={props.facts} />
         </li>
       ))}

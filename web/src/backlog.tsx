@@ -140,7 +140,7 @@ function Section(props: Choosing & {
       <ul className={`rows ${target === null ? "drop-end" : ""}`} {...listProps}>
         {items.length === 0 && <li className="muted empty-row">{props.empty}</li>}
         {items.map((item) => (
-          <li key={item.id} data-item={item.id} className={target === item.id ? "drop-before" : ""} {...dragProps(item, canEdit)}>
+          <li key={item.id} data-item={item.id} className={target === item.id ? "drop-before" : ""} {...dragProps(item, canEdit, `${item.key} ${item.title}`)}>
             {canEdit && <Tick item={item} isChosen={props.chosen.has(item.id)} choose={props.choose} />}
             <Row item={item} />
           </li>

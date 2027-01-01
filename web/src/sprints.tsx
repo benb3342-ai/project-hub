@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { type Project, type Sprint, api } from "./api";
 import { BurndownChart } from "./burndown";
+import { CapacityScreen } from "./capacity";
 import { useProject } from "./project";
-import { Link } from "./router";
+import { RetrospectiveScreen } from "./retrospective";
+import { Link, navigate } from "./router";
 import { SprintReport } from "./sprint-report";
 import { ConfirmButton, Dialog, Field, Form, formatDate, formatShortDate, textFrom } from "./ui";
 import { PlanningHint, VelocityScreen } from "./velocity";
@@ -20,22 +22,52 @@ export function sprintName(sprint: Sprint, project: Project): string {
 
 export const STATUS_NAMES = { active: "Running", planned: "Planned", completed: "Completed" };
 
-/** The sprints one at a time, or the velocity of them all. */
-export function Sprints({ screen }: { screen: string }) {
-  const { project } = useProject();
-  const isVelocity = screen === "velocity";
+/** The screens about sprints, by what the address calls them. */
+const SCREENS = [
+  { name: "", title: "Each sprint" },
+  { name: "capacity", title: "Capacity" },
+  { name: "retrospective", title: "Retrospective" },
+  { name: "velocity", title: "Velocity" },
+];
+/** Viewers may be from outside the team, so they don't see who is away or what was said. */
+const TEAM_ONLY = ["capacity", "retrospective"];
+
+/** `sprintId` is the sprint that the address names, if any. */
+export function Sprints({ screen, sprintId }: { screen: string; sprintId: number | null }) {
+  const { project, canEdit } = useProject();
+  const screens = SCREENS.filter(({ name }) => canEdit || !TEAM_ONLY.includes(name));
+  const shown = screens.find(({ name }) => name === screen)?.name ?? "";
   return (
     <div className="page">
       <nav className="tabs sprint-screens" aria-label="Sprints">
-        <Link href={`/p/${project.key}/sprints`} aria-current={isVelocity ? undefined : "page"}>
-          Each sprint
-        </Link>
-        <Link href={`/p/${project.key}/sprints/velocity`} aria-current={isVelocity ? "page" : undefined}>
-          Velocity
-        </Link>
+        {screens.map(({ name, title }) => (
+          <Link key={name} href={`/p/${project.key}/sprints${name && `/${name}`}`} aria-current={name === shown ? "page" : undefined}>
+            {title}
+          </Link>
+        ))}
       </nav>
-      {isVelocity ? <VelocityScreen /> : <EachSprint />}
+      {shown === "" && <EachSprint />}
+      {shown === "capacity" && <CapacityScreen sprintId={sprintId} />}
+      {shown === "retrospective" && <RetrospectiveScreen sprintId={sprintId} />}
+      {shown === "velocity" && <VelocityScreen />}
     </div>
+  );
+}
+
+/** Chooses which sprint a screen is about, and puts it in the address so that it can be shared. */
+export function SprintChoice({ sprints, chosen, screen }: { sprints: Sprint[]; chosen: Sprint; screen: string }) {
+  const { project } = useProject();
+  return (
+    <label>
+      Sprint{" "}
+      <select value={chosen.id} onChange={(event) => navigate(`/p/${project.key}/sprints/${screen}/${event.target.value}`)}>
+        {sprints.map((option) => (
+          <option key={option.id} value={option.id}>
+            {sprintName(option, project)}, {STATUS_NAMES[option.status].toLowerCase()}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -86,6 +118,9 @@ function EachSprint() {
                 </button>
               )}
               <button onClick={() => setDialog("edit")}>Edit</button>
+              <Link className="button" href={`/p/${project.key}/sprints/capacity/${sprint.id}`}>
+                Capacity
+              </Link>
               {sprint.status === "planned" && (
                 <ConfirmButton
                   label="Delete sprint"
@@ -94,6 +129,11 @@ function EachSprint() {
                 />
               )}
             </div>
+          )}
+          {canEdit && sprint.status === "completed" && (
+            <Link className="button" href={`/p/${project.key}/sprints/retrospective/${sprint.id}`}>
+              Retrospective
+            </Link>
           )}
           {sprint.status === "planned" ? (
             <>

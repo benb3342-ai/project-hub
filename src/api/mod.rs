@@ -5,6 +5,7 @@ mod admin;
 mod attachments;
 mod backups;
 pub mod bin;
+mod capacity;
 mod checklists;
 mod copy;
 mod details;
@@ -20,6 +21,7 @@ mod notifications;
 mod pages;
 mod projects;
 pub mod repeats;
+mod retrospectives;
 mod safe;
 mod search;
 mod sprints;
@@ -113,6 +115,14 @@ pub fn router(app: App) -> Router {
         .route("/sprints/{id}/burndown", get(sprints::burndown))
         .route("/sprints/{id}/report", get(sprints::report))
         .route("/projects/{id}/velocity", get(sprints::velocity))
+        // Who has time, and retrospectives
+        .route("/projects/{id}/capacity", get(capacity::get))
+        .route("/projects/{id}/days-off", post(capacity::add_days_off))
+        .route("/projects/{id}/days-off/{day_off_id}", delete(capacity::delete_days_off))
+        .route("/teams/{id}/members/{user_id}", patch(capacity::set_time_share))
+        .route("/sprints/{id}/retrospective", get(retrospectives::get).post(retrospectives::add_card))
+        .route("/retro-cards/{id}", patch(retrospectives::update_card).delete(retrospectives::delete_card))
+        .route("/retro-cards/{id}/item", post(retrospectives::create_item))
         // Work items
         .route("/items/by-key/{key}", get(items::get_by_key))
         .route("/items/{id}", patch(items::update).delete(items::delete))

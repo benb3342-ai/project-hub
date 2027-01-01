@@ -139,7 +139,7 @@ function Cell(props: { sprint: Sprint; team: string; items: Item[]; onPlace: (it
       </button>
       <ul aria-label={`${props.team}, ${sprint.name}`}>
         {props.items.map((item) => (
-          <li key={item.id} data-item={item.id} {...dragProps(item, canEdit && sprint.status !== "completed")}>
+          <li key={item.id} data-item={item.id} {...dragProps(item, canEdit && sprint.status !== "completed", `${item.key} ${item.title}`)}>
             <Note item={item} />
           </li>
         ))}
@@ -176,7 +176,7 @@ function Waiting(props: { interval: Interval; items: Item[]; onPlace: (item: Ite
       <ul className={target === undefined ? "" : "drop-here"} aria-label="Features to place" {...listProps}>
         {props.items.length === 0 && <li className="muted">Every feature in {props.interval.name} is in a sprint. Add more here, or from Features.</li>}
         {props.items.map((item) => (
-          <li key={item.id} data-item={item.id} {...dragProps(item, canEdit)}>
+          <li key={item.id} data-item={item.id} {...dragProps(item, canEdit, `${item.key} ${item.title}`)}>
             <Note item={item} />
           </li>
         ))}

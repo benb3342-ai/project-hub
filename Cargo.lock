@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "project-hub"
-version = "1.14.0"
+version = "1.15.0"
 dependencies = [
  "argon2",
  "axum",

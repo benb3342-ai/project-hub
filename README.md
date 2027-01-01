@@ -10,6 +10,8 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Checklists:** tick off things to do and acceptance criteria on a work item. Cards show how many are done.
 - **Copying and moving:** copy a work item, with or without the work inside it, or move it to another project with its comments, files and history. Links to its old number keep working.
 - **Backlog and sprints:** drag work into order, plan it into sprints, and follow a burndown chart. Each sprint's report says what was finished, added late or carried over, and a velocity chart of past sprints helps you plan the next one.
+- **Capacity:** see the hours each person has in a sprint, after their days off and other commitments, against the work they have been given.
+- **Retrospectives:** look back at each sprint on a board of what went well, what didn't, and actions. Turn an action into a work item with one button.
 - **Links:** say that work waits for, relates to, duplicates or was caused by other work. Each link shows on both work items.
 - **Finding things:** search every project's work, wiki pages and comments from one box with Ctrl+K. Filter boards and backlogs by status, person, sprint, dates and more, and save the filters as a view for yourself or the whole project.
 - **Table:** see work as a spreadsheet, choose and sort the columns, and edit in place. Tick several items here or in the backlog to change them together.
@@ -22,7 +24,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Wiki:** pages with pictures, files, version history and links to work items. The editor has formatting buttons and a live preview, so nobody needs to know Markdown.
 - **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
-- **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look.
+- **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity and retrospectives.
 - **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
 - **Backups:** everything in one file, made every night and restored with one command.
 - **Bin:** deleted work items, pages, comments and estimates can be restored for 30 days.
@@ -117,6 +119,8 @@ node tests/browser/board.mjs target/release/project-hub
 node tests/browser/cards.mjs target/release/project-hub
 node tests/browser/calendar.mjs target/release/project-hub
 node tests/browser/reports.mjs target/release/project-hub
+node tests/browser/capacity.mjs target/release/project-hub
+node tests/browser/retrospective.mjs target/release/project-hub
 node tests/browser/wiki.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
