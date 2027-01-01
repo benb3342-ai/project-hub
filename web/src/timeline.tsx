@@ -1,16 +1,20 @@
 // The waterfall view: a bar for each dated work item, with dependencies and milestones.
 
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
-import { type Dependency, type Item, type Milestone, api, messageOf } from "./api";
+import { BaselineMenu, ComparisonSummary, useComparison } from "./baselines";
+import { type Baseline, type Comparison, type CriticalPath, type Dependency, type Item, type Milestone, api, messageOf } from "./api";
 import { MONTH, addDays, dayNumber, fromNumber, weekday } from "./days";
 import { MilestoneForm } from "./milestone-form";
 import { ItemIcon, useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
-import { Problem, formatDate, formatShortDate, today } from "./ui";
+import { Problem, count, formatDate, formatShortDate, today } from "./ui";
+import { holidayOn, hoursOn } from "./working-days";
 
 interface TimelineData {
   dependencies: Dependency[];
   milestones: Milestone[];
+  critical_path: CriticalPath;
+  baselines: Baseline[];
 }
 
 interface Row {
@@ -49,6 +53,9 @@ export function Timeline() {
   const [data, setData] = useState<TimelineData | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [zoom, setZoom] = useState<keyof typeof ZOOMS>("Weeks");
+  const [isCriticalShown, setCriticalShown] = useState(false);
+  const [baselineId, setBaselineId] = useState<number | null>(null);
+  const comparison = useComparison(baselineId, setProblem);
   const [milestone, setMilestone] = useState<Milestone | "new" | null>(null);
 
   // `items` changes whenever the project reloads, which keeps this up to date too.
@@ -64,6 +71,7 @@ export function Timeline() {
     return later && earlier && !later.isSummary && !earlier.isSummary && !isFinished(later.item) && later.start <= earlier.end;
   });
   const clashing = new Set(clashes.map((clash) => clash.item_id));
+  const baseline = data.baselines.find((option) => option.id === baselineId);
   const undated = items.filter((item) => !item.start_date && !item.due_date && !isFinished(item) && !["epic", "feature"].includes(item.type));
 
   return (
@@ -76,9 +84,15 @@ export function Timeline() {
             </button>
           ))}
         </div>
+        <button aria-pressed={isCriticalShown} className={isCriticalShown ? "in-use" : ""} onClick={() => setCriticalShown(!isCriticalShown)}>
+          Critical path
+        </button>
+        <BaselineMenu baselines={data.baselines} chosen={baseline} onChoose={setBaselineId} onChanged={reload} />
         <span className="space" />
         {canEdit && <button onClick={() => setMilestone("new")}>Add milestone</button>}
       </div>
+      <Problem message={problem} />
+      {isCriticalShown && <CriticalNotice path={data.critical_path} hasLinks={data.dependencies.length > 0} />}
       {clashing.size > 0 && (
         <div className="notice" role="status">
           <span>
@@ -99,10 +113,13 @@ export function Timeline() {
           data={data}
           dayWidth={ZOOMS[zoom]}
           clashing={clashing}
+          spare={isCriticalShown ? data.critical_path.spare : null}
+          comparison={baseline ? comparison : null}
           isFinished={isFinished}
           onMilestone={(chosen) => canEdit && setMilestone(chosen)}
         />
       )}
+      {baseline && comparison && <ComparisonSummary baseline={baseline} comparison={comparison} />}
       {canEdit && undated.length > 0 && <Undated items={undated} />}
       {milestone && (
         <MilestoneForm milestone={milestone === "new" ? null : milestone} onClose={() => setMilestone(null)} onSaved={reload} />
@@ -111,17 +128,41 @@ export function Timeline() {
   );
 }
 
+/** Says what decides when the plan ends. */
+function CriticalNotice({ path, hasLinks }: { path: CriticalPath; hasLinks: boolean }) {
+  const critical = Object.values(path.spare).filter((spare) => spare <= 0).length;
+  return (
+    <p className="notice" role="status">
+      {path.end === null ? (
+        "There is no unfinished work with dates, so nothing can delay the plan."
+      ) : (
+        <span>
+          Unfinished work ends on <strong>{formatDate(path.end)}</strong>. {critical === 1 ? "The highlighted work item decides" : `The ${critical} highlighted work items decide`}{" "}
+          that, so any delay there moves the end.{" "}
+          {!hasLinks && "Nothing waits for anything else yet. Link work that does, and the whole chain will show. "}
+          Point at other bars to see how long they can slip.
+        </span>
+      )}
+    </p>
+  );
+}
+
 function Chart(props: {
   rows: Row[];
   data: TimelineData;
   dayWidth: number;
   clashing: Set<number>;
+  /** How many working days each work item can slip, while the critical path is showing. */
+  spare: Record<string, number> | null;
+  comparison: Comparison | null;
   isFinished: (item: Item) => boolean;
   onMilestone: (milestone: Milestone) => void;
 }) {
-  const { rows, data, dayWidth } = props;
+  const { rows, data, dayWidth, spare } = props;
+  const planned = new Map(props.comparison?.items.map((saved) => [saved.item_id, saved]));
+  const isCritical = (id: number) => (spare?.[id] ?? 1) <= 0;
   const { project } = useProject();
-  const dates = [today(), ...rows.flatMap((row) => [row.start, row.end]), ...data.milestones.map((milestone) => milestone.date)].map(dayNumber);
+  const dates = [today(), ...rows.flatMap((row) => [row.start, row.end, ...datesIn(planned.get(row.item.id))]), ...data.milestones.map((milestone) => milestone.date)].map(dayNumber);
   // Start on a Monday, with some space either side.
   const earliest = Math.min(...dates) - 7;
   const first = earliest - weekday(earliest);
@@ -153,11 +194,12 @@ function Chart(props: {
         ? `M${startX} ${startY}H${turn}V${endY}H${endX - 2}`
         : `M${startX} ${startY}H${turn}V${between}H${endX - 10}V${endY}H${endX - 2}`;
     const isClash = props.clashing.has(item_id) && to.start <= from.end;
-    return [{ key: `${waits_for_id} ${item_id}`, path, tip: `M${endX - 6} ${endY - 4}L${endX} ${endY}L${endX - 6} ${endY + 4}z`, isClash }];
+    const look = isClash ? "clash" : isCritical(item_id) && isCritical(waits_for_id) ? "critical" : "";
+    return [{ key: `${waits_for_id} ${item_id}`, path, tip: `M${endX - 6} ${endY - 4}L${endX} ${endY}L${endX - 6} ${endY + 4}z`, look }];
   });
 
   return (
-    <div className="timeline">
+    <div className={`timeline ${spare ? "shows-critical" : ""}`}>
       <div className="timeline-names">
         <div style={{ height: HEADER }} />
         {top > 0 && <div className="timeline-name">Milestones</div>}
@@ -187,14 +229,14 @@ function Chart(props: {
           })}
           <div className="timeline-body" style={{ top: HEADER, height }}>
             {days.map((day) =>
-              project.working_hours[weekday(day)] === 0 ? (
-                <div key={day} className="day-off" style={{ left: (day - first) * dayWidth, width: dayWidth }} />
+              hoursOn(project, day) === 0 ? (
+                <div key={day} className="day-off" title={holidayOn(project, day)?.name} style={{ left: (day - first) * dayWidth, width: dayWidth }} />
               ) : null,
             )}
             <div className="today" title="Today" style={{ left: x(today()) }} />
             <svg width={count * dayWidth} height={height} aria-hidden="true">
               {arrows.map((arrow) => (
-                <g key={arrow.key} className={arrow.isClash ? "clash" : ""}>
+                <g key={arrow.key} className={arrow.look}>
                   <path className="arrow" d={arrow.path} />
                   <path className="arrow-tip" d={arrow.tip} />
                 </g>
@@ -211,6 +253,21 @@ function Chart(props: {
                 <span className="diamond" /> {milestone.name}
               </button>
             ))}
+            {rows.map((row, index) => {
+              const saved = planned.get(row.item.id);
+              return saved ? (
+                <div
+                  key={row.item.id}
+                  className="planned-bar"
+                  title={`Planned: ${formatShortDate(saved.start_date)} to ${formatDate(saved.due_date)}`}
+                  style={{
+                    top: (index + top) * ROW + 30,
+                    left: x(saved.start_date),
+                    width: (dayNumber(saved.due_date) - dayNumber(saved.start_date) + 1) * dayWidth,
+                  }}
+                />
+              ) : null;
+            })}
             {rows.map((row, index) => (
               <Bar
                 key={`${row.item.id} ${row.start} ${row.end}`}
@@ -220,6 +277,7 @@ function Chart(props: {
                 dayWidth={dayWidth}
                 isFinished={props.isFinished(row.item)}
                 isClash={props.clashing.has(row.item.id)}
+                spare={spare?.[row.item.id]}
               />
             ))}
           </div>
@@ -229,8 +287,10 @@ function Chart(props: {
   );
 }
 
+const datesIn = (saved?: { start_date: string; due_date: string }) => (saved ? [saved.start_date, saved.due_date] : []);
+
 /** Drag a bar to move it, or its right-hand end to change how long it lasts. */
-function Bar(props: { row: Row; top: number; left: number; dayWidth: number; isFinished: boolean; isClash: boolean }) {
+function Bar(props: { row: Row; top: number; left: number; dayWidth: number; isFinished: boolean; isClash: boolean; spare: number | undefined }) {
   const { row, dayWidth } = props;
   const { canEdit, attempt } = useProject();
   const [drag, setDrag] = useState<{ from: number; days: number; isResize: boolean } | null>(null);
@@ -260,10 +320,12 @@ function Bar(props: { row: Row; top: number; left: number; dayWidth: number; isF
 
   const start = addDays(row.start, shift);
   const end = addDays(row.end, shift + extra);
-  const words = `${row.item.title}, ${formatShortDate(start)} to ${formatDate(end)}`;
+  const isCritical = props.spare !== undefined && props.spare <= 0;
+  const spareWords = isCritical ? ", on the critical path" : `, can slip ${count(props.spare ?? 0, "working day")}`;
+  const words = `${row.item.title}, ${formatShortDate(start)} to ${formatDate(end)}${props.spare === undefined ? "" : spareWords}`;
   return (
     <button
-      className={`bar ${row.isSummary ? "summary" : ""} ${props.isFinished ? "finished" : ""} ${props.isClash ? "clash" : ""}`}
+      className={`bar ${row.isSummary ? "summary" : ""} ${props.isFinished ? "finished" : ""} ${props.isClash ? "clash" : ""} ${isCritical ? "critical" : ""}`}
       style={{ top: props.top + 7, left: props.left + shift * dayWidth, width: (length + extra) * dayWidth, cursor: canDrag ? "grab" : "pointer" }}
       title={words}
       aria-label={words}
@@ -297,7 +359,8 @@ function Undated({ items }: { items: Item[] }) {
     <section className="undated">
       <h2>Not scheduled ({items.length})</h2>
       <p className="muted">
-        Dates come from each item's hours and the project's working hours, after any work it waits for. Items with no hours get one day.
+        Dates come from each item's hours and the project's working hours, after any work it waits for. They leave out holidays, and the
+        days off of whoever has the work. Items with no hours get one day.
       </p>
       <div className="toolbar">
         <label>

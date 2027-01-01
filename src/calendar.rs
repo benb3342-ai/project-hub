@@ -1,19 +1,29 @@
-//! Working days: turning hours into dates, and moving dates around weekends.
+//! Working days: turning hours into dates, and moving dates around weekends and holidays.
 
-use chrono::{Datelike, Days, Months, NaiveDate};
+use std::collections::BTreeSet;
+
+use chrono::{Datelike, Days, Months, NaiveDate, Weekday};
 
 use crate::error::{Result, internal, invalid};
 
-/// Hours worked on each day of the week, Monday first. At least one is above zero.
-pub struct WorkingWeek([f64; 7]);
+/// When people work: the usual week, and any days that are different.
+#[derive(Clone)]
+pub struct WorkingDays {
+    /// Hours worked on each day of the week, Monday first. At least one is above zero.
+    week: [f64; 7],
+    /// Holidays and days off.
+    off: BTreeSet<NaiveDate>,
+    /// Days off for only half of the day.
+    half_off: BTreeSet<NaiveDate>,
+}
 
 pub fn parse_date(text: &str) -> Option<NaiveDate> {
     // chrono also accepts forms such as 2027-1-5, which wouldn't sort correctly as text.
     if text.len() != 10 { None } else { NaiveDate::parse_from_str(text, "%Y-%m-%d").ok() }
 }
 
-impl WorkingWeek {
-    pub fn new(hours: [f64; 7]) -> Result<WorkingWeek> {
+impl WorkingDays {
+    pub fn new(hours: [f64; 7]) -> Result<WorkingDays> {
         if hours.iter().any(|hours| !(0.0..=24.0).contains(hours)) {
             return Err(invalid("Working hours must be between 0 and 24 for each day."));
         }
@@ -21,21 +31,54 @@ impl WorkingWeek {
         if hours.iter().sum::<f64>() < 1.0 {
             return Err(invalid("The working week needs at least one hour in it."));
         }
-        Ok(WorkingWeek(hours))
+        Ok(WorkingDays { week: hours, off: BTreeSet::new(), half_off: BTreeSet::new() })
     }
 
-    pub fn from_json(text: &str) -> Result<WorkingWeek> {
-        WorkingWeek::new(serde_json::from_str(text).map_err(internal)?)
+    pub fn from_json(text: &str) -> Result<WorkingDays> {
+        WorkingDays::new(serde_json::from_str(text).map_err(internal)?)
     }
 
-    fn hours_on(&self, day: NaiveDate) -> f64 {
-        self.0[day.weekday().num_days_from_monday() as usize]
+    /// Leaves out some days, which both count, or half of each one.
+    pub fn leave_out(&mut self, first: NaiveDate, last: NaiveDate, is_half: bool) {
+        let days = if is_half { &mut self.half_off } else { &mut self.off };
+        days.extend(first.iter_days().take_while(|day| *day <= last));
+    }
+
+    fn usual_hours(&self, day: NaiveDate) -> f64 {
+        self.week[day.weekday().num_days_from_monday() as usize]
+    }
+
+    pub fn hours_on(&self, day: NaiveDate) -> f64 {
+        match self.usual_hours(day) {
+            _ if self.off.contains(&day) => 0.0,
+            hours if self.half_off.contains(&day) => hours / 2.0,
+            hours => hours,
+        }
+    }
+
+    /// How many days people work between two days, which both count.
+    pub fn count(&self, first: NaiveDate, last: NaiveDate) -> i64 {
+        if first > last {
+            return 0;
+        }
+        // Whole weeks are all the same, so this is quick even if someone types the wrong century.
+        let weeks = (last - first).num_days() / 7;
+        let in_a_week = self.week.iter().filter(|hours| **hours > 0.0).count() as i64;
+        let rest = (first + Days::new(weeks as u64 * 7)).iter_days().take_while(|day| *day <= last);
+        let is_usual = |day: &NaiveDate| self.usual_hours(*day) > 0.0;
+        let off = self.off.range(first..=last).filter(|day| is_usual(day)).count();
+        weeks * in_a_week + rest.filter(is_usual).count() as i64 - off as i64
+    }
+
+    /// How many working days later the second day is. It's below zero if it is earlier.
+    pub fn days_later(&self, before: NaiveDate, after: NaiveDate) -> i64 {
+        if after >= before { self.count(next(before), after) } else { -self.count(next(after), before) }
     }
 
     /// The length of a typical working day, used to turn hours into day rates.
     pub fn average_day(&self) -> f64 {
-        let working_days = self.0.iter().filter(|hours| **hours > 0.0).count();
-        self.0.iter().sum::<f64>() / working_days as f64
+        let working_days = self.week.iter().filter(|hours| **hours > 0.0).count();
+        self.week.iter().sum::<f64>() / working_days as f64
     }
 
     /// The day itself if people work then, or the next one they do.
@@ -74,10 +117,8 @@ impl WorkingWeek {
 
     /// Moves work to a new start, keeping the same number of working days.
     pub fn finish_after_move(&self, old_start: NaiveDate, old_end: NaiveDate, new_start: NaiveDate) -> NaiveDate {
-        let working_days =
-            old_start.iter_days().take_while(|day| *day <= old_end).filter(|day| self.hours_on(*day) > 0.0);
         let mut day = self.on_or_after(new_start);
-        for _ in 1..working_days.count() {
+        for _ in 1..self.count(old_start, old_end) {
             day = self.after(day);
         }
         day
@@ -86,6 +127,50 @@ impl WorkingWeek {
 
 fn next(day: NaiveDate) -> NaiveDate {
     day.checked_add_days(Days::new(1)).unwrap_or(day)
+}
+
+/// The usual bank holidays in England and Wales, in order. One-off ones, such as for a coronation, aren't here.
+pub fn bank_holidays(year: i32) -> Option<Vec<(NaiveDate, &'static str)>> {
+    let date = |month, day| NaiveDate::from_ymd_opt(year, month, day);
+    let monday = |month, place| NaiveDate::from_weekday_of_month_opt(year, month, Weekday::Mon, place);
+    let last_monday = |month| monday(month, 5).or_else(|| monday(month, 4));
+    // A holiday at the weekend moves to the next weekday that isn't one already.
+    let on_weekday = |day: NaiveDate, taken: Option<NaiveDate>| {
+        let is_free = |day: &NaiveDate| day.weekday().num_days_from_monday() < 5 && Some(*day) != taken;
+        day.iter_days().find(is_free)
+    };
+    let easter = easter(year)?;
+    // When Christmas Day is a Sunday, Boxing Day keeps its Monday and Christmas Day's holiday is the Tuesday.
+    let boxing_day = date(12, 26)?;
+    let (christmas, boxing_day) = if boxing_day.weekday() == Weekday::Mon {
+        (on_weekday(date(12, 25)?, Some(boxing_day))?, boxing_day)
+    } else {
+        let christmas = on_weekday(date(12, 25)?, None)?;
+        (christmas, on_weekday(boxing_day, Some(christmas))?)
+    };
+    let mut days = vec![
+        (on_weekday(date(1, 1)?, None)?, "New Year's Day"),
+        (easter - Days::new(2), "Good Friday"),
+        (easter + Days::new(1), "Easter Monday"),
+        (monday(5, 1)?, "Early May bank holiday"),
+        (last_monday(5)?, "Spring bank holiday"),
+        (last_monday(8)?, "Summer bank holiday"),
+        (christmas, "Christmas Day"),
+        (boxing_day, "Boxing Day"),
+    ];
+    days.sort();
+    Some(days)
+}
+
+/// Easter Sunday, by the method known as the Anonymous Gregorian algorithm.
+fn easter(year: i32) -> Option<NaiveDate> {
+    let (a, b, c) = (year % 19, year / 100, year % 100);
+    let g = (8 * b + 13) / 25;
+    let h = (19 * a + b - b / 4 - g + 15) % 30;
+    let l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7;
+    let m = (a + 11 * h + 22 * l) / 451;
+    let days = h + l - 7 * m + 114;
+    NaiveDate::from_ymd_opt(year, (days / 31) as u32, (days % 31 + 1) as u32)
 }
 
 /// What repeating work counts in.
@@ -158,8 +243,8 @@ mod tests {
         parse_date(text).unwrap()
     }
 
-    fn week() -> WorkingWeek {
-        WorkingWeek::new([7.5, 7.5, 7.5, 7.5, 7.0, 0.0, 0.0]).unwrap()
+    fn week() -> WorkingDays {
+        WorkingDays::new([7.5, 7.5, 7.5, 7.5, 7.0, 0.0, 0.0]).unwrap()
     }
 
     #[test]
@@ -192,6 +277,36 @@ mod tests {
     }
 
     #[test]
+    fn holidays_and_days_off_are_left_out() {
+        let mut days = week();
+        // Monday is a holiday, and only half of Tuesday is worked.
+        days.leave_out(day("2027-01-04"), day("2027-01-04"), false);
+        days.leave_out(day("2027-01-05"), day("2027-01-05"), true);
+        assert_eq!(days.on_or_after(day("2027-01-02")), day("2027-01-05"));
+        assert_eq!(days.finish(day("2027-01-04"), 7.5), day("2027-01-06"));
+        assert_eq!(days.count(day("2027-01-01"), day("2027-01-08")), 5);
+        assert_eq!(days.count(day("2027-01-01"), day("2027-01-31")), 20);
+        assert_eq!(days.count(day("2027-01-08"), day("2027-01-01")), 0);
+        assert_eq!(days.days_later(day("2027-01-01"), day("2027-01-05")), 1);
+        assert_eq!(days.days_later(day("2027-01-05"), day("2027-01-01")), -1);
+        assert_eq!(days.days_later(day("2027-01-05"), day("2027-01-05")), 0);
+    }
+
+    #[test]
+    fn bank_holidays_move_off_the_weekend() {
+        let found = |year| {
+            bank_holidays(year).unwrap().iter().map(|(day, _)| day.to_string()[5..].to_owned()).collect::<Vec<_>>()
+        };
+        // As listed on gov.uk.
+        assert_eq!(found(2025), ["01-01", "04-18", "04-21", "05-05", "05-26", "08-25", "12-25", "12-26"]);
+        assert_eq!(found(2026), ["01-01", "04-03", "04-06", "05-04", "05-25", "08-31", "12-25", "12-28"]);
+        assert_eq!(found(2027), ["01-01", "03-26", "03-29", "05-03", "05-31", "08-30", "12-27", "12-28"]);
+        // Christmas Day was a Sunday, and so was New Year's Day.
+        assert_eq!(found(2033)[6..], ["12-26", "12-27"]);
+        assert_eq!(found(2023)[0], "01-02");
+    }
+
+    #[test]
     fn repeating_days_keep_their_place_in_the_month() {
         let next = |start: &str, every: u32, unit: Unit, count: usize| {
             let repetition = Repetition { start: day(start), every, unit };
@@ -218,8 +333,8 @@ mod tests {
     #[test]
     fn a_typical_day_leaves_out_the_weekend() {
         assert!((week().average_day() - 7.4).abs() < 1e-9);
-        assert!(WorkingWeek::new([0.0; 7]).is_err());
-        assert!(WorkingWeek::new([25.0; 7]).is_err());
-        assert!(WorkingWeek::new([f64::NAN; 7]).is_err());
+        assert!(WorkingDays::new([0.0; 7]).is_err());
+        assert!(WorkingDays::new([25.0; 7]).is_err());
+        assert!(WorkingDays::new([f64::NAN; 7]).is_err());
     }
 }

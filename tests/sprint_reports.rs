@@ -121,10 +121,10 @@ async fn upgrading_keeps_old_velocity_and_works_out_a_running_sprint() {
     let file = elsewhere.0.join("data.db");
     server.app.db().execute("VACUUM INTO ?", [file.to_str().unwrap()]).unwrap();
     // Take the copy back to how version 13 kept it, with the running sprint begun on 15 December.
-    rusqlite::Connection::open(&file)
-        .unwrap()
-        .execute_batch(
-            "DROP TABLE panels;
+    let copy = rusqlite::Connection::open(&file).unwrap();
+    copy.execute_batch(common::BACK_TO_16).unwrap();
+    copy.execute_batch(
+        "DROP TABLE panels;
              DROP TRIGGER item_created;
              DROP TRIGGER item_moved;
              DROP TABLE stays;
@@ -138,8 +138,8 @@ async fn upgrading_keeps_old_velocity_and_works_out_a_running_sprint() {
              INSERT INTO activity (item_id, user_id, field, new_value, created_at)
                  VALUES (4, 1, 'sprint_id', 'Running', '2026-12-20T09:00:00Z');
              PRAGMA user_version = 13;",
-        )
-        .unwrap();
+    )
+    .unwrap();
 
     let upgraded = Server::open(elsewhere);
     let ada = upgraded.sign_in("ada@example.com").await;

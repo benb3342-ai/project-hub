@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use super::timeline::{dependencies, milestones, working_week};
 use super::{optional_date, required_text};
 use crate::auth::{Role, User, require_role};
-use crate::calendar::{WorkingWeek, parse_date};
+use crate::calendar::{WorkingDays, parse_date};
 use crate::error::{Result, conflict, invalid, not_found};
 use crate::{App, db};
 
@@ -92,7 +92,7 @@ impl Interval {
         Ok(Interval { start: start_date(&json!(start))?, ..interval })
     }
 
-    fn steps(&self, week: &WorkingWeek) -> Vec<Step> {
+    fn steps(&self, week: &WorkingDays) -> Vec<Step> {
         let length = Days::new(self.sprint_weeks as u64 * 7);
         let mut start = self.start;
         (1..=self.sprint_count)

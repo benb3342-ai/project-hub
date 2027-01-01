@@ -14,6 +14,14 @@ use tower::ServiceExt;
 
 pub const PASSWORD: &str = "correct horse battery";
 
+/// Takes a copy of today's database back to how version 16 kept it, for tests that upgrade older data.
+/// Add to this whenever a new file in `src/schema` adds something.
+pub const BACK_TO_16: &str = "
+    DROP TABLE holidays;
+    DROP TABLE baseline_items;
+    DROP TABLE baseline_milestones;
+    DROP TABLE baselines;";
+
 /// A data folder that is removed when the test ends.
 pub struct Folder(pub PathBuf);
 

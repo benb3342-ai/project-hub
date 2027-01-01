@@ -1,9 +1,10 @@
-// Settings for the whole installation: people, skills, rates, Git servers and backups.
+// Settings for the whole installation: people, skills, rates, holidays, Git servers and backups.
 
 import { useCallback, useEffect, useState } from "react";
 import { type Account, type Skill, api, messageOf } from "./api";
 import { BackupSettings } from "./backups";
 import { GitServers } from "./git";
+import { Holidays } from "./holidays";
 import { ConfirmButton, Dialog, Field, Form, type InstallationSettings, Problem, textFrom, useMoney } from "./ui";
 
 export function Admin({ account }: { account: Account }) {
@@ -80,6 +81,8 @@ export function Admin({ account }: { account: Account }) {
         </button>
         <CurrencyChoice />
       </section>
+
+      <Holidays />
 
       <GitServers />
 
