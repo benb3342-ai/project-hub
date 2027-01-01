@@ -4,6 +4,8 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { QuickAdd } from "./backlog";
 import { type Comment, type FieldValue, type FullItem, type ItemChanges, type OwnField, type Named, type Priority, api, messageOf } from "./api";
 import { type Start, assignableTo, fieldsFor, parentsFor, sprintsFor, startChanges, startsIn, typeChanges, typeOf, typesIn } from "./choices";
+import { Checklists } from "./checklists";
+import { CopyItem, MoveItem } from "./copy-and-move";
 import { FileList, attachTo } from "./files";
 import { GitLinks } from "./git";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
@@ -11,10 +13,10 @@ import { Links } from "./links";
 import { Markdown, type PageSummary } from "./markdown";
 import { ItemIcon, useProject } from "./project";
 import { RepeatForm, describeRepetition } from "./repeats";
-import { Link, withItem } from "./router";
+import { Link, navigate, withItem } from "./router";
 import { TemplateForm } from "./templates";
 import { TextBox } from "./text-box";
-import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Popover, Problem, describe, formatDate, formatTime, textFrom, today } from "./ui";
+import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Popover, Problem, addressOf, describe, formatDate, formatTime, textFrom, today } from "./ui";
 import { detailsOf } from "./work-details";
 
 /** Descriptions people were part-way through when they closed the panel, by work item. */
@@ -32,9 +34,14 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
   const [skills, setSkills] = useState<Named[]>([]);
   const [pages, setPages] = useState<PageSummary[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
-  const [copying, setCopying] = useState<"template" | "repeat" | null>(null);
+  const [dialog, setDialog] = useState<"copy" | "move" | "template" | "repeat" | null>(null);
 
-  const reload = useCallback(async () => setItem(await api<FullItem>("GET", `/items/by-key/${encodeURIComponent(itemKey)}`)), [itemKey]);
+  const reload = useCallback(async () => {
+    const latest = await api<FullItem>("GET", `/items/by-key/${encodeURIComponent(itemKey)}`);
+    // An old link, or someone has just moved it to another project.
+    if (latest.key !== itemKey) navigate(addressOf(latest.key), true);
+    else setItem(latest);
+  }, [itemKey]);
   const updatedAt = items.find((other) => other.key === itemKey)?.updated_at;
   useEffect(() => {
     reload().catch((cause) => setProblem(messageOf(cause)));
@@ -115,13 +122,13 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
           <Popover label="More">
             {(close) => (
               <div className="actions">
-                {([["template", "Save as a template"], ["repeat", "Make this repeat"]] as const).map(([what, name]) => (
+                {([["copy", "Copy"], ["move", "Move to another project"], ["template", "Save as a template"], ["repeat", "Make this repeat"]] as const).map(([what, name]) => (
                   <button
                     key={what}
                     className="quiet"
                     onClick={() => {
                       close();
-                      setCopying(what);
+                      setDialog(what);
                     }}
                   >
                     {name}
@@ -147,8 +154,10 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         </button>
       </header>
       <Problem message={problem} />
-      {copying === "template" && <TemplateForm name="" details={{ ...detailsOf(item), title: "" }} onClose={() => setCopying(null)} />}
-      {copying === "repeat" && <RepeatForm details={detailsOf(item)} onClose={() => setCopying(null)} />}
+      {dialog === "copy" && <CopyItem item={item} onClose={() => setDialog(null)} />}
+      {dialog === "move" && <MoveItem item={item} onClose={() => setDialog(null)} />}
+      {dialog === "template" && <TemplateForm name="" details={{ ...detailsOf(item), title: "" }} onClose={() => setDialog(null)} />}
+      {dialog === "repeat" && <RepeatForm details={detailsOf(item)} onClose={() => setDialog(null)} />}
       {item.repeat && (
         <p className="muted">
           Created by <Link href={`/p/${project.key}/settings`}>repeating work</Link>. {describeRepetition(item.repeat)}.
@@ -250,6 +259,8 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         }}
       />
 
+      <Checklists item={item} attempt={attempt} />
+
       {(children.length > 0 || (canEdit && childStarts.length > 0)) && (
         <>
           <h3>Contains</h3>
@@ -319,7 +330,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
           <ul className="files">
             {item.pages.map((page) => (
               <li key={page.id}>
-                <Link href={`/p/${project.key}/wiki/${page.id}`}>{page.title}</Link>
+                <Link href={`/p/${page.project_key}/wiki/${page.id}`}>{page.title}</Link>
               </li>
             ))}
           </ul>

@@ -5,6 +5,8 @@ mod admin;
 mod attachments;
 mod backups;
 pub mod bin;
+mod checklists;
+mod copy;
 mod details;
 mod estimates;
 mod export;
@@ -23,6 +25,7 @@ mod search;
 mod sprints;
 mod templates;
 mod timeline;
+mod transfer;
 mod types;
 mod views;
 
@@ -112,6 +115,9 @@ pub fn router(app: App) -> Router {
         .route("/items/by-key/{key}", get(items::get_by_key))
         .route("/items/{id}", patch(items::update).delete(items::delete))
         .route("/items/{id}/move", post(items::move_item))
+        .route("/items/{id}/copy", post(copy::copy))
+        .route("/items/{id}/transfer", post(transfer::transfer))
+        .route("/checklist-lines/{id}", patch(checklists::update).delete(checklists::delete))
         .route("/items/{id}/links/{kind}/{other}", put(links::add).delete(links::remove))
         .route("/items/{id}/comments", post(items::add_comment))
         .route("/comments/{id}", patch(items::edit_comment).delete(items::delete_comment))

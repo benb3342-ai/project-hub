@@ -5,7 +5,7 @@ import { type FieldKind, type OwnField, type WorkType, api } from "./api";
 import { typeKey, typesIn } from "./choices";
 import { useProject } from "./project";
 import { COLOURS, ICONS, TypeIcon } from "./type-icons";
-import { ConfirmButton, Field, Form, Popover, Rename, textFrom } from "./ui";
+import { ConfirmButton, Field, Form, Popover, Rename, linesIn, textFrom } from "./ui";
 
 const LEVEL_NAMES: Record<WorkType["base"], string> = {
   epic: "Large, like an epic",
@@ -161,7 +161,7 @@ export function OwnFields() {
         submit="Add field"
         clearAfter
         onSubmit={async (data) => {
-          await api("POST", `/projects/${project.id}/fields`, { name: textFrom(data, "name"), kind, options: lines(textFrom(data, "options")) });
+          await api("POST", `/projects/${project.id}/fields`, { name: textFrom(data, "name"), kind, options: linesIn(textFrom(data, "options")) });
           await refresh();
         }}
       >
@@ -188,12 +188,6 @@ export function OwnFields() {
     </section>
   );
 }
-
-const lines = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
 
 /** Picks the types of work that show a field. */
 function ShownOn({ field, onChange }: { field: OwnField; onChange: (types: string[]) => void }) {
@@ -262,7 +256,7 @@ function Choices({ field }: { field: OwnField }) {
             submit="Add choices"
             clearAfter
             onSubmit={async (data) => {
-              await api("POST", `/fields/${field.id}/options`, { names: lines(textFrom(data, "names")) });
+              await api("POST", `/fields/${field.id}/options`, { names: linesIn(textFrom(data, "names")) });
               await refresh();
             }}
           >

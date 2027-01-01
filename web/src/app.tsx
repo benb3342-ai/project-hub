@@ -98,7 +98,7 @@ function SignedIn({ account }: { account: Account }) {
       <main>
         {page === "" && <Home hasProjects={projects.length > 0} onCreate={() => setCreating(true)} />}
         {page === "p" && (
-          <ProjectPage key={projectKey} projectKey={projectKey} tab={tab} selected={selected} detail={detail} account={account} onProjectChanged={loadProjects} />
+          <ProjectPage key={projectKey} projectKey={projectKey} tab={tab} selected={selected} detail={detail} account={account} projects={projects} onProjectChanged={loadProjects} />
         )}
         {page === "inbox" && <Inbox unread={unread} />}
         {page === "admin" && account.is_admin && <Admin account={account} />}

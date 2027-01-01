@@ -99,6 +99,13 @@ export function Form(props: {
   );
 }
 
+/** The lines of some text, without blank ones. */
+export const linesIn = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
 export const textFrom = (data: FormData, name: string) => String(data.get(name) ?? "");
 
 export function Dialog({ title, className, onClose, children }: { title: string; className?: string; onClose: () => void; children: ReactNode }) {
@@ -286,6 +293,9 @@ const LINK_WORDS: Record<string, string> = {
   causes: "caused",
 };
 
+/** What the history calls each list of things to tick off. */
+const LIST_WORDS: Record<string, string> = { checklist: "checklist", criteria: "acceptance criteria" };
+
 const IS_DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 /** Describes one change in words, to follow the person's name. */
@@ -295,7 +305,14 @@ export function describe({ field, old_value, new_value }: Pick<Activity, "field"
   const name = isOwn ? field.slice("field:".length) : (FIELD_NAMES[field] ?? field);
   const isDate = field === "start_date" || field === "due_date" || (isOwn && [old_value, new_value].every((value) => !value || IS_DAY.test(value)));
   const [before, after] = [old_value, new_value].map((value) => (isDate && value ? formatDate(value) : value));
-  if (field === "created") return "created this";
+  const [list = "", isTicked] = field.split("_");
+  if (LIST_WORDS[list]) {
+    if (isTicked) return after ? `ticked off “${after}”` : `unticked “${before}”`;
+    if (before == null) return `added ${after?.split("\n").map((line) => `“${line}”`).join(", ")} to the ${LIST_WORDS[list]}`;
+    return after == null ? `removed “${before}” from the ${LIST_WORDS[list]}` : `changed “${before}” to “${after}” in the ${LIST_WORDS[list]}`;
+  }
+  if (field === "project") return `moved this from ${before} to ${after}`;
+  if (field === "created") return after ? `copied this from ${after}` : "created this";
   if (field === "restored") return "restored this from the bin";
   if (field === "description") return "edited the description";
   if (field === "attachment") return after ? `attached ${after}` : `deleted the file ${before}`;

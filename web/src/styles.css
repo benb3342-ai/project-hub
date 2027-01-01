@@ -361,6 +361,26 @@ mark { background: none; color: inherit; font-weight: 700; text-decoration: unde
 .panel .prose { font-size: 14px; line-height: 1.5; }
 .panel .prose > :first-child { margin-top: 0; }
 .panel .comment .prose { margin: 4px 0 0 32px; }
+.checklist progress { width: 90px; height: 6px; position: relative; top: -2px; accent-color: var(--accent); }
+.checklist li { display: flex; gap: 8px; align-items: flex-start; border-radius: 6px; }
+.checklist li:hover { background: var(--sunken); }
+.checklist label { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline; padding: 4px 6px; overflow-wrap: anywhere; }
+.checklist label input { flex: none; position: relative; top: 2px; }
+.checklist label span { min-width: 0; }
+.checklist .done { color: var(--muted); text-decoration: line-through; }
+.checklist :is(form, li) > input { width: 100%; }
+.checklist form { margin-top: 4px; }
+.line-actions { display: flex; flex: none; }
+.line-actions button { padding: 3px 5px; font-size: 12px; }
+@media (hover: hover) {
+  .checklist li:not(:hover, :focus-within) .line-actions { opacity: 0; }
+}
+.start-lists { display: flex; gap: 8px; margin: 8px 0 0 -8px; }
+.ticked-off { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ticked-off svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ticked-off.complete { color: var(--green); }
+.changes { margin: 4px 0 0; padding-left: 20px; list-style: disc; }
+.changes li { margin: 3px 0; overflow-wrap: anywhere; }
 .text-box { display: flex; flex-direction: column; gap: 6px; }
 .text-box .problem { margin: 0; }
 .text-box-tools { display: flex; gap: 8px; align-items: center; font-size: 12px; }

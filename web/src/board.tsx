@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AddWork } from "./add-work";
 import { type FullItem, type Item, type ItemChanges, type State, api } from "./api";
+import { TickedOff } from "./checklists";
 import { type Start, isLarge, startChanges } from "./choices";
 import { dragProps, useDropList } from "./drag";
 import { type Filters, activeRules, asksFor, fieldsToMatch, teamsShown } from "./filter-rules";
@@ -268,6 +269,7 @@ function Card({ item }: { item: Item }) {
           <span className={!finished && item.due_date < today() ? "overdue" : "muted"}>{formatShortDate(item.due_date)}</span>
         )}
         <span className="space" />
+        <TickedOff item={item} />
         {item.points !== null && <span className="points" title={`${item.points} points`}>{item.points}</span>}
         {assignee && <Avatar name={assignee.name} />}
       </span>

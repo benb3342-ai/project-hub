@@ -96,7 +96,9 @@ fn ids(db: &Connection, sql: &str, owner: Option<i64>) -> Result<Vec<i64>> {
 pub async fn list(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
     Ok(Json(db::rows(
         &app.read(),
-        "SELECT id, name, key, description FROM projects
+        "SELECT id, name, key, description,
+                iif(?2, 'admin', (SELECT role FROM memberships WHERE project_id = projects.id AND user_id = ?1)) AS role
+         FROM projects
          WHERE ?2 OR id IN (SELECT project_id FROM memberships WHERE user_id = ?1)
          ORDER BY name COLLATE NOCASE",
         (user.id, user.is_admin),

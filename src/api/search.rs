@@ -39,14 +39,18 @@ pub async fn search(State(app): State<App>, user: User, Query(search): Query<Sea
                        WHERE item_id = items.id AND kind <> 'checkbox'), '')"
         )
     };
+    let checklists = "coalesce((SELECT ' ' || group_concat(text, ', ') FROM checklist_lines
+                       WHERE item_id = items.id), '')";
+    let old_keys = "coalesce((SELECT ' ' || group_concat(projects.key || '-' || number, ' ') FROM old_numbers
+                       JOIN projects ON projects.id = project_id WHERE item_id = items.id), '')";
     let mut items = find.rows(
         &format!(
-            "projects.key || '-' || number || ' ' || items.title || ' ' || items.description || {}",
+            "projects.key || '-' || number || {old_keys} || ' ' || items.title || ' ' || items.description || {} || {checklists}",
             own_fields("text")
         ),
         "items.title",
         &format!(
-            "SELECT projects.key || '-' || number AS key, items.title, type, {LOOK}, items.description || {} AS text,
+            "SELECT projects.key || '-' || number AS key, items.title, type, {LOOK}, items.description || {} || {checklists} AS text,
                 states.name AS state_name, projects.name AS project_name
          FROM live_items AS items JOIN projects ON projects.id = items.project_id JOIN states ON states.id = state_id",
             own_fields("name || ': ' || text")

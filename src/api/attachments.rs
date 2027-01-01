@@ -92,6 +92,43 @@ pub fn stored_names(db: &Connection, holder: Holder) -> Result<Vec<String>> {
     Ok(names)
 }
 
+/// Gives a work item its own copy of each file on another. Returns the old and new id of each, and adds the names
+/// they are saved under to `stored_names`. Use [`remove_files`] on those if the change isn't saved after all.
+pub fn copy_all(
+    app: &App,
+    db: &Connection,
+    user: &User,
+    from: i64,
+    to: i64,
+    stored_names: &mut Vec<String>,
+) -> Result<Vec<(i64, i64)>> {
+    let files: Vec<(i64, String)> = db
+        .prepare_cached("SELECT id, stored_name FROM attachments WHERE item_id = ? ORDER BY id")?
+        .query_map([from], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let folder = app.data_dir.join(db::FILES_FOLDER);
+    let mut ids = Vec::new();
+    for (old, stored_name) in files {
+        let new_name = auth::random_token();
+        let (source, copy) = (folder.join(stored_name), folder.join(&new_name));
+        stored_names.push(new_name.clone());
+        // Files never change, so two names can share one file and take no more space. Some disks can't do that.
+        if std::fs::hard_link(&source, &copy).is_err() {
+            std::fs::copy(&source, &copy)?;
+        }
+        db.execute(
+            &format!(
+                "INSERT INTO attachments (item_id, user_id, name, size, stored_name, created_at)
+                 SELECT ?, ?, name, size, ?, {} FROM attachments WHERE id = ?",
+                db::NOW
+            ),
+            params![to, user.id, new_name, old],
+        )?;
+        ids.push((old, db.last_insert_rowid()));
+    }
+    Ok(ids)
+}
+
 pub fn remove_files(app: &App, stored_names: &[String]) {
     for name in stored_names {
         let _ = std::fs::remove_file(app.data_dir.join(db::FILES_FOLDER).join(name));

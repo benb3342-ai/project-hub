@@ -24,7 +24,7 @@ fn opposite(kind: &str) -> Result<&'static str> {
 }
 
 /// The form a link is stored in, as `schema/11-templates-repeats-links.sql` explains.
-fn stored(id: i64, kind: &str, other: i64) -> Result<(i64, &str, i64)> {
+pub fn stored(id: i64, kind: &str, other: i64) -> Result<(i64, &str, i64)> {
     let opposite = opposite(kind)?;
     Ok(match kind {
         "relates_to" => (id.min(other), kind, id.max(other)),
@@ -34,7 +34,8 @@ fn stored(id: i64, kind: &str, other: i64) -> Result<(i64, &str, i64)> {
 }
 
 /// What a work item is linked to. Each `kind` is how the link reads from this item.
-pub fn links_of(db: &Connection, item_id: i64) -> Result<Vec<Value>> {
+/// Work that has moved to a project the person can't open is left out.
+pub fn links_of(db: &Connection, user: &User, item_id: i64) -> Result<Vec<Value>> {
     Ok(db::rows(
         db,
         "SELECT found.kind, items.id, projects.key || '-' || number AS key, title, type, work_type_id, start_date,
@@ -44,8 +45,10 @@ pub fn links_of(db: &Connection, item_id: i64) -> Result<Vec<Value>> {
                SELECT CASE kind WHEN 'duplicates' THEN 'duplicated_by' WHEN 'caused_by' THEN 'causes' ELSE kind END,
                       item_id FROM links WHERE other_id = ?1) AS found
          JOIN live_items AS items ON items.id = found.id JOIN projects ON projects.id = items.project_id
-         JOIN states ON states.id = state_id ORDER BY items.id",
-        [item_id],
+         JOIN states ON states.id = state_id
+         WHERE ?2 OR items.project_id IN (SELECT project_id FROM memberships WHERE user_id = ?3)
+         ORDER BY items.id",
+        params![item_id, user.is_admin, user.id],
     )?)
 }
 

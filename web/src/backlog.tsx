@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { type FullItem, type Item, type Sprint, api } from "./api";
+import { TickedOff } from "./checklists";
 import { dragProps, useDropList } from "./drag";
 import { type Start, isLarge, startChanges, startOfTitle, startsIn } from "./choices";
 import { Tick, useChosen } from "./choosing";
@@ -173,6 +174,7 @@ function Row({ item }: { item: Item }) {
       <span className="key">{item.key}</span>
       <span className="title">{item.title}</span>
       {parent && <span className="tag parent">{parent.title}</span>}
+      <TickedOff item={item} />
       <PriorityIcon priority={item.priority} />
       <span className="tag">{stateOf(item)?.name}</span>
       {item.points !== null && <span className="points" title={`${item.points} points`}>{item.points}</span>}

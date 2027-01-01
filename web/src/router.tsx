@@ -11,8 +11,10 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-export function navigate(to: string) {
-  window.history.pushState(null, "", to);
+/** Goes to another address. `isCorrection` leaves the one before it out of the browser's history. */
+export function navigate(to: string, isCorrection = false) {
+  if (isCorrection) window.history.replaceState(null, "", to);
+  else window.history.pushState(null, "", to);
   notify();
 }
 
