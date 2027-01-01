@@ -5,6 +5,7 @@ import { isLarge } from "./choices";
 import { Tick, useChosen } from "./choosing";
 import { asksFor, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
+import { ImportButton } from "./import";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
 import { CompleteSprint, STATUS_NAMES, SprintForm, sprintDates, sprintName } from "./sprints";
@@ -37,6 +38,7 @@ export function Backlog() {
       <div className="toolbar">
         {bar}
         {canEdit && <button onClick={() => setCreating(true)}>New sprint</button>}
+        {canEdit && <ImportButton />}
       </div>
       {open.map((sprint, index) => (
         <SprintSection key={sprint.id} sprint={sprint} items={inSprints[index]!} chosen={chosen} choose={choose} />

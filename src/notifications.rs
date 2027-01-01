@@ -2,7 +2,7 @@
 //!
 //! People follow a work item or page once they create it, are assigned it, comment on it,
 //! edit it (pages only) or are mentioned in it. They can also choose to follow or stop.
-//! Nobody is told about things they did themselves.
+//! Nobody is told about things they did themselves, or about work that is imported from a file.
 
 use std::collections::BTreeSet;
 use std::time::Duration;

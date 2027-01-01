@@ -176,10 +176,8 @@ async fn read(app: &App, user: &User, id: i64) -> Result<(Attachment, Vec<u8>)> 
 /// Always sent as a download, so an uploaded web page can't run as part of Project Hub.
 pub async fn download(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<impl IntoResponse> {
     let (file, content) = read(&app, &user, id).await?;
-    let headers = [
-        (CONTENT_TYPE, "application/octet-stream".to_owned()),
-        (CONTENT_DISPOSITION, format!("attachment; filename*=UTF-8''{}", percent_encode(&file.name))),
-    ];
+    let headers =
+        [(CONTENT_TYPE, "application/octet-stream".to_owned()), (CONTENT_DISPOSITION, download_as(&file.name))];
     Ok((headers, content))
 }
 
@@ -218,6 +216,11 @@ pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> 
     };
     remove_files(&app, &[stored_name]);
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Tells the browser to save something as a file with this name.
+pub fn download_as(name: &str) -> String {
+    format!("attachment; filename*=UTF-8''{}", percent_encode(name))
 }
 
 fn percent_encode(text: &str) -> String {

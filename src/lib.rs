@@ -6,6 +6,7 @@
 //! - `db` opens and upgrades the SQLite database.
 //! - `git` reads news from GitHub and Forgejo, and `mentions` spots work item keys and people's names in text.
 //! - `notifications` decides who hears about what.
+//! - `spreadsheet` reads and writes CSV files.
 //! - `backup` saves and restores everything as a single file.
 //! - `web` serves the web interface, which is built into the program.
 
@@ -18,6 +19,7 @@ pub mod error;
 pub mod git;
 pub mod mentions;
 pub mod notifications;
+pub mod spreadsheet;
 pub mod web;
 
 use std::collections::HashMap;

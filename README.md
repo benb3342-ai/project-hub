@@ -16,6 +16,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
 - **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look.
+- **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
 - **Backups:** everything in one file, restored with one command.
 
 ## Install
@@ -101,6 +102,7 @@ node tests/browser/finding.mjs target/release/project-hub
 node tests/browser/table.mjs target/release/project-hub
 node tests/browser/board.mjs target/release/project-hub
 node tests/browser/wiki.mjs target/release/project-hub
+node tests/browser/csv.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once
 ```
 

@@ -4,7 +4,9 @@ import { type FocusEvent, type KeyboardEvent, type ReactNode, useEffect, useRef,
 import type { Item, ItemChanges, ItemType, Named, Priority, Project } from "./api";
 import { LEVEL, assignableTo, parentsFor, sprintsFor } from "./choices";
 import { Tick, useChosen } from "./choosing";
+import { ExportMenu } from "./export";
 import { useFilters } from "./filters";
+import { ImportButton } from "./import";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
 import { sprintName } from "./sprints";
@@ -284,6 +286,8 @@ export function TableView() {
             </ul>
           )}
         </Popover>
+        <ExportMenu items={rows} />
+        {canEdit && <ImportButton />}
       </div>
       <div className="table-scroll work-table" onKeyDown={moveWithArrows}>
         <table aria-label="Work items">

@@ -79,6 +79,11 @@ export function Estimates({ selected }: { selected: string }) {
       <div className="toolbar">
         <span className="muted">Work out the hours, skills and cost before you commit to a piece of work.</span>
         <span className="space" />
+        {estimates.length > 0 && (
+          <a className="button" href={`/api/projects/${project.id}/estimates/export`} download>
+            Export all
+          </a>
+        )}
         <button onClick={() => setCreating(true)}>New estimate</button>
       </div>
       {estimates.length === 0 && <p className="muted">There are no estimates yet.</p>}
@@ -154,6 +159,11 @@ function EstimateView({ id }: { id: number }) {
         <h2>{estimate.name}</h2>
         <span className="tag">{isDraft ? "Draft" : "Approved"}</span>
         <span className="space" />
+        {estimate.lines.length > 0 && (
+          <a className="button" href={`/api/estimates/${id}/export`} download>
+            Export
+          </a>
+        )}
         {isDraft && <button onClick={() => setDialog("details")}>Edit details</button>}
         {isDraft && estimate.lines.length > 0 && (
           <button onClick={() => attempt(() => api("POST", `/estimates/${id}/refresh-rates`))}>Use current rates</button>
