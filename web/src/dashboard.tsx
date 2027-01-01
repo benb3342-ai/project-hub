@@ -8,15 +8,18 @@ import { PanelForm } from "./panel-form";
 import { PERIODS, PanelContent, panelTitle, settingsOf } from "./panels";
 import { useProject } from "./project";
 import { Link } from "./router";
+import { ReportDocument, StatusReports } from "./status-reports";
 import { MEASURES, TimesChart } from "./times";
 
 const SCREENS = [
   { name: "", title: "Overview" },
   { name: "flow", title: "Cumulative flow" },
   { name: "times", title: "Cycle and lead time" },
+  { name: "status", title: "Status reports" },
 ];
 
-export function DashboardPage({ screen }: { screen: string }) {
+/** `reportId` is the status report that the address names, if any. */
+export function DashboardPage({ screen, reportId }: { screen: string; reportId: number | null }) {
   const { project } = useProject();
   const shown = SCREENS.find(({ name }) => name === screen)?.name ?? "";
   return (
@@ -31,6 +34,7 @@ export function DashboardPage({ screen }: { screen: string }) {
       {shown === "" && <Dashboard />}
       {shown === "flow" && <FlowScreen />}
       {shown === "times" && <TimesScreen />}
+      {shown === "status" && (reportId === null ? <StatusReports /> : <ReportDocument key={reportId} id={reportId} />)}
     </div>
   );
 }

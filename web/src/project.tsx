@@ -194,7 +194,7 @@ export function ProjectPage(props: {
         </nav>
       </header>
       <Problem message={problem} />
-      {tab === "dashboard" && <DashboardPage screen={selected} />}
+      {tab === "dashboard" && <DashboardPage screen={selected} reportId={Number(detail) || null} />}
       {tab === "board" && <Board />}
       {tab === "backlog" && <Backlog />}
       {tab === "table" && <TableView />}

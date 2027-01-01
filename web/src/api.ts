@@ -453,6 +453,40 @@ export interface Capacity {
   days_off: DaysOff[];
 }
 
+export type Health = "on_track" | "at_risk" | "off_track";
+
+export interface StatusReportSummary {
+  id: number;
+  day: string;
+  health: Health;
+  summary: string;
+  created_by_name: string;
+}
+
+/** Work that a status report mentions. The list may be shorter than the count. */
+export interface ReportedWork {
+  count: number;
+  items: { key: string; title: string; due_date: string | null; assignee: string | null }[];
+}
+
+export interface StatusReport extends StatusReportSummary {
+  /** How many days it looks back, and forward. */
+  period: number;
+  risks: string;
+  created_by: number;
+  /** How things were when it was written. */
+  figures: {
+    progress: { total: number; done: number; in_progress: number; added: number };
+    finished: ReportedWork;
+    overdue: ReportedWork;
+    held_up: ReportedWork;
+    coming: ReportedWork;
+    moved: { count: number; items: { key: string; title: string; before: string; now: string }[] };
+    milestones: { name: string; date: string; is_reached: boolean; total: number; done: number }[];
+    plan: { end: string | null; baseline: { name: string; end: string | null; slip: number | null } | null };
+  };
+}
+
 /** Each person's hours for the coming weeks. Every list of hours has one number for each week. */
 export interface Workload {
   /** The Monday that each week starts on. */
@@ -522,7 +556,11 @@ export async function api<T = unknown>(method: Method, path: string, body?: unkn
 
 /** Asks the server to make a file, and saves it under a name. */
 export async function download(path: string, body: unknown, name: string): Promise<void> {
-  const file = await (await request("POST", path, body)).blob();
+  saveFile(await (await request("POST", path, body)).blob(), name);
+}
+
+/** Puts a file in the person's downloads. */
+export function saveFile(file: Blob, name: string) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
   link.download = name;
