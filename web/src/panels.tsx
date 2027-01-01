@@ -6,7 +6,7 @@ import { BurndownChart } from "./burndown";
 import { isLarge, typeKey, typesIn } from "./choices";
 import { addDays } from "./days";
 import { type FilterField, withoutDeletedFields } from "./filter-rules";
-import { useMatching } from "./filters";
+import { useMatching, useSurroundings } from "./filters";
 import { FlowChart } from "./flow";
 import { progressWords, useProgress } from "./milestones";
 import { ItemIcon, useProject } from "./project";
@@ -93,7 +93,7 @@ export function PanelContent({ panel: { kind, settings: chosen } }: { panel: Pan
 }
 
 /** Questions that several panels ask about work. Epics and features only hold other work, so these leave them out. */
-function useWork() {
+export function useWork() {
   const { items, stateOf, account } = useProject();
   const categoryOf = (item: Item): Category | undefined => stateOf(item)?.category;
   const work = items.filter((item) => !isLarge(item));
@@ -197,7 +197,7 @@ function ViewList({ view }: { view: SavedView | undefined }) {
 function ViewRows({ view }: { view: SavedView }) {
   const { project, chooseView } = useProject();
   // Rules about fields that have been deleted would hide everything.
-  const { visible } = useMatching(withoutDeletedFields(view.filters, project));
+  const visible = useMatching(withoutDeletedFields(view.filters, project), useSurroundings());
   const openTable = (
     <Link href={`/p/${project.key}/table`} onClick={() => chooseView(view)}>
       Open in the table
@@ -207,21 +207,22 @@ function ViewRows({ view }: { view: SavedView }) {
 }
 
 /** The first few work items, and how many more there are. */
-function Rows({ items, more }: { items: Item[]; more?: ReactNode }) {
+export function Rows({ items, more, most = MOST_LISTED, showsStatus }: { items: Item[]; more?: ReactNode; most?: number; showsStatus?: boolean }) {
   const { project, stateOf } = useProject();
   const isLate = (item: Item) => item.due_date! < today() && !["done", "cancelled"].includes(stateOf(item)?.category ?? "");
-  const rest = items.length - MOST_LISTED;
+  const rest = items.length - most;
   return (
     <>
       {items.length === 0 && <p className="muted">There is nothing here at the moment.</p>}
       <ul className="rows">
-        {items.slice(0, MOST_LISTED).map((item) => (
+        {items.slice(0, most).map((item) => (
           <li key={item.id}>
             <Link className="row" href={withItem(item.key)}>
               <ItemIcon item={item} />
               <span className="key">{item.key}</span>
               <span className="title">{item.title}</span>
               {item.due_date && <span className={isLate(item) ? "overdue" : "muted"}>{formatShortDate(item.due_date)}</span>}
+              {showsStatus && <span className="muted">{stateOf(item)?.name}</span>}
               <span className="muted person">{project.members.find((member) => member.id === item.assignee_id)?.name ?? "Unassigned"}</span>
             </Link>
           </li>
