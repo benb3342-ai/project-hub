@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use super::attachments::{self, Holder};
 use super::bin::{self, Kind};
 use super::notifications::has_unread;
-use super::page_comments;
 use super::required_text;
+use super::{page_comments, page_drafts};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, conflict, invalid, not_found};
 use crate::mentions::mentioned_numbers;
@@ -98,6 +98,7 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
     )?);
     page["attachments"] = json!(attachments::list(&db, Holder::Page(id))?);
     page["comments"] = json!(page_comments::list(&db, id)?);
+    page["draft"] = json!(page_drafts::of(&db, id, &user)?);
     page["followers"] = json!(notifications::followers(&db, Subject::Page(id))?);
     page["is_unread"] = json!(has_unread(&db, &user, Subject::Page(id))?);
     Ok(Json(page))
@@ -143,9 +144,7 @@ pub async fn update(
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })?;
     if version != changes.version {
-        return Err(conflict(
-            "Someone else changed this page while you were editing. Copy your text, then reload the page to see theirs.",
-        ));
+        return Err(conflict("Someone else changed this page while you were editing."));
     }
     if set_parent(&tx, project_id, id, changes.parent_id)? {
         place(&tx, project_id, id, changes.parent_id, None)?;
@@ -154,6 +153,7 @@ pub async fn update(
     if title != old_title || changes.body != old_body {
         save(&tx, &user, id, version + 1, &title, &old_body, &changes.body)?;
     }
+    page_drafts::remove(&tx, id, &user)?;
     tx.commit()?;
     Ok(Json(json!({ "ok": true })))
 }

@@ -13,6 +13,7 @@ export interface Account {
   email: string;
   is_admin: boolean;
   is_active: boolean;
+  is_two_step_on: boolean;
   /** Only sent to administrators, in the list of people. */
   skill_ids?: number[];
 }

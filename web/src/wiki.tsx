@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { type Attachment, type Named, api, messageOf } from "./api";
+import { type ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, type Attachment, type Named, api, messageOf } from "./api";
 import { FileList, attachTo } from "./files";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Markdown, type PageSummary } from "./markdown";
 import { type PageComment, PageComments } from "./page-comments";
+import { type DraftStatus, type SavedDraft, usePageDraft } from "./page-draft";
 import { PageEditor } from "./page-editor";
 import { PageChanges, type PageVersion } from "./page-changes";
 import { PageContents } from "./page-contents";
@@ -20,18 +21,18 @@ interface Page extends PageSummary {
   attachments: Attachment[];
   followers: Named[];
   comments: PageComment[];
+  /** What this person has written and not saved. */
+  draft: SavedDraft | null;
   is_unread: boolean;
   versions: PageVersion[];
 }
 
-/** Pages people were part-way through editing when they went to another screen, by page. */
-const drafts = new Map<number, Draft>();
-
-interface Draft {
-  text: string;
-  /** The version they started from, so that nobody else's changes are replaced. */
-  version: number;
-}
+const DRAFT_WORDS: Record<DraftStatus, string> = {
+  unchanged: "Your draft saves itself as you type. Nobody else sees it until you save the page.",
+  waiting: "Saving your draft…",
+  saved: "Your draft is saved. Nobody else sees it until you save the page.",
+  failed: "Your draft couldn't be saved. Trying again shortly.",
+};
 
 export function Wiki({ selected }: { selected: string }) {
   const { project, canEdit } = useProject();
@@ -137,9 +138,11 @@ export function Wiki({ selected }: { selected: string }) {
   );
 }
 
-function ParentChoice({ pages, value, not }: { pages: PageSummary[]; value: number | null; not?: number }) {
+/** Which page another goes under. Leave `onChange` out to read it from the form instead. */
+function ParentChoice({ pages, value, not, onChange }: { pages: PageSummary[]; value: number | null; not?: number; onChange?: (id: number | null) => void }) {
+  const given = onChange ? { value: value ?? "", onChange: (event: ChangeEvent<HTMLSelectElement>) => onChange(Number(event.target.value) || null) } : { defaultValue: value ?? "" };
   return (
-    <select name="parent_id" defaultValue={value ?? ""}>
+    <select name="parent_id" {...given}>
       <option value="">Top level</option>
       {pages
         .filter((page) => page.id !== not)
@@ -155,11 +158,12 @@ function ParentChoice({ pages, value, not }: { pages: PageSummary[]; value: numb
 function PageView({ id, pages, moves, onChanged }: { id: number; pages: PageSummary[]; moves: number; onChanged: () => Promise<void> }) {
   const { project, account, canEdit, isAdmin } = useProject();
   const [page, setPage] = useState<Page | null>(null);
-  const [draft, setDraft] = useState(drafts.get(id) ?? null);
-  const editing = draft !== null;
+  const writing = usePageDraft(id, account.id);
+  const { draft } = writing;
+  const [isDiscarding, setDiscarding] = useState(false);
   const [old, setOld] = useState<{ version: number; title: string; body: string } | null>(null);
-  /** The later of two versions being compared. */
-  const [compared, setCompared] = useState<number | null>(null);
+  /** Two versions being compared. */
+  const [compared, setCompared] = useState<[number, number] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [isTemplating, setTemplating] = useState(false);
   const text = useRef<HTMLDivElement>(null);
@@ -172,52 +176,91 @@ function PageView({ id, pages, moves, onChanged }: { id: number; pages: PageSumm
     if (isUnread) void markRead({ page_id: id }).catch(() => {});
   }, [id, isUnread]);
 
-  // Ask before closing the tab part-way through an edit.
-  useEffect(() => {
-    if (!editing) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [editing]);
-
   if (!page) return <Problem message={problem} />;
-
-  function keep(next: Draft | null) {
-    setDraft(next);
-    if (next) drafts.set(id, next);
-    else drafts.delete(id);
-  }
+  const changes = compared && <PageChanges pageId={id} versions={page.versions} first={compared} onClose={() => setCompared(null)} />;
 
   async function save(version: number, fields: { title: string; body: string; parent_id: number | null }) {
     await api("PATCH", `/pages/${id}`, { ...fields, version });
     await Promise.all([reload(), onChanged()]);
   }
 
+  function edit() {
+    const { title, body, parent_id, version } = page!.draft ?? page!;
+    writing.start({ title, body, parent_id, version });
+  }
+
+  async function discard() {
+    await writing.pause();
+    await api("DELETE", `/pages/${id}/draft`);
+    writing.close();
+    // Files added along the way stay with the page.
+    await reload();
+  }
+
   if (draft) {
+    const isChanged = draft.body !== page.body || draft.title !== page.title || draft.parent_id !== page.parent_id;
+    const isBehind = page.version > draft.version;
     return (
       <article>
+        {isBehind && (
+          <div className="notice">
+            <p>
+              {page.updated_by_name} changed this page after you started writing. If you save, yours goes in place of theirs, which stays under
+              Versions.
+            </p>
+            <button onClick={() => setCompared([draft.version, page.version])}>See what they changed</button>
+          </div>
+        )}
         <Form
-          submit="Save page"
-          onCancel={() => {
-            keep(null);
-            // Files added along the way stay with the page.
-            void reload().catch(() => {});
-          }}
-          onSubmit={async (data) => {
-            await save(draft.version, { title: textFrom(data, "title"), body: draft.text, parent_id: Number(data.get("parent_id")) || null });
-            keep(null);
+          submit={isBehind ? "Save mine in place of theirs" : "Save page"}
+          onCancel={() => (isChanged ? setDiscarding(true) : void discard().catch((cause) => setProblem(messageOf(cause))))}
+          onSubmit={async () => {
+            await writing.pause();
+            try {
+              await save(isBehind ? page.version : draft.version, draft);
+            } catch (cause) {
+              // Shows what has happened to the page since.
+              if (cause instanceof ApiError && cause.status === 409) await reload();
+              throw cause;
+            }
+            writing.close();
           }}
         >
           <div className="pair">
             <Field label="Title">
-              <input name="title" required maxLength={200} defaultValue={page.title} />
+              <input name="title" required maxLength={200} value={draft.title} onChange={(event) => writing.change({ ...draft, title: event.target.value })} />
             </Field>
             <Field label="Goes under">
-              <ParentChoice pages={pages} value={page.parent_id} not={id} />
+              <ParentChoice
+                pages={pages}
+                value={draft.parent_id}
+                not={id}
+                onChange={(parent_id) => writing.change({ ...draft, parent_id })}
+              />
             </Field>
           </div>
-          <PageEditor text={draft.text} pages={pages} onChange={(text) => keep({ ...draft, text })} onAttach={(file) => attachTo(`/pages/${id}`, file)} />
+          <PageEditor text={draft.body} pages={pages} onChange={(body) => writing.change({ ...draft, body })} onAttach={(file) => attachTo(`/pages/${id}`, file)} />
+          <p className="muted" role="status">
+            {DRAFT_WORDS[writing.status]}
+          </p>
         </Form>
+        <Problem message={problem} />
+        {isDiscarding && (
+          <Dialog title="Throw away your changes?" onClose={() => setDiscarding(false)}>
+            <Form
+              submit="Throw away"
+              cancel="Keep writing"
+              onCancel={() => setDiscarding(false)}
+              onSubmit={async () => {
+                await discard();
+                setDiscarding(false);
+              }}
+            >
+              <p>The page goes back to how it was last saved.</p>
+            </Form>
+          </Dialog>
+        )}
+        {changes}
       </article>
     );
   }
@@ -228,7 +271,7 @@ function PageView({ id, pages, moves, onChanged }: { id: number; pages: PageSumm
         <h2>{page.title}</h2>
         <span className="space" />
         <FollowButton path={`/pages/${id}`} followers={page.followers} accountId={account.id} onChanged={reload} />
-        {canEdit && <button onClick={() => keep({ text: page.body, version: page.version })}>Edit</button>}
+        {canEdit && <button onClick={edit}>{page.draft ? "Carry on writing" : "Edit"}</button>}
         {canEdit && <button onClick={() => setTemplating(true)}>Save as template</button>}
         {isAdmin && (
           <ConfirmButton
@@ -245,6 +288,9 @@ function PageView({ id, pages, moves, onChanged }: { id: number; pages: PageSumm
       <p className="muted">
         Last changed by {page.updated_by_name}, {formatTime(page.updated_at)}
       </p>
+      {canEdit && page.draft && (
+        <p className="notice">You started changing this page on {formatTime(page.draft.saved_at)} and haven't saved it. Only you can see that.</p>
+      )}
       <PageContents text={text} body={page.body} />
       <div ref={text}>{page.body ? <Markdown text={page.body} pages={pages} isPage /> : <p className="muted">This page is empty.</p>}</div>
       {page.attachments.length > 0 && (
@@ -275,7 +321,7 @@ function PageView({ id, pages, moves, onChanged }: { id: number; pages: PageSumm
               </button>{" "}
               {entry.user_name} <time className="muted">{formatTime(entry.created_at)}</time>{" "}
               {entry.version > 1 && (
-                <button className="quiet" aria-label={`What changed in version ${entry.version}`} onClick={() => setCompared(entry.version)}>
+                <button className="quiet" aria-label={`What changed in version ${entry.version}`} onClick={() => setCompared([entry.version - 1, entry.version])}>
                   What changed
                 </button>
               )}
@@ -283,7 +329,7 @@ function PageView({ id, pages, moves, onChanged }: { id: number; pages: PageSumm
           ))}
         </ul>
       </details>
-      {compared && <PageChanges pageId={id} versions={page.versions} latest={compared} onClose={() => setCompared(null)} />}
+      {changes}
       {old && (
         <Dialog title={`Version ${old.version}: ${old.title}`} onClose={() => setOld(null)}>
           <div className="old-version">

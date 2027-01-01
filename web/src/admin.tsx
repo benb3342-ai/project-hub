@@ -37,6 +37,7 @@ export function Admin({ account }: { account: Account }) {
                 {person.name} <span className="muted">{person.email}</span>
               </span>
               {person.is_admin && <span className="tag">Administrator</span>}
+              {person.is_two_step_on && <span className="tag">Two-step sign-in</span>}
               {!person.is_active && <span className="tag">Turned off</span>}
               <button onClick={() => setEditing(person)}>Edit</button>
             </li>
@@ -182,6 +183,7 @@ function PersonForm(props: { person: Account | null; isSelf: boolean; skills: Sk
       ...(!isSelf && { is_admin: data.has("is_admin") }),
       ...(person && { skill_ids: data.getAll("skill_ids").map(Number) }),
       ...(person && !isSelf && { is_active: data.has("is_active") }),
+      turn_off_two_step: data.has("turn_off_two_step"),
     };
     await (person ? api("PATCH", `/users/${person.id}`, fields) : api("POST", "/users", fields));
     await props.onSaved();
@@ -224,6 +226,11 @@ function PersonForm(props: { person: Account | null; isSelf: boolean; skills: Sk
         {person && !isSelf && (
           <label className="check">
             <input name="is_active" type="checkbox" defaultChecked={person.is_active} /> Can sign in
+          </label>
+        )}
+        {person?.is_two_step_on && !isSelf && (
+          <label className="check">
+            <input name="turn_off_two_step" type="checkbox" /> Turn off two-step sign-in, because they have lost their phone
           </label>
         )}
       </Form>

@@ -38,10 +38,10 @@ export function App() {
   if (problem) return <Problem message={problem} />;
   if (account === undefined) return null;
   if (account === null) return <SignIn onSignedIn={refresh} />;
-  return <SignedIn account={account} />;
+  return <SignedIn account={account} onChanged={refresh} />;
 }
 
-function SignedIn({ account }: { account: Account }) {
+function SignedIn({ account, onChanged }: { account: Account; onChanged: () => Promise<void> }) {
   const { path } = useLocation();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [creating, setCreating] = useState(false);
@@ -108,7 +108,7 @@ function SignedIn({ account }: { account: Account }) {
         {page === "inbox" && <Inbox unread={unread} />}
         {page === "time" && <Time screen={projectKey} projects={projects} />}
         {page === "admin" && account.is_admin && <Admin account={account} />}
-        {page === "account" && <AccountPage account={account} />}
+        {page === "account" && <AccountPage account={account} onChanged={onChanged} />}
       </main>
       {creating && <NewProject onClose={() => setCreating(false)} onCreated={loadProjects} />}
     </div>

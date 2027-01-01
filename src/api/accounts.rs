@@ -12,9 +12,10 @@ use serde_json::{Value, json};
 use super::{in_background, required_text};
 use crate::auth::{self, User};
 use crate::error::{Result, conflict, invalid, not_found, unauthorised};
-use crate::{App, db};
+use crate::{App, db, two_step};
 
-const PUBLIC_COLUMNS: &str = "id, name, email, is_admin, is_active";
+const PUBLIC_COLUMNS: &str = "id, name, email, is_admin, is_active,
+    EXISTS (SELECT 1 FROM two_step WHERE user_id = users.id AND is_on) AS is_two_step_on";
 
 #[derive(Deserialize)]
 pub struct NewUser {
@@ -29,6 +30,9 @@ pub struct NewUser {
 pub struct Credentials {
     email: String,
     password: String,
+    /// From their phone app, or a recovery code. Only for people who have turned on two-step sign-in.
+    #[serde(default)]
+    code: String,
 }
 
 #[derive(Deserialize)]
@@ -45,6 +49,9 @@ pub struct UserChanges {
     is_admin: Option<bool>,
     is_active: Option<bool>,
     skill_ids: Option<Vec<i64>>,
+    /// Lets in someone who has lost their phone.
+    #[serde(default)]
+    turn_off_two_step: bool,
 }
 
 fn clean_email(email: &str) -> Result<String> {
@@ -113,9 +120,22 @@ pub async fn login(State(app): State<App>, Json(given): Json<Credentials>) -> Re
     let Some(id) = id.filter(|_| correct) else {
         return Err(unauthorised("That email address and password don't match."));
     };
+    {
+        let mut db = app.db();
+        let tx = db.transaction()?;
+        if two_step::is_on(&tx, id)? {
+            if given.code.trim().is_empty() {
+                return Ok((AppendHeaders(None), Json(json!({ "needs_code": true }))));
+            }
+            if !two_step::accept_code(&tx, id, &given.code)? && !two_step::accept_recovery_code(&tx, id, &given.code)? {
+                return Err(unauthorised("That code isn't right. Each code works once, so try the next one."));
+            }
+        }
+        tx.commit()?;
+    }
     app.clear_failed_logins(&given.email);
     let cookie = app.start_session(id)?;
-    Ok((AppendHeaders([(SET_COOKIE, cookie)]), Json(json!({ "ok": true }))))
+    Ok((AppendHeaders(Some((SET_COOKIE, cookie))), Json(json!({ "ok": true }))))
 }
 
 pub async fn logout(State(app): State<App>, parts: Parts) -> Result<impl IntoResponse> {
@@ -130,19 +150,24 @@ pub async fn me(State(app): State<App>, user: User) -> Result<Json<Value>> {
     Ok(Json(db::row(&app.read(), &sql, [user.id])?.ok_or_else(|| not_found("Your account"))?))
 }
 
+/// Asks for the password again before changing how someone signs in.
+pub async fn confirm_password(app: &App, user: &User, password: String) -> Result<()> {
+    let limit_name = format!("password check for user {}", user.id);
+    app.count_login_attempt(&limit_name)?;
+    let stored: Option<String> = db::value(&app.db(), "SELECT password_hash FROM users WHERE id = ?", [user.id])?;
+    if !in_background(move || auth::password_matches(&password, stored.as_deref())).await? {
+        return Err(invalid("Your current password isn't right."));
+    }
+    app.clear_failed_logins(&limit_name);
+    Ok(())
+}
+
 pub async fn change_password(
     State(app): State<App>,
     user: User,
     Json(change): Json<PasswordChange>,
 ) -> Result<impl IntoResponse> {
-    let limit_name = format!("password change for user {}", user.id);
-    app.count_login_attempt(&limit_name)?;
-    let stored: Option<String> = db::value(&app.db(), "SELECT password_hash FROM users WHERE id = ?", [user.id])?;
-    let correct = in_background(move || auth::password_matches(&change.current, stored.as_deref())).await?;
-    if !correct {
-        return Err(invalid("Your current password isn't right."));
-    }
-    app.clear_failed_logins(&limit_name);
+    confirm_password(&app, &user, change.current).await?;
     let hash = in_background(move || auth::hash_password(&change.new)).await??;
     {
         let mut db = app.db();
@@ -226,6 +251,12 @@ pub async fn update_user(
     }
     if let Some(hash) = &hash {
         tx.execute("UPDATE users SET password_hash = ? WHERE id = ?", params![hash, id])?;
+    }
+    if changes.turn_off_two_step {
+        if id == user.id {
+            return Err(invalid("Turn off your own two-step sign-in on your account page."));
+        }
+        two_step::turn_off(&tx, id)?;
     }
     if id != user.id && (hash.is_some() || changes.is_active == Some(false)) {
         tx.execute("DELETE FROM sessions WHERE user_id = ?", [id])?;

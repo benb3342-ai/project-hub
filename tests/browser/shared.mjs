@@ -30,7 +30,7 @@ export async function walkthrough(name, port, steps) {
   page.on("pageerror", (error) => faults.push(String(error)));
   page.on("console", (message) => {
     // Browsers log every refused request, such as the first check of who is signed in, or a form with a mistake in it.
-    if (message.type() === "error" && !/status of (401|422)/.test(message.text())) faults.push(message.text());
+    if (message.type() === "error" && !/status of (401|409|422)/.test(message.text())) faults.push(message.text());
   });
   page.on("request", (request) => {
     if (!request.url().startsWith(address)) faults.push(`asked for ${request.url()}`);

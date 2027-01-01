@@ -6,6 +6,8 @@ import { Field, Form, Problem, textFrom } from "./ui";
 export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** What they typed first, while their code is being asked for. */
+  const [given, setGiven] = useState<{ email: string; password: string } | null>(null);
 
   useEffect(() => {
     api<{ needs_setup: boolean }>("GET", "/status").then(
@@ -18,8 +20,33 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
 
   async function submit(data: FormData) {
     const body = { name: textFrom(data, "name"), email: textFrom(data, "email"), password: textFrom(data, "password") };
-    await api("POST", needsSetup ? "/setup" : "/login", body);
-    await onSignedIn();
+    const answer = await api<{ needs_code?: boolean }>("POST", needsSetup ? "/setup" : "/login", body);
+    if (answer.needs_code) setGiven(body);
+    else await onSignedIn();
+  }
+
+  if (given) {
+    return (
+      <div className="sign-in">
+        <img src="/icon.svg" alt="" />
+        <h1>Type your code</h1>
+        <Form
+          key="code"
+          submit="Sign in"
+          cancel="Back"
+          onCancel={() => setGiven(null)}
+          onSubmit={async (data) => {
+            await api("POST", "/login", { ...given, code: textFrom(data, "code") });
+            await onSignedIn();
+          }}
+        >
+          <Field label="Code" hint="Six digits from the app on your phone, or one of your recovery codes.">
+            <input name="code" required maxLength={20} autoFocus autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} />
+          </Field>
+        </Form>
+        <p className="muted">Lost your phone and your recovery codes? An administrator can let you in.</p>
+      </div>
+    );
   }
 
   return (
