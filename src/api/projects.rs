@@ -4,14 +4,15 @@ use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use chrono::Utc;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::required_text;
 use super::types::{COLOURS, check_word};
+use super::{moves, optional_date, project_templates, requests, required_text, rules};
 use crate::auth::{Role, User, require_role};
-use crate::calendar::WorkingDays;
+use crate::calendar::{WorkingDays, parse_date};
 use crate::error::{Result, conflict, internal, invalid, not_found};
 use crate::{App, db};
 
@@ -37,6 +38,11 @@ pub struct NewProject {
     key: String,
     #[serde(default)]
     description: String,
+    /// What to start with, from `project_templates::list`. Leave out for the usual columns and nothing else.
+    template: Option<String>,
+    /// The day to count a template's dates from. Leave out for today.
+    #[serde(default)]
+    starts_on: Value,
 }
 
 #[derive(Deserialize)]
@@ -72,6 +78,8 @@ pub struct StateChanges {
     wip_limit: Option<i64>,
     /// What must be true before work leaves the column, one thing on each line.
     definition_of_done: Option<String>,
+    #[serde(flatten)]
+    limits: moves::Limits,
 }
 
 #[derive(Deserialize)]
@@ -135,15 +143,21 @@ pub async fn create(State(app): State<App>, user: User, Json(new): Json<NewProje
     )?;
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO memberships (project_id, user_id, role) VALUES (?, ?, 'admin')", [id, user.id])?;
-    for (position, (name, category)) in FIRST_STATES.iter().enumerate() {
-        tx.execute(
-            "INSERT INTO states (project_id, name, category, position) VALUES (?, ?, ?, ?)",
-            params![id, name, category, position as i64],
-        )?;
-    }
     tx.execute("INSERT INTO teams (project_id, name) VALUES (?, 'Main team')", [id])?;
     tx.execute("INSERT INTO team_members (team_id, user_id) VALUES (?, ?)", [tx.last_insert_rowid(), user.id])?;
     super::panels::add_first(&tx, id)?;
+    if let Some(template) = &new.template {
+        let starts_on = optional_date(&new.starts_on)?.as_deref().and_then(parse_date);
+        let contents = project_templates::find(&tx, template)?;
+        project_templates::fill(&tx, &user, id, &contents, starts_on.unwrap_or_else(|| Utc::now().date_naive()))?;
+    } else {
+        for (position, (name, category)) in FIRST_STATES.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO states (project_id, name, category, position) VALUES (?, ?, ?, ?)",
+                params![id, name, category, position as i64],
+            )?;
+        }
+    }
     tx.commit()?;
     Ok(Json(json!({ "id": id, "key": key })))
 }
@@ -182,11 +196,16 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
         member["skill_ids"] = json!(ids(&db, skills, member["id"].as_i64())?);
     }
     project["members"] = json!(members);
-    project["states"] = json!(db::rows(
+    let mut states = db::rows(
         &db,
-        "SELECT id, name, category, wip_limit, definition_of_done FROM states WHERE project_id = ? ORDER BY position",
+        "SELECT id, name, category, wip_limit, definition_of_done, comes_from, movers, needs
+         FROM states WHERE project_id = ? ORDER BY position",
         [id],
-    )?);
+    )?;
+    for state in &mut states {
+        moves::unpack(state)?;
+    }
+    project["states"] = json!(states);
     project["labels"] = json!(db::rows(
         &db,
         "SELECT id, name, colour FROM labels WHERE project_id = ? ORDER BY name COLLATE NOCASE",
@@ -205,6 +224,11 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     project["fields"] = json!(super::fields::fields_of(&db, id)?);
     project["templates"] = json!(super::templates::templates_of(&db, id)?);
     project["panels"] = json!(super::panels::panels_of(&db, id)?);
+    // Viewers can't see requests, which may say how to reach people.
+    let waiting = if role >= Role::Member { requests::count_waiting(&db, id)? } else { 0 };
+    project["requests_waiting"] = json!(waiting);
+    let has_form = "SELECT 1 FROM request_forms WHERE project_id = ?1 AND is_open UNION SELECT 1 FROM requests WHERE project_id = ?1";
+    project["has_requests"] = json!(role >= Role::Member && db::exists(&db, has_form, [id])?);
     project["views"] = json!(super::views::views_for(&db, &user, id)?);
     Ok(Json(project))
 }
@@ -377,6 +401,7 @@ pub async fn update_state(
         }
         tx.execute("UPDATE states SET definition_of_done = ? WHERE id = ?", params![definition, id])?;
     }
+    moves::set_limits(&tx, project_id, id, changes.limits)?;
     if let Some(position) = changes.position {
         let mut order = state_ids(&tx, project_id)?;
         order.retain(|other| *other != id);
@@ -395,6 +420,10 @@ pub async fn delete_state(State(app): State<App>, user: User, Path(id): Path<i64
     if db::exists(&tx, "SELECT 1 FROM live_items WHERE state_id = ?", [id])? {
         return Err(conflict("Move the work items out of this column first."));
     }
+    if let Some(rule) = rules::using_column(&tx, project_id, id)? {
+        return Err(conflict(format!("The rule “{rule}” uses this column. Change or delete the rule first.")));
+    }
+    moves::forget_column(&tx, project_id, id)?;
     // Work in the bin moves to the most similar column, in case it is restored.
     // The charts count work that was once in this column as being there too.
     for table in ["items", "stays"] {

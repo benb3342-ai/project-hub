@@ -67,16 +67,30 @@ pub async fn create(
     let mut db = app.db();
     let tx = db.transaction()?;
     require_role(&tx, &user, project_id, Role::Member)?;
-    tx.execute(
+    let id = insert(&tx, &user, project_id, &title, &new.body)?;
+    if let Some(parent) = new.parent_id {
+        put_under(&tx, project_id, id, parent)?;
+    }
+    tx.commit()?;
+    Ok(Json(json!({ "id": id })))
+}
+
+/// Adds a page at the end of the top level, and returns its id.
+pub fn insert(db: &Connection, user: &User, project_id: i64, title: &str, body: &str) -> Result<i64> {
+    db.execute(
         &format!("INSERT INTO pages (project_id, title, updated_by, updated_at) VALUES (?, ?, ?, {})", db::NOW),
         params![project_id, title, user.id],
     )?;
-    let id = tx.last_insert_rowid();
-    set_parent(&tx, project_id, id, new.parent_id)?;
-    place(&tx, project_id, id, new.parent_id, None)?;
-    save(&tx, &user, id, 1, &title, "", &new.body)?;
-    tx.commit()?;
-    Ok(Json(json!({ "id": id })))
+    let id = db.last_insert_rowid();
+    place(db, project_id, id, None, None)?;
+    save(db, user, id, 1, title, "", body)?;
+    Ok(id)
+}
+
+/// Puts a page last under another.
+pub fn put_under(db: &Connection, project_id: i64, id: i64, parent_id: i64) -> Result<()> {
+    set_parent(db, project_id, id, Some(parent_id))?;
+    place(db, project_id, id, Some(parent_id), None)
 }
 
 pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {

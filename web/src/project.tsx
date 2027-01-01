@@ -17,6 +17,7 @@ import { Settings } from "./settings";
 import { Sprints } from "./sprints";
 import { TableView } from "./table";
 import { Timeline } from "./timeline";
+import { Requests } from "./requests";
 import { TypeIcon } from "./type-icons";
 import { Problem } from "./ui";
 import { Wiki } from "./wiki";
@@ -35,6 +36,7 @@ const TABS = [
   ["timeline", "Timeline"],
   ["estimates", "Estimates"],
   ["wiki", "Wiki"],
+  ["requests", "Requests"],
   ["settings", "Settings"],
 ] as const;
 
@@ -185,10 +187,12 @@ export function ProjectPage(props: {
           {TABS.filter(([name]) => {
             // Estimates show rates, so viewers can't open them.
             if (name === "estimates") return value.canEdit;
+            if (name === "requests") return value.project.has_requests || tab === "requests";
             return name !== "planning" || value.project.is_safe_on;
           }).map(([name, title]) => (
             <Link key={name} href={`/p/${projectKey}/${name}`} aria-current={tab === name ? "page" : undefined}>
               {title}
+              {name === "requests" && value.project.requests_waiting > 0 && <span className="count">{value.project.requests_waiting}</span>}
             </Link>
           ))}
         </nav>
@@ -204,6 +208,7 @@ export function ProjectPage(props: {
       {tab === "timeline" && <Timeline screen={selected} />}
       {tab === "estimates" && value.canEdit && <Estimates selected={selected} screen={detail} />}
       {tab === "wiki" && <Wiki selected={selected} />}
+      {tab === "requests" && value.canEdit && <Requests screen={selected} />}
       {tab === "settings" && (selected === "bin" && value.canEdit ? <Bin /> : <Settings onChanged={props.onProjectChanged} />)}
       {itemKey && <ItemPanel key={itemKey} itemKey={itemKey} onClose={() => navigate(withItem(null))} />}
     </Context>

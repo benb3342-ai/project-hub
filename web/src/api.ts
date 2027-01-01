@@ -29,6 +29,86 @@ export interface State extends Named {
   wip_limit: number | null;
   /** What must be true before work leaves the column, one thing on each line. */
   definition_of_done: string;
+  /** The columns that work can come here from. Null means any. */
+  comes_from: number[] | null;
+  /** Who can move work here, as well as project admins. Null means anyone who can change work. */
+  movers: number[] | null;
+  /** What must be filled in before work comes here. moves.tsx names them. */
+  needs: string[];
+}
+
+/** One of a request form's own questions. */
+export interface Question {
+  text: string;
+  is_needed: boolean;
+}
+
+export interface RequestForm {
+  is_open: boolean;
+  /** Whether it works without an account. */
+  is_public: boolean;
+  /** The last part of its address. Null until it is first saved. */
+  token: string | null;
+  intro: string;
+  questions: Question[];
+}
+
+type RequestStatus = "waiting" | "accepted" | "declined";
+
+/** Work that someone outside the project asked for. */
+export interface Request {
+  id: number;
+  title: string;
+  details: string;
+  answers: { question: string; answer: string }[];
+  needed_by: string | null;
+  name: string;
+  contact: string;
+  created_at: string;
+  status: RequestStatus;
+  reason: string;
+  decided_by_name: string | null;
+  item_key: string | null;
+}
+
+/** What whoever asked can see of their request. */
+export interface Progress {
+  token: string;
+  title: string;
+  created_at: string;
+  status: RequestStatus;
+  reason: string;
+  project_name: string;
+  state_name: string | null;
+  category: Category | null;
+}
+
+/** Something a new project can start from. */
+export interface ProjectTemplate {
+  id: string;
+  name: string;
+  description: string;
+  columns: string[];
+  pages: number;
+  work: number;
+  has_dates: boolean;
+  /** Left out for the ready-made ones. */
+  created_by_name?: string;
+  can_delete: boolean;
+}
+
+export type RuleEvent = "created" | "moved" | "started_inside" | "finished_inside";
+
+/** Something that Project Hub does by itself when something else happens. */
+export interface Rule extends Named {
+  event: RuleEvent;
+  /** For "moved", the column the work arrives in. */
+  state_id: number | null;
+  /** The `key` of the type of work it is for, or null for all of them. */
+  type: string | null;
+  changes: { state_id?: number; assignee_id?: number; priority?: Priority; label_id?: number };
+  is_paused: boolean;
+  last_used: string | null;
 }
 
 export interface Label extends Named {
@@ -295,6 +375,9 @@ export interface Project extends ProjectSummary {
   types: WorkType[];
   fields: OwnField[];
   templates: TemplateSummary[];
+  requests_waiting: number;
+  /** Whether to show the screen for requests: the form is open, or someone has used it. */
+  has_requests: boolean;
 }
 
 export interface Item {

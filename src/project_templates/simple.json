@@ -1,0 +1,9 @@
+{
+  "name": "Simple list",
+  "description": "Just three columns: to do, doing and done.",
+  "states": [
+    { "id": 1, "name": "To do", "category": "todo" },
+    { "id": 2, "name": "Doing", "category": "in_progress" },
+    { "id": 3, "name": "Done", "category": "done" }
+  ]
+}

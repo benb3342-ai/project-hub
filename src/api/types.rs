@@ -148,7 +148,12 @@ pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> 
     let mut db = app.db();
     let tx = db.transaction()?;
     let project_id = open(&tx, &user, id)?;
-    replace_shown_on(&tx, project_id, &id.to_string(), &base_of(&tx, project_id, &json!(id))?)?;
+    let base = base_of(&tx, project_id, &json!(id))?;
+    replace_shown_on(&tx, project_id, &id.to_string(), &base)?;
+    tx.execute(
+        "UPDATE rules SET type = ? WHERE type = ? AND project_id = ?",
+        params![base, id.to_string(), project_id],
+    )?;
     tx.execute("DELETE FROM work_types WHERE id = ?", [id])?;
     tx.commit()?;
     Ok(Json(json!({ "ok": true })))

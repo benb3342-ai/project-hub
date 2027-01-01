@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { type Activity, type Priority, api, messageOf } from "./api";
 import { Link } from "./router";
-import { PriorityIcon, Problem, addressOf, describe, formatShortDate, formatTime, today } from "./ui";
+import { PriorityIcon, Problem, addressOf, count, describe, formatShortDate, formatTime, today } from "./ui";
 import { TypeIcon, type TypeLook } from "./type-icons";
 
 interface HomeData {
@@ -15,6 +15,8 @@ interface HomeData {
   })[];
   /** Sent to administrators when the last backup failed. */
   backup_problem: string | null;
+  /** Projects where people have asked for work and nobody has decided yet. */
+  requests: { key: string; name: string; waiting: number }[];
   activity: (Activity & { key: string; title: string })[];
 }
 
@@ -42,6 +44,11 @@ export function Home({ hasProjects, onCreate }: { hasProjects: boolean; onCreate
           </button>
         </section>
       )}
+      {data.requests.map(({ key, name, waiting }) => (
+        <p key={key} className="notice">
+          <Link href={`/p/${key}/requests`}>{count(waiting, "request")}</Link> {waiting === 1 ? "is" : "are"} waiting for an answer in {name}.
+        </p>
+      ))}
       <div className="home-columns">
         <section>
           <h2>Assigned to you</h2>

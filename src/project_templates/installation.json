@@ -1,0 +1,44 @@
+{
+  "name": "Installation on site",
+  "description": "For putting equipment in at a customer's site: a plan with dates from survey to handover, site visits, and pages for the scope and the handover.",
+  "states": [
+    { "id": 1, "name": "To plan", "category": "backlog" },
+    { "id": 2, "name": "Ready", "category": "todo" },
+    { "id": 3, "name": "Under way", "category": "in_progress" },
+    { "id": 4, "name": "Testing", "category": "in_progress" },
+    { "id": 5, "name": "Done", "category": "done" },
+    { "id": 6, "name": "Cancelled", "category": "cancelled" }
+  ],
+  "labels": [
+    { "id": 1, "name": "On site", "colour": "#16a085" },
+    { "id": 2, "name": "Remote", "colour": "#2980b9" },
+    { "id": 3, "name": "Waiting for the customer", "colour": "#d35400" }
+  ],
+  "types": [{ "id": 1, "name": "Site visit", "base": "task", "icon": "pin", "colour": "teal" }],
+  "fields": [{ "id": 1, "name": "Site contact", "kind": "text", "shown_on": ["1"] }],
+  "milestones": [
+    { "id": 1, "name": "Design agreed", "day": 14 },
+    { "id": 2, "name": "Installed", "day": 46 },
+    { "id": 3, "name": "Handed over", "day": 56 }
+  ],
+  "work": [
+    { "id": 1, "title": "Survey and design", "type": "epic", "milestone_id": 1, "start_day": 0, "due_day": 14 },
+    { "id": 2, "parent_id": 1, "title": "Survey the site", "type": "task", "work_type_id": 1, "label_ids": [1], "start_day": 0, "due_day": 1, "checklist": ["Book access", "Photograph the racks and cable routes", "Check power and cooling"] },
+    { "id": 3, "parent_id": 1, "title": "Write the design", "type": "task", "waits_for": [2], "start_day": 2, "due_day": 9 },
+    { "id": 4, "parent_id": 1, "title": "Agree the design with the customer", "type": "task", "waits_for": [3], "start_day": 10, "due_day": 14 },
+    { "id": 5, "title": "Order and prepare", "type": "epic", "start_day": 15, "due_day": 39 },
+    { "id": 6, "parent_id": 5, "title": "Order the equipment", "type": "task", "waits_for": [4], "start_day": 15, "due_day": 16 },
+    { "id": 7, "parent_id": 5, "title": "Set up and test it before delivery", "type": "task", "waits_for": [6], "start_day": 35, "due_day": 39 },
+    { "id": 8, "title": "Install", "type": "epic", "milestone_id": 2, "start_day": 42, "due_day": 46 },
+    { "id": 9, "parent_id": 8, "title": "Fit the equipment", "type": "task", "work_type_id": 1, "label_ids": [1], "waits_for": [7], "start_day": 42, "due_day": 44, "checklist": ["Label both ends of every cable", "Photograph the finished rack"] },
+    { "id": 10, "parent_id": 8, "title": "Test it with the customer", "type": "task", "label_ids": [1], "waits_for": [9], "start_day": 45, "due_day": 46 },
+    { "id": 11, "title": "Hand over", "type": "epic", "milestone_id": 3, "start_day": 49, "due_day": 56 },
+    { "id": 12, "parent_id": 11, "title": "Write the handover pack", "type": "task", "waits_for": [10], "start_day": 49, "due_day": 53 },
+    { "id": 13, "parent_id": 11, "title": "Get the customer's sign-off", "type": "task", "waits_for": [12], "start_day": 56, "due_day": 56 }
+  ],
+  "pages": [
+    { "id": 1, "title": "Scope", "body": "## What we will do\n\n\n## What is left out\n\n\n## What we need from the customer\n\n- Access to the site\n- Someone who can sign the work off\n" },
+    { "id": 2, "title": "Site notes", "body": "## Address and access\n\n\n## Contacts\n\n| Name | Role | Phone |\n| --- | --- | --- |\n|  |  |  |\n\n## Racks, power and cooling\n\n" },
+    { "id": 3, "title": "Handover pack", "body": "## What was installed\n\n\n## How to look after it\n\n\n## Who to call\n\n\n## Signed off by\n\n" }
+  ]
+}

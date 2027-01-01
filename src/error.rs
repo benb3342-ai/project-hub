@@ -42,6 +42,10 @@ pub fn too_many_attempts() -> AppError {
     error(StatusCode::TOO_MANY_REQUESTS, "Too many failed attempts. Try again in 15 minutes.")
 }
 
+pub fn too_busy(message: impl Into<String>) -> AppError {
+    error(StatusCode::TOO_MANY_REQUESTS, message)
+}
+
 /// For faults that are ours, not the person's. The detail goes to the log only.
 pub fn internal(detail: impl std::fmt::Display) -> AppError {
     eprintln!("error: {detail}");

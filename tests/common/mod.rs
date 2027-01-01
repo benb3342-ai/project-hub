@@ -17,6 +17,13 @@ pub const PASSWORD: &str = "correct horse battery";
 /// Takes a copy of today's database back to how version 16 kept it, for tests that upgrade older data.
 /// Add to this whenever a new file in `src/schema` adds something.
 pub const BACK_TO_16: &str = "
+    DROP TABLE request_forms;
+    DROP TABLE requests;
+    DROP TABLE project_templates;
+    DROP TABLE rules;
+    ALTER TABLE states DROP COLUMN comes_from;
+    ALTER TABLE states DROP COLUMN movers;
+    ALTER TABLE states DROP COLUMN needs;
     DROP TABLE page_drafts;
     DROP TABLE two_step;
     DROP TABLE recovery_codes;
@@ -71,7 +78,7 @@ pub struct Server {
 
 /// One person's signed-in browser.
 pub struct Person<'a> {
-    server: &'a Server,
+    pub server: &'a Server,
     pub cookie: String,
 }
 

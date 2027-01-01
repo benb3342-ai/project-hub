@@ -24,15 +24,19 @@ mod home;
 mod import;
 mod items;
 mod links;
+mod moves;
 mod notifications;
 mod page_comments;
 mod page_drafts;
 mod page_templates;
 mod pages;
 mod panels;
+mod project_templates;
 mod projects;
 pub mod repeats;
+mod requests;
 mod retrospectives;
+mod rules;
 mod safe;
 mod search;
 mod sprints;
@@ -47,7 +51,7 @@ mod types;
 mod views;
 mod workload;
 
-pub use items::{History, apply_changes};
+pub use items::{History, apply_changes, move_by_itself};
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Request, State};
@@ -99,6 +103,9 @@ pub fn router(app: App) -> Router {
         .route("/pages/{id}/follow", put(notifications::follow_page).delete(notifications::unfollow_page))
         // Projects
         .route("/projects", get(projects::list).post(projects::create))
+        .route("/project-templates", get(project_templates::list))
+        .route("/project-templates/{id}", delete(project_templates::delete))
+        .route("/projects/{id}/save-as-template", post(project_templates::create))
         // Reading a project uses its key (WEB); everything else uses its number.
         .route("/projects/{id}", get(projects::get_by_key).patch(projects::update))
         .route("/projects/{id}/members/{user_id}", put(projects::set_member).delete(projects::remove_member))
@@ -128,6 +135,8 @@ pub fn router(app: App) -> Router {
         .route("/field-options/{id}", patch(fields::update_option).delete(fields::delete_option))
         // Templates and repeating work
         .route("/projects/{id}/templates", post(templates::create))
+        .route("/projects/{id}/rules", get(rules::list).post(rules::create))
+        .route("/rules/{id}", put(rules::update).patch(rules::pause).delete(rules::delete))
         .route("/templates/{id}", get(templates::get).patch(templates::update).delete(templates::delete))
         .route("/projects/{id}/repeats", get(repeats::list).post(repeats::create))
         .route("/repeats/{id}", patch(repeats::update).delete(repeats::delete))
@@ -234,6 +243,14 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/bin", get(bin::list))
         .route("/bin/{kind}/{id}/restore", post(bin::restore))
         .route("/bin/{kind}/{id}", delete(bin::delete))
+        // Asking a project for work. The ones with a token work without signing in, if the project allows it.
+        .route("/projects/{id}/request-form", get(requests::get_form).put(requests::set_form))
+        .route("/projects/{id}/request-form/address", post(requests::change_address))
+        .route("/projects/{id}/requests", get(requests::list))
+        .route("/requests/{id}/accept", post(requests::accept))
+        .route("/requests/{id}/decline", post(requests::decline))
+        .route("/ask/{token}", get(requests::show).post(requests::ask))
+        .route("/asked/{token}", get(requests::progress))
         // Git
         .route("/git-servers", get(git::list_servers).post(git::create_server))
         .route("/git-servers/{id}", patch(git::update_server).delete(git::delete_server))

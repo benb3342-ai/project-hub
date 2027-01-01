@@ -16,6 +16,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Finding things:** search every project's work, wiki pages and comments from one box with Ctrl+K. Filter boards and backlogs by status, person, sprint, dates and more, and save the filters as a view for yourself or the whole project.
 - **Table:** see work as a spreadsheet, choose and sort the columns, and edit in place. Tick several items here or in the backlog to change them together.
 - **Boards:** Kanban columns you can rename and reorder, grouped by person or epic. Type a title at the bottom of a column to add work there, and set limits to see when a column holds too much. Fold away columns and rows you aren't working on.
+- **Rules:** let Project Hub do the small jobs, such as finishing a story once everything inside it is done, or giving new bugs to one person. Choose which columns work can come from, who can move it, and what must be filled in first.
 - **Cards:** choose what they show, or make them compact for a busy board. Blocked, overdue and urgent cards stand out in colours you choose, and each card says how long it has been in its column. Give a column a definition of done to remind people what must be true before work moves on.
 - **Dashboard:** put the charts and lists that matter on one page for the whole project, such as key numbers, overdue work, a saved view, milestones or the running sprint's burndown.
 - **Status reports:** write one page for a manager. Progress, dates, late work and recent changes are filled in for you, and each report keeps its figures.
@@ -28,6 +29,8 @@ Project planning for small teams, in one program you run on your own server. It 
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
 - **Wiki:** pages with pictures, files, version history and links to work items. Comment on a page or on the words you select, start pages from templates, and drag them into order. Long pages get a contents list, versions show what changed, and a page can hold live lists of work. The editor has formatting buttons and a live preview, so nobody needs to know Markdown. Drafts save themselves as you type.
 - **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
+- **Requests:** give people outside a project a form to ask it for work, with or without an account. Requests wait in a queue to be accepted, and whoever asked can see how theirs is going.
+- **Project templates:** start a project with its columns, labels, rules, pages and work ready made. Use one of ours, or save a project of your own as a template.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
 - **People:** accounts and roles for each project. Two-step sign-in asks for a code from a phone app as well as a password, and works with no internet connection. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity, workload and retrospectives.
 - **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
@@ -137,6 +140,8 @@ node tests/browser/wiki.mjs target/release/project-hub
 node tests/browser/pages.mjs target/release/project-hub
 node tests/browser/reading.mjs target/release/project-hub
 node tests/browser/two-step.mjs target/release/project-hub
+node tests/browser/rules.mjs target/release/project-hub
+node tests/browser/starting.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

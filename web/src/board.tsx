@@ -6,6 +6,7 @@ import { type Start, isLarge, startChanges } from "./choices";
 import { dragProps, useDropList } from "./drag";
 import { type Filters, activeRules, asksFor, fieldsToMatch, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
+import { canMove } from "./moves";
 import { useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
 import { sprintName } from "./sprints";
@@ -260,6 +261,7 @@ export function Board() {
                       lane={lane}
                       look={layout.cards}
                       facts={facts}
+                      isClosed={dragged !== null && !canMove(dragged.state_id, state, project, account.id)}
                       onUnfold={isFolded(state) ? () => foldColumn(state) : undefined}
                       sprint={newSprint && sprintName(newSprint, project)}
                       onAdd={(title, start) => add(state, lane, title, start)}
@@ -343,6 +345,8 @@ function Column(props: {
   lane: Lane;
   look: CardLook;
   facts: Fact[];
+  /** Whether the card being dragged isn't allowed here. */
+  isClosed: boolean;
   /** Only given while the column is folded. It still takes cards that are dropped on it. */
   onUnfold?: () => void;
   /** The name of the sprint that added work goes into, if any. */
@@ -355,7 +359,7 @@ function Column(props: {
   const { target, listProps } = useDropList(items, (item, beforeId) =>
     move(item, beforeId, { state_id: state.id, ...lane.changes }),
   );
-  const className = `column ${target === null ? "drop-end" : ""} ${isOverLimit(state, everything) ? "over-limit" : ""}`;
+  const className = `column ${target === null ? "drop-end" : ""} ${isOverLimit(state, everything) ? "over-limit" : ""} ${props.isClosed ? "closed" : ""}`;
   if (onUnfold) {
     // The button above does the same for people who use the keyboard.
     return (
