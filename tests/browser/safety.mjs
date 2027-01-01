@@ -54,7 +54,8 @@ await walkthrough("safety", 18093, async ({ page, address, picture }) => {
   assert.ok(await paper.getByText("Northern Foods").isVisible());
   const pdf = await page.pdf({ format: "A4", preferCSSPageSize: true });
   if (process.argv[3]) await writeFile(join(process.argv[3], "estimate.pdf"), pdf);
-  assert.equal(pdf.toString("latin1").match(/\/Type\s*\/Page\b/g).length, 2);
+  // It runs onto more pages rather than being cut off. How many depends on the computer's fonts.
+  assert.ok(pdf.toString("latin1").match(/\/Type\s*\/Page\b/g).length > 1);
   await page.emulateMedia({ media: null });
 
   // The reader sees only what was chosen, and the choice is remembered.

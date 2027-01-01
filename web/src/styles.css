@@ -596,6 +596,7 @@ legend { font-weight: 600; padding: 0; }
 .document-details dt { color: var(--muted); font-size: 12px; }
 .document-details dd { margin: 0; overflow-wrap: anywhere; }
 .document .task { min-width: 160px; overflow-wrap: anywhere; }
+.document .number { white-space: nowrap; }
 .document .phase td { padding-top: 18px; font-weight: 600; }
 .document .total :is(th, td) { font-size: 14px; font-weight: 600; color: var(--ink); border-top: 2px solid var(--ink); }
 .document .lines :is(th, td):last-child { padding-right: 0; }
@@ -610,6 +611,8 @@ legend { font-weight: 600; padding: 0; }
   .frame, main { display: block; height: auto; padding: 0; overflow: visible; }
   .page { max-width: none; }
   .document { max-width: none; padding: 0; border: 0; font-size: 12px; }
+  .document .lines :is(th, td) { padding-block: 5px; }
+  .document .lines tr:not(.phase, .total) > * { font-size: 11px; }
   /* Keep each task whole, and each heading with what follows it. */
   tr, .document section > p { break-inside: avoid; }
   .phase, h2 { break-after: avoid; }
