@@ -1,4 +1,4 @@
-//! Reading commits, branches and pull requests from GitHub or Forgejo.
+//! Reading commits, branches, pull requests and build results from GitHub or Forgejo, and creating branches there.
 //!
 //! Project Hub asks the Git server for news; the server never has to reach
 //! Project Hub. Forgejo's API grew out of GitHub's, so one reader suits both.
@@ -22,6 +22,9 @@ const MINUTES_BETWEEN_CHECKS: i64 = 5;
 /// Whatever is left over is picked up by the next check.
 const MAX_BRANCHES_PER_CHECK: usize = 30;
 const MAX_LIST_PAGES: usize = 10;
+const MAX_BUILDS_PER_CHECK: i64 = 30;
+/// Without a token GitHub answers only 60 questions an hour, so ask about fewer builds.
+const MAX_BUILDS_WITHOUT_TOKEN: i64 = 1;
 const MAX_RESPONSE: u64 = 50 * 1024 * 1024;
 
 /// Reasons are written for the person who set up the link.
@@ -40,6 +43,9 @@ pub struct Repository {
     pub token: String,
 }
 
+/// What people see when a token may not read something.
+const NOT_ALLOWED: &str = "The Git server refused access. Check what the access token is allowed to read.";
+
 struct Commit {
     sha: String,
     message: String,
@@ -57,6 +63,8 @@ struct Pull {
     title: String,
     body: String,
     branch: String,
+    /// Its newest commit.
+    head: String,
     author: String,
     status: &'static str,
     merged_at: Option<String>,
@@ -110,22 +118,29 @@ impl Client<'_> {
         Ok(Client { agent, repository })
     }
 
-    /// Reads one address below the repository's own. Also says whether there are more pages.
-    fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<(Value, bool)> {
-        let Repository { kind, address, name, token, .. } = self.repository;
+    /// The full address of something in the repository.
+    fn api(&self, path: &str) -> String {
+        let Repository { kind, address, name, .. } = self.repository;
         let api = match (kind.as_str(), address.as_str()) {
             ("github", "https://github.com") => "https://api.github.com".to_owned(),
             ("github", _) => format!("{address}/api/v3"),
             _ => format!("{address}/api/v1"),
         };
-        let mut request = self
-            .agent
-            .get(format!("{api}/repos/{name}{path}"))
-            .query_pairs(query.iter().copied())
-            .header("Accept", "application/json");
+        format!("{api}/repos/{name}{path}")
+    }
+
+    fn authorization(&self) -> String {
+        let word = if self.repository.kind == "github" { "Bearer" } else { "token" };
+        format!("{word} {}", self.repository.token)
+    }
+
+    /// Reads one address below the repository's own. Also says whether there are more pages.
+    fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<(Value, bool)> {
+        let Repository { address, name, token, .. } = self.repository;
+        let mut request =
+            self.agent.get(self.api(path)).query_pairs(query.iter().copied()).header("Accept", "application/json");
         if !token.is_empty() {
-            let word = if kind == "github" { "Bearer" } else { "token" };
-            request = request.header("Authorization", format!("{word} {token}"));
+            request = request.header("Authorization", self.authorization());
         }
         let mut response = request.call().map_err(|cause| explain(address, &cause))?;
         let header =
@@ -136,7 +151,7 @@ impl Client<'_> {
             403 | 429 if header("x-ratelimit-remaining") == "0" => {
                 return Err("The Git server's hourly limit was reached. An access token raises it.".into());
             }
-            403 => return Err("The Git server refused access. Check what the access token is allowed to read.".into()),
+            403 => return Err(NOT_ALLOWED.into()),
             404 => {
                 return Err(format!(
                     "{name} wasn't found. If it is private, it needs an access token that can read it."
@@ -150,6 +165,24 @@ impl Client<'_> {
         let text = text.map_err(|cause| explain(address, &cause))?;
         let body = serde_json::from_str(&text).map_err(|_| format!("{address} didn't answer like a Git server."))?;
         Ok((body, more))
+    }
+
+    /// Adds something to the repository. `taken` is the answer when it can't be added as it is.
+    fn post(&self, path: &str, body: &Value, taken: &str) -> Result<()> {
+        let request = self.agent.post(self.api(path)).header("Accept", "application/json");
+        let request = request.header("Authorization", self.authorization()).header("Content-Type", "application/json");
+        let address = &self.repository.address;
+        let response = request.send(body.to_string()).map_err(|cause| explain(address, &cause))?;
+        match response.status().as_u16() {
+            200 | 201 => Ok(()),
+            // GitHub also answers 404 to hide what a token can't change.
+            401 | 403 | 404 => Err(format!(
+                "The access token for {} can't create branches. A project admin can give it one that can, in Settings.",
+                self.repository.name
+            )),
+            409 | 422 => Err(taken.into()),
+            status => Err(format!("The Git server answered with error {status}.")),
+        }
     }
 
     /// Reads a list page by page until `enough` says to stop.
@@ -241,6 +274,7 @@ fn read_pull(value: &Value) -> Option<Pull> {
         title: text(&value["title"]),
         body: text(&value["body"]),
         branch: label.rsplit(':').next().unwrap_or_default().to_owned(),
+        head: text(&value["head"]["sha"]),
         author: text(&value["user"]["login"]),
         status: match (value["state"].as_str(), value["draft"].as_bool()) {
             _ if merged_at.is_some() => "merged",
@@ -257,6 +291,91 @@ fn read_pull(value: &Value) -> Option<Pull> {
 pub fn look_up(repository: &Repository) -> Result<String> {
     let (found, _) = Client::new(repository)?.get("", &[])?;
     found["full_name"].as_str().map(str::to_owned).ok_or_else(|| "That address isn't a Git server we know.".into())
+}
+
+/// Creates a branch from the newest commit on the repository's main branch.
+pub fn create_branch(repository: &Repository, name: &str) -> Result<()> {
+    let client = Client::new(repository)?;
+    let (details, _) = client.get("", &[])?;
+    let main_branch = text(&details["default_branch"]);
+    let taken = format!("The Git server didn't accept {name}. There may already be a branch with that name.");
+    if repository.kind == "github" {
+        let (found, _) = client.get(&format!("/git/ref/heads/{main_branch}"), &[])?;
+        let new = json!({ "ref": format!("refs/heads/{name}"), "sha": found["object"]["sha"] });
+        client.post("/git/refs", &new, &taken)
+    } else {
+        client.post("/branches", &json!({ "new_branch_name": name, "old_branch_name": main_branch }), &taken)
+    }
+}
+
+/// One thing that was built or tested, such as "test".
+struct Job {
+    name: String,
+    result: &'static str,
+}
+
+/// Reads GitHub's checks or action runs, which both say how far along they are and how they ended.
+fn read_jobs(list: &Value) -> Vec<Job> {
+    let read = |job: &Value| Job {
+        name: text(&job["name"]),
+        result: match (job["status"].as_str(), job["conclusion"].as_str()) {
+            (Some("completed"), Some("success" | "neutral" | "skipped")) => "passed",
+            (Some("completed"), _) => "failed",
+            _ => "running",
+        },
+    };
+    list.as_array().into_iter().flatten().map(read).collect()
+}
+
+/// Reads the short notes that other programs leave on a commit. Forgejo uses these for its own actions too.
+fn read_statuses(list: &Value) -> Vec<Job> {
+    let read = |note: &Value| Job {
+        name: text(&note["context"]),
+        // GitHub says `state` and Forgejo says `status`.
+        result: match note["state"].as_str().or(note["status"].as_str()) {
+            Some("success" | "warning" | "skipped") => "passed",
+            Some("pending") => "running",
+            _ => "failed",
+        },
+    };
+    list.as_array().into_iter().flatten().map(read).collect()
+}
+
+/// Everything that was built or tested for one commit.
+fn jobs(client: &Client, head: &str) -> Result<Vec<Job>> {
+    let every = [("per_page", "100"), ("limit", "50")];
+    let statuses = || Ok(read_statuses(&client.get(&format!("/commits/{head}/status"), &every)?.0["statuses"]));
+    if client.repository.kind != "github" {
+        return statuses();
+    }
+    let mut jobs = match client.get(&format!("/commits/{head}/check-runs"), &every) {
+        Ok((found, _)) => read_jobs(&found["check_runs"]),
+        // GitHub's fine-grained tokens can't be allowed to read checks, but they can read its own actions.
+        Err(problem) if problem == NOT_ALLOWED => {
+            let query = [("head_sha", head), ("per_page", "100")];
+            return Ok(read_jobs(&client.get("/actions/runs", &query)?.0["workflow_runs"]));
+        }
+        Err(problem) => return Err(problem),
+    };
+    jobs.extend(statuses()?);
+    Ok(jobs)
+}
+
+/// Sums up what was tested, as one result and a few words about it.
+fn sum_up(jobs: &[Job]) -> (Option<&'static str>, String) {
+    let named = |result: &str| -> Vec<&str> {
+        jobs.iter().filter(|job| job.result == result).map(|job| job.name.as_str()).collect()
+    };
+    let (failed, running) = (named("failed"), named("running"));
+    if jobs.is_empty() {
+        (None, String::new())
+    } else if !failed.is_empty() {
+        (Some("failed"), failed.join(", "))
+    } else if !running.is_empty() {
+        (Some("running"), format!("{} of {} finished", jobs.len() - running.len(), jobs.len()))
+    } else {
+        (Some("passed"), if jobs.len() == 1 { jobs[0].name.clone() } else { format!("all {}", jobs.len()) })
+    }
 }
 
 /// Collects whatever is new. `known` holds the branches from last time, with the commit each was at.
@@ -314,9 +433,12 @@ pub async fn keep_checking(app: App) {
 
 fn due(db: &Connection) -> rusqlite::Result<Vec<i64>> {
     // Allow half a minute, so a check that took a few seconds doesn't push the next one back.
-    db.prepare("SELECT id FROM repositories WHERE checked_at IS NULL OR unixepoch('now') - unixepoch(checked_at) >= ?")?
-        .query_map([MINUTES_BETWEEN_CHECKS * 60 - 30], |row| row.get(0))?
-        .collect()
+    db.prepare(
+        "SELECT id FROM repositories WHERE (checked_at IS NULL OR unixepoch('now') - unixepoch(checked_at) >= ?)
+           AND project_id IN (SELECT id FROM projects WHERE archived_at IS NULL AND deleted_at IS NULL)",
+    )?
+    .query_map([MINUTES_BETWEEN_CHECKS * 60 - 30], |row| row.get(0))?
+    .collect()
 }
 
 /// Looks for news from one repository, and notes any problem beside it for people to see.
@@ -335,8 +457,15 @@ pub fn check(app: &App, id: i64) {
 
     let mut db = app.db();
     let problem = match outcome {
-        Ok(news) => match save(&mut db, id, &news) {
-            Ok(()) => None,
+        Ok(news) => match save(&mut db, id, &news, &started) {
+            Ok(()) => {
+                drop(db);
+                if let Err(cause) = check_builds(app, id, &repository) {
+                    eprintln!("error: {cause}");
+                }
+                db = app.db();
+                None
+            }
             Err(cause) => {
                 eprintln!("error: {}", cause.message);
                 Some(cause.message)
@@ -352,6 +481,35 @@ pub fn check(app: &App, id: i64) {
     if let Err(cause) = saved {
         eprintln!("error: {cause}");
     }
+}
+
+/// Asks how the builds are going for each open pull request that is linked to work.
+/// A problem here is noted beside the repository, and doesn't stop the rest of its news.
+fn check_builds(app: &App, id: i64, repository: &Repository) -> rusqlite::Result<()> {
+    let most = if repository.token.is_empty() { MAX_BUILDS_WITHOUT_TOKEN } else { MAX_BUILDS_PER_CHECK };
+    // Those still waiting for a result come first. A finished one can change too, if someone runs it again.
+    let builds: Vec<(String, String)> = app
+        .db()
+        .prepare(
+            "SELECT pull, head FROM builds WHERE repository_id = ?
+             ORDER BY coalesce(result, '') IN ('passed', 'failed'), CAST(pull AS INTEGER) DESC LIMIT ?",
+        )?
+        .query_map(params![id, most], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let read = || -> Result<Vec<_>> {
+        let client = Client::new(repository)?;
+        builds.iter().map(|(pull, head)| Ok((pull, head, sum_up(&jobs(&client, head)?)))).collect()
+    };
+    let found = read();
+    let db = app.db();
+    for (pull, head, (result, detail)) in found.iter().flatten() {
+        db.execute(
+            "UPDATE builds SET result = ?, detail = ? WHERE repository_id = ? AND pull = ? AND head = ?",
+            params![result, detail, id, pull, head],
+        )?;
+    }
+    db.execute("UPDATE repositories SET build_problem = ? WHERE id = ?", params![found.err(), id])?;
+    Ok(())
 }
 
 type Found = (Repository, Vec<Branch>, Option<String>);
@@ -414,7 +572,8 @@ fn link(
     Ok(())
 }
 
-fn save(db: &mut Connection, id: i64, news: &News) -> crate::error::Result<()> {
+/// `started` is when we began to ask, so anything newer than that is left alone.
+fn save(db: &mut Connection, id: i64, news: &News, started: &str) -> crate::error::Result<()> {
     let tx = db.transaction()?;
     let found = tx
         .query_row(
@@ -435,8 +594,11 @@ fn save(db: &mut Connection, id: i64, news: &News) -> crate::error::Result<()> {
         link(&tx, id, project_id, mentioned_numbers(message, &key), &details)?;
     }
 
-    // Branches come and go, so list them afresh.
-    tx.execute("DELETE FROM git_links WHERE repository_id = ? AND kind = 'branch'", [id])?;
+    // Branches come and go, so list them afresh. One that someone created while we were asking stays.
+    tx.execute(
+        "DELETE FROM git_links WHERE repository_id = ? AND kind = 'branch' AND coalesce(happened_at, '') < ?",
+        params![id, started],
+    )?;
     for Branch { name, .. } in &news.branches {
         let details = Link { kind: "branch", reference: name, title: name, author: "", status: None, date: None };
         link(&tx, id, project_id, mentioned_in_branch(name, &key), &details)?;
@@ -473,6 +635,18 @@ fn save(db: &mut Connection, id: i64, news: &News) -> crate::error::Result<()> {
             date: pull.updated_at.as_deref(),
         };
         link(&tx, id, project_id, &main_items | &mentioned_numbers(&pull.body, &key), &details)?;
+
+        // Only what is still open, and linked to work, needs its builds watched.
+        if matches!(pull.status, "open" | "draft") && !pull.head.is_empty() {
+            tx.execute(
+                "INSERT INTO builds (repository_id, pull, head) SELECT ?1, ?2, ?3 WHERE EXISTS
+                     (SELECT 1 FROM git_links WHERE repository_id = ?1 AND kind = 'pull' AND ref = ?2)
+                 ON CONFLICT DO UPDATE SET head = excluded.head, result = NULL, detail = '' WHERE head <> excluded.head",
+                params![id, number, pull.head],
+            )?;
+        } else {
+            tx.execute("DELETE FROM builds WHERE repository_id = ? AND pull = ?", params![id, number])?;
+        }
 
         // Leave work alone if the merge happened before the repository was linked.
         let is_new_merge = pull.merged_at.as_ref().is_some_and(|merged| *merged >= linked_at);

@@ -11,12 +11,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use super::attachments::{self, Holder};
-use super::{items, sprints};
+use super::{items, put_away, sprints};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, forbidden, not_found};
 use crate::{App, db};
 
-const DAYS_TO_KEEP: i64 = 30;
+pub const DAYS_TO_KEEP: i64 = 30;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -107,7 +107,7 @@ pub async fn list(State(app): State<App>, user: User, Path(project_id): Path<i64
                 date(bin.deleted_at, ?4 || ' days') AS kept_until
          FROM (
              SELECT 'item' AS kind, items.id, title, type,
-                    (SELECT name FROM work_types WHERE id = work_type_id) AS type_name, key || '-' || number AS key, deleted_by, deleted_at,
+                    (SELECT name FROM work_types WHERE id = work_type_id) AS type_name, key || '-' || number AS key, items.deleted_by, items.deleted_at,
                     project_id, NULL AS author_id
              FROM items JOIN projects ON projects.id = project_id
              UNION ALL
@@ -241,6 +241,7 @@ pub fn empty(app: &App) -> Result<()> {
                 stored_names.extend(delete_for_good(&tx, kind, id)?);
             }
         }
+        stored_names.extend(put_away::delete_old(&tx, DAYS_TO_KEEP)?);
         tx.commit()?;
     }
     attachments::remove_files(app, &stored_names);

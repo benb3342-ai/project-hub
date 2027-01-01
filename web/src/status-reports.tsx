@@ -10,7 +10,7 @@ import { ConfirmButton, Dialog, Field, Form, Problem, count, formatDate, textFro
 const HEALTHS: Record<Health, string> = { on_track: "On track", at_risk: "At risk", off_track: "Off track" };
 const PERIODS = [7, 14, 30];
 
-function HealthBadge({ health }: { health: Health }) {
+export function HealthBadge({ health }: { health: Health }) {
   return <span className={`health ${health}`}>{HEALTHS[health]}</span>;
 }
 

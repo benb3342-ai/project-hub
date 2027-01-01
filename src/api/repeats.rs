@@ -191,7 +191,8 @@ pub fn create_due(app: &App, today: NaiveDate) {
 
 fn due_by(db: &Connection, today: NaiveDate) -> Result<Vec<i64>> {
     Ok(db
-        .prepare("SELECT id FROM repeats WHERE NOT is_paused AND next_date <= ? ORDER BY next_date, id")?
+        .prepare("SELECT id FROM repeats WHERE NOT is_paused AND next_date <= ?
+                    AND project_id IN (SELECT id FROM projects WHERE archived_at IS NULL AND deleted_at IS NULL) ORDER BY next_date, id")?
         .query_map([today.to_string()], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?)
 }

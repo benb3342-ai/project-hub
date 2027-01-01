@@ -17,6 +17,12 @@ struct Shelf {
     commits: Vec<Value>,
     branches: Vec<Value>,
     pulls: Vec<Value>,
+    /// What was tested, by the rest of its address.
+    builds: std::collections::HashMap<String, Value>,
+    /// Whether the list of branches takes a second to arrive.
+    is_slow: bool,
+    /// Every branch someone asked to create, and where.
+    created: Vec<(String, Value)>,
     /// Every request, so tests can check what was asked for.
     requests: Vec<String>,
 }
@@ -25,12 +31,23 @@ type Shared = Arc<Mutex<Shelf>>;
 
 const TOKEN: &str = "secret-token";
 
-async fn answer(
+type Questions = Query<std::collections::HashMap<String, String>>;
+
+async fn answer(shelf: State<Shared>, path: Path<String>, query: Questions, headers: HeaderMap) -> impl IntoResponse {
+    let is_slow = shelf.lock().unwrap().is_slow && path.ends_with("/branches");
+    let reply = find(shelf, path, query, headers);
+    if is_slow {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    reply
+}
+
+fn find(
     State(shelf): State<Shared>,
     Path(path): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
+    Query(query): Questions,
     headers: HeaderMap,
-) -> impl IntoResponse {
+) -> (StatusCode, HeaderMap, String) {
     let mut shelf = shelf.lock().unwrap();
     let token = headers.get("authorization").and_then(|value| value.to_str().ok()).unwrap_or_default().to_owned();
     shelf.requests.push(format!("{path} {token}"));
@@ -46,6 +63,14 @@ async fn answer(
         "/branches" => shelf.branches.clone(),
         "/pulls" => shelf.pulls.clone(),
         "/commits" => shelf.commits.clone(),
+        "/git/ref/heads/main" => {
+            return (StatusCode::OK, nothing, json!({ "object": { "sha": "aaa" } }).to_string());
+        }
+        other if shelf.builds.contains_key(other) => {
+            let found = shelf.builds[other].clone();
+            let status = if found.is_null() { StatusCode::FORBIDDEN } else { StatusCode::OK };
+            return (status, nothing, found.to_string());
+        }
         _ => return (StatusCode::NOT_FOUND, nothing, json!({}).to_string()),
     };
     // Two to a page, to prove every page is read.
@@ -58,9 +83,22 @@ async fn answer(
     (StatusCode::OK, headers, json!(entries).to_string())
 }
 
+/// Creates a branch, unless the name is taken or the token may only read.
+async fn create(State(shelf): State<Shared>, Path(path): Path<String>, headers: HeaderMap, body: String) -> StatusCode {
+    let new: Value = serde_json::from_str(&body).unwrap();
+    if headers["authorization"].to_str().unwrap().contains("read-only") {
+        return StatusCode::FORBIDDEN;
+    }
+    if body.contains("taken") {
+        return StatusCode::UNPROCESSABLE_ENTITY;
+    }
+    shelf.lock().unwrap().created.push((path, new));
+    StatusCode::CREATED
+}
+
 async fn git_server() -> (String, Shared) {
     let shelf = Shared::default();
-    let router = Router::new().route("/{*path}", axum::routing::get(answer)).with_state(shelf.clone());
+    let router = Router::new().route("/{*path}", axum::routing::get(answer).post(create)).with_state(shelf.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await });
@@ -275,4 +313,132 @@ async fn only_the_right_people_can_change_git_settings() {
     }
     let fields = json!({ "name": "Bad", "kind": "forgejo", "address": "https://a.com", "certificate": "nonsense" });
     assert_eq!(ada.try_call("POST", "/git-servers", fields).await.0, 422);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn branches_can_be_created_from_work_items() {
+    for (kind, path, body) in [
+        (
+            "forgejo",
+            "api/v1/repos/Ada/Rack/branches",
+            json!({ "new_branch_name": "WEB-2-build", "old_branch_name": "main" }),
+        ),
+        ("github", "api/v3/repos/Ada/Rack/git/refs", json!({ "ref": "refs/heads/WEB-2-build", "sha": "aaa" })),
+    ] {
+        let (address, shelf) = git_server().await;
+        let server = Server::new();
+        let ada = server.set_up().await;
+        let git = prepare(&ada, kind, &address).await;
+        ada.add_person("Eve", &json!({ "id": 1 }), "viewer").await;
+        let eve = server.sign_in("eve@example.com").await;
+        let link = json!({ "server_id": git, "name": "Ada/Rack", "token": TOKEN });
+        let id = ada.call("POST", "/projects/1/repositories", link).await["id"].clone();
+        let item = ada.get("/items/by-key/WEB-2").await;
+        let create = format!("/items/{}/branch", item["id"]);
+        let named = |name: &str| json!({ "repository_id": id, "name": name });
+
+        ada.call("POST", &create, named("WEB-2-build")).await;
+        assert_eq!(shelf.lock().unwrap().created, [(path.to_owned(), body)]);
+        let item = ada.get("/items/by-key/WEB-2").await;
+        assert_eq!(item["git"][0]["ref"], "WEB-2-build");
+
+        // The name must lead back to this work item, and be one that Git allows.
+        for (name, why) in [("WEB-1-build", "Keep WEB-2"), ("WEB-2 build", "no spaces"), ("WEB-2-taken", "already")] {
+            ada.refused("POST", &create, named(name), StatusCode::UNPROCESSABLE_ENTITY, why).await;
+        }
+        eve.refused("POST", &create, named("WEB-2-x"), StatusCode::FORBIDDEN, "member").await;
+        // Another project's repository can't be used.
+        let elsewhere = ada.item(&ada.project("OPS").await, json!({ "title": "Other" })).await;
+        let path = format!("/items/{}/branch", elsewhere["id"]);
+        ada.refused("POST", &path, named("OPS-1-x"), StatusCode::NOT_FOUND, "repository").await;
+
+        // A branch created while a check is under way isn't lost when the check finishes.
+        shelf.lock().unwrap().is_slow = true;
+        let check = format!("/repositories/{id}/check");
+        let create_soon = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            ada.call("POST", &create, named("WEB-2-during")).await;
+        };
+        tokio::join!(ada.call("POST", &check, json!(null)), create_soon);
+        shelf.lock().unwrap().is_slow = false;
+        let item = ada.get("/items/by-key/WEB-2").await;
+        assert!(item["git"].to_string().contains("WEB-2-during"), "{}", item["git"]);
+
+        // A token that can only read says so, and so does having none.
+        let token = format!("read-only-{TOKEN}");
+        ada.call("PATCH", &format!("/repositories/{id}"), json!({ "token": token })).await;
+        ada.refused("POST", &create, named("WEB-2-x"), StatusCode::UNPROCESSABLE_ENTITY, "can't create branches").await;
+        ada.call("PATCH", &format!("/repositories/{id}"), json!({ "token": "" })).await;
+        ada.refused("POST", &create, named("WEB-2-x"), StatusCode::UNPROCESSABLE_ENTITY, "needs an access token").await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn open_pull_requests_show_whether_their_checks_passed() {
+    for kind in ["forgejo", "github"] {
+        let (address, shelf) = git_server().await;
+        let at = |head: &str, merged: Option<&str>| {
+            let mut pull = pull(7, "WEB-1 Fit it", "x", merged);
+            pull["head"]["sha"] = json!(head);
+            pull
+        };
+        let checks = |list: &[(&str, &str, &str)]| {
+            let runs: Vec<Value> = list
+                .iter()
+                .map(|(name, status, end)| json!({ "name": name, "status": status, "conclusion": end }))
+                .collect();
+            json!({ "check_runs": runs, "workflow_runs": runs })
+        };
+        shelf.lock().unwrap().pulls = vec![at("aaa", None)];
+        let server = Server::new();
+        let ada = server.set_up().await;
+        let git = prepare(&ada, kind, &address).await;
+        let link = json!({ "server_id": git, "name": "Ada/Rack", "token": TOKEN });
+        // Nothing answers about builds yet, which doesn't stop the other news.
+        let id = ada.call("POST", "/projects/1/repositories", link).await["id"].clone();
+        let build = async || {
+            ada.call("POST", &format!("/repositories/{id}/check"), json!(null)).await;
+            let link = ada.get("/items/by-key/WEB-1").await["git"][0].clone();
+            (link["build"].clone(), link["build_detail"].clone())
+        };
+        assert_eq!(build().await.0, json!(null));
+        let repository = ada.get("/projects/1/repositories").await[0].clone();
+        assert_eq!(repository["problem"], json!(null));
+        assert!(repository["build_problem"].is_string());
+
+        let statuses = if kind == "github" {
+            // Two checks, and a note from another program.
+            shelf.lock().unwrap().builds.insert(
+                "/commits/aaa/check-runs".into(),
+                checks(&[("test", "completed", "success"), ("docker", "in_progress", "")]),
+            );
+            json!({ "statuses": [{ "context": "lint", "state": "success" }] })
+        } else {
+            json!({ "statuses": [
+                { "context": "test", "status": "success" }, { "context": "docker", "status": "pending" },
+                { "context": "lint", "status": "success" }] })
+        };
+        shelf.lock().unwrap().builds.insert("/commits/aaa/status".into(), statuses);
+        assert_eq!(build().await, (json!("running"), json!("2 of 3 finished")));
+        assert_eq!(ada.get("/projects/1/repositories").await[0]["build_problem"], json!(null));
+
+        // A newer commit starts again. Where a token can't read checks, GitHub's own actions are used.
+        if kind == "github" {
+            let mut shelf = shelf.lock().unwrap();
+            shelf.builds.insert("/commits/bbb/check-runs".into(), json!(null));
+            shelf.builds.insert(
+                "/actions/runs".into(),
+                checks(&[("test", "completed", "failure"), ("docker", "completed", "success")]),
+            );
+        } else {
+            let failed = json!({ "statuses": [{ "context": "test", "status": "failure" }, { "context": "docker", "status": "success" }] });
+            shelf.lock().unwrap().builds.insert("/commits/bbb/status".into(), failed);
+        }
+        shelf.lock().unwrap().pulls = vec![at("bbb", None)];
+        assert_eq!(build().await, (json!("failed"), json!("test")));
+
+        // Once it is merged, the checks no longer matter.
+        shelf.lock().unwrap().pulls = vec![at("bbb", Some("2030-02-01T00:00:00Z"))];
+        assert_eq!(build().await.0, json!(null));
+    }
 }

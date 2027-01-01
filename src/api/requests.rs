@@ -105,7 +105,8 @@ fn open_form(db: &Connection, visitor: &Visitor, token: &str) -> Result<OpenForm
     let (form, questions) = db
         .query_row(
             "SELECT projects.id, name, is_public, intro, questions
-             FROM request_forms JOIN projects ON projects.id = project_id WHERE token = ? AND is_open",
+             FROM request_forms JOIN projects ON projects.id = project_id
+             WHERE token = ? AND is_open AND archived_at IS NULL AND deleted_at IS NULL",
             [token],
             |row| {
                 let form = OpenForm {

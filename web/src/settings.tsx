@@ -8,6 +8,7 @@ import { Repositories } from "./git";
 import { ColumnLimits } from "./moves";
 import { SaveAsTemplate } from "./new-project";
 import { useProject } from "./project";
+import { PutProjectAway } from "./put-away";
 import { Repeats } from "./repeats";
 import { Link } from "./router";
 import { Rules } from "./rules";
@@ -81,6 +82,7 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
         <SaveAsTemplate />
         <SafePlanning />
         <Repositories />
+        <PutProjectAway onChanged={onChanged} />
       </fieldset>
       <fieldset disabled={!canEdit}>
         <Templates />

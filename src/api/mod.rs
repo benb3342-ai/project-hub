@@ -26,6 +26,7 @@ mod items;
 mod links;
 mod moves;
 mod notifications;
+mod overview;
 mod page_comments;
 mod page_drafts;
 mod page_templates;
@@ -33,6 +34,7 @@ mod pages;
 mod panels;
 mod project_templates;
 mod projects;
+mod put_away;
 pub mod repeats;
 mod requests;
 mod retrospectives;
@@ -103,6 +105,12 @@ pub fn router(app: App) -> Router {
         .route("/pages/{id}/follow", put(notifications::follow_page).delete(notifications::unfollow_page))
         // Projects
         .route("/projects", get(projects::list).post(projects::create))
+        .route("/projects/put-away", get(put_away::list))
+        .route("/projects/{id}/archive", put(put_away::archive))
+        .route("/projects/{id}/delete", post(put_away::delete))
+        .route("/projects/{id}/restore", post(put_away::restore))
+        .route("/projects/{id}/links", post(overview::add_link))
+        .route("/project-links/{id}", put(overview::change_link).delete(overview::delete_link))
         .route("/project-templates", get(project_templates::list))
         .route("/project-templates/{id}", delete(project_templates::delete))
         .route("/projects/{id}/save-as-template", post(project_templates::create))
@@ -257,6 +265,7 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/repositories", get(git::list).post(git::create))
         .route("/repositories/{id}", patch(git::update).delete(git::delete))
         .route("/repositories/{id}/check", post(git::check))
+        .route("/items/{id}/branch", post(git::create_branch))
         .fallback(|| async { not_found("That address") })
         .layer(middleware::from_fn_with_state(app.clone(), save_in_background));
 

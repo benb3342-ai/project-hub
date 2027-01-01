@@ -250,7 +250,7 @@ function AddWork({ projects, shown, onAdd }: { projects: ProjectSummary[]; shown
     };
   }, [text]);
 
-  const canRecord = (item: Work) => projects.some((project) => item.key.startsWith(`${project.key}-`) && project.role !== "viewer");
+  const canRecord = (item: Work) => projects.some((project) => item.key.startsWith(`${project.key}-`) && project.role !== "viewer" && !project.is_archived);
   const offered = found?.filter((item) => canRecord(item) && !shown.some((other) => other.id === item.id)).slice(0, 8);
   return (
     <div className="add-to-sheet">

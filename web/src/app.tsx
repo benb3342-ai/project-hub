@@ -9,6 +9,7 @@ import { Home } from "./home";
 import { Inbox, useUnreadCount } from "./inbox";
 import { NewProject } from "./new-project";
 import { ProjectPage } from "./project";
+import { PutAwayProjects } from "./put-away";
 import { Link, useLocation } from "./router";
 import { SearchButton } from "./search";
 import { SignIn } from "./sign-in";
@@ -56,6 +57,7 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
   const { path } = useLocation();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [creating, setCreating] = useState(false);
+  const current = projects.filter((project) => !project.is_archived);
   const unread = useUnreadCount();
   const [, page = "", projectKey = "", tab = "board", selected = "", detail = ""] = path.split("/");
 
@@ -85,7 +87,7 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
           Time
         </Link>
         <h2>Projects</h2>
-        {projects.map((project) => (
+        {current.map((project) => (
           <Link
             key={project.id}
             href={`/p/${project.key}/board`}
@@ -97,6 +99,9 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
         <button className="quiet" onClick={() => setCreating(true)}>
           + New project
         </button>
+        <Link href="/projects" className="muted" aria-current={here("/projects")}>
+          Archived projects
+        </Link>
         <div className="sidebar-end">
           {account.is_admin && (
             <Link href="/admin" aria-current={here("/admin")}>
@@ -112,10 +117,11 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
         </div>
       </nav>
       <main>
-        {page === "" && <Home hasProjects={projects.length > 0} onCreate={() => setCreating(true)} />}
+        {page === "" && <Home hasProjects={current.length > 0} onCreate={() => setCreating(true)} />}
         {page === "p" && (
           <ProjectPage key={projectKey} projectKey={projectKey} tab={tab} selected={selected} detail={detail} account={account} projects={projects} onProjectChanged={loadProjects} />
         )}
+        {page === "projects" && <PutAwayProjects onChanged={loadProjects} />}
         {page === "inbox" && <Inbox unread={unread} />}
         {page === "time" && <Time screen={projectKey} projects={projects} />}
         {page === "admin" && account.is_admin && <Admin account={account} />}

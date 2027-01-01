@@ -33,6 +33,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema/23-drafts-and-two-step.sql"),
     include_str!("schema/24-rules-and-moves.sql"),
     include_str!("schema/25-requests-and-project-templates.sql"),
+    include_str!("schema/26-archived-projects-and-overviews.sql"),
+    include_str!("schema/27-build-results.sql"),
 ];
 
 pub const DATABASE_FILE: &str = "data.db";
@@ -61,6 +63,11 @@ pub fn open_reader(data_dir: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open(data_dir.join(DATABASE_FILE))?;
     db.pragma_update(None, "query_only", true)?;
     Ok(db)
+}
+
+/// Whether this is the connection that can only read.
+pub fn is_reader(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row("PRAGMA query_only", [], |row| row.get(0))
 }
 
 /// Makes the data folder. If it is new, only the account running the server can read it.

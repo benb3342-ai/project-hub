@@ -11,7 +11,7 @@ use axum::http::request::Parts;
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
-use crate::error::{Result, forbidden, internal, invalid, not_found, too_many_attempts, unauthorised};
+use crate::error::{Result, conflict, forbidden, internal, invalid, not_found, too_many_attempts, unauthorised};
 use crate::{App, AppState, db};
 
 const COOKIE_NAME: &str = "project_hub_session";
@@ -90,24 +90,29 @@ impl Role {
 
 /// Checks the person has at least `needed` in the project, and returns their role.
 /// People outside a project are told it doesn't exist, so its name can't be probed.
+/// An archived project can only be read, which we can tell from the connection that the handler uses.
 pub fn require_role(db: &Connection, user: &User, project_id: i64, needed: Role) -> Result<Role> {
-    let exists = db::exists(db, "SELECT 1 FROM projects WHERE id = ?", [project_id])?;
-    let role = if user.is_admin {
-        Some(Role::Admin)
-    } else {
-        db::value::<String>(
-            db,
-            "SELECT role FROM memberships WHERE project_id = ? AND user_id = ?",
-            [project_id, user.id],
-        )?
-        .map(|name| Role::parse(&name))
-        .transpose()?
+    let is_live = "SELECT archived_at IS NOT NULL FROM projects WHERE id = ? AND deleted_at IS NULL";
+    let Some(is_archived) = db::value::<bool>(db, is_live, [project_id])? else {
+        return Err(not_found("That project"));
     };
-    match role {
-        Some(role) if exists && role >= needed => Ok(role),
-        Some(_) if exists => Err(forbidden(format!("You need the {} role to do that.", needed.name()))),
-        _ => Err(not_found("That project")),
+    match role_in(db, user, project_id)? {
+        None => Err(not_found("That project")),
+        Some(role) if role < needed => Err(forbidden(format!("You need the {} role to do that.", needed.name()))),
+        Some(_) if is_archived && needed > Role::Viewer && !db::is_reader(db)? => {
+            Err(conflict("This project is archived, so nothing in it can change. A project admin can bring it back."))
+        }
+        Some(role) => Ok(role),
     }
+}
+
+/// Someone's role in a project, whether or not it is archived or deleted. Administrators can do anything.
+pub fn role_in(db: &Connection, user: &User, project_id: i64) -> Result<Option<Role>> {
+    if user.is_admin {
+        return Ok(Some(Role::Admin));
+    }
+    let sql = "SELECT role FROM memberships WHERE project_id = ? AND user_id = ?";
+    db::value::<String>(db, sql, [project_id, user.id])?.map(|name| Role::parse(&name)).transpose()
 }
 
 pub fn hash_password(password: &str) -> Result<String> {

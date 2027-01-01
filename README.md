@@ -19,6 +19,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Rules:** let Project Hub do the small jobs, such as finishing a story once everything inside it is done, or giving new bugs to one person. Choose which columns work can come from, who can move it, and what must be filled in first.
 - **Cards:** choose what they show, or make them compact for a busy board. Blocked, overdue and urgent cards stand out in colours you choose, and each card says how long it has been in its column. Give a column a definition of done to remind people what must be true before work moves on.
 - **Dashboard:** put the charts and lists that matter on one page for the whole project, such as key numbers, overdue work, a saved view, milestones or the running sprint's burndown.
+- **Overview:** each project has a front page with its progress, key dates, people and useful links.
 - **Status reports:** write one page for a manager. Progress, dates, late work and recent changes are filled in for you, and each report keeps its figures.
 - **Flow:** a cumulative flow chart shows which column work is piling up in, and a chart of cycle and lead times shows how long work takes once started, and once asked for.
 - **Calendar:** see dated work and milestones a month at a time, and drag work to another day.
@@ -31,7 +32,8 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
 - **Requests:** give people outside a project a form to ask it for work, with or without an account. Requests wait in a queue to be accepted, and whoever asked can see how theirs is going.
 - **Project templates:** start a project with its columns, labels, rules, pages and work ready made. Use one of ours, or save a project of your own as a template.
-- **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
+- **Archiving:** put a finished project away without losing it. Everyone can still read it, nothing in it changes, and it can come back at any time. A deleted project can be restored for 30 days.
+- **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server, and whether each open pull request passed its checks. Create a branch from a work item with one button. Merging can move the work along.
 - **People:** accounts and roles for each project. Two-step sign-in asks for a code from a phone app as well as a password, and works with no internet connection. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity, workload and retrospectives.
 - **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
 - **Backups:** everything in one file, made every night and restored with one command.
@@ -142,6 +144,7 @@ node tests/browser/reading.mjs target/release/project-hub
 node tests/browser/two-step.mjs target/release/project-hub
 node tests/browser/rules.mjs target/release/project-hub
 node tests/browser/starting.mjs target/release/project-hub
+node tests/browser/overview.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

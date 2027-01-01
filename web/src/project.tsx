@@ -17,6 +17,8 @@ import { Settings } from "./settings";
 import { Sprints } from "./sprints";
 import { TableView } from "./table";
 import { Timeline } from "./timeline";
+import { Overview } from "./overview";
+import { ArchivedNotice } from "./put-away";
 import { Requests } from "./requests";
 import { TypeIcon } from "./type-icons";
 import { Problem } from "./ui";
@@ -26,6 +28,7 @@ import { Wiki } from "./wiki";
 const REFRESH_EVERY = 15_000;
 
 const TABS = [
+  ["overview", "Overview"],
   ["dashboard", "Dashboard"],
   ["board", "Board"],
   ["backlog", "Backlog"],
@@ -46,7 +49,7 @@ interface ProjectContext {
   /** Every project the person can open. */
   projects: ProjectSummary[];
   account: Account;
-  /** False for viewers, who can look but not change anything. */
+  /** False for viewers, and in an archived project, where people can look but not change anything. */
   canEdit: boolean;
   isAdmin: boolean;
   stateOf: (item: Item) => State | undefined;
@@ -151,8 +154,8 @@ export function ProjectPage(props: {
       items,
       projects,
       account,
-      canEdit: project.role !== "viewer",
-      isAdmin: project.role === "admin",
+      canEdit: project.role !== "viewer" && !project.is_archived,
+      isAdmin: project.role === "admin" && !project.is_archived,
       stateOf: (item) => states.get(item.state_id),
       refresh,
       attempt,
@@ -186,7 +189,7 @@ export function ProjectPage(props: {
         <nav className="tabs" aria-label="Project">
           {TABS.filter(([name]) => {
             // Estimates show rates, so viewers can't open them.
-            if (name === "estimates") return value.canEdit;
+            if (name === "estimates") return value.project.role !== "viewer";
             if (name === "requests") return value.project.has_requests || tab === "requests";
             return name !== "planning" || value.project.is_safe_on;
           }).map(([name, title]) => (
@@ -198,6 +201,8 @@ export function ProjectPage(props: {
         </nav>
       </header>
       <Problem message={problem} />
+      {value.project.is_archived && <ArchivedNotice onChanged={props.onProjectChanged} />}
+      {tab === "overview" && <Overview />}
       {tab === "dashboard" && <DashboardPage screen={selected} reportId={Number(detail) || null} />}
       {tab === "board" && <Board />}
       {tab === "backlog" && <Backlog />}
@@ -206,9 +211,9 @@ export function ProjectPage(props: {
       {tab === "planning" && <Planning screen={selected} />}
       {tab === "calendar" && <Calendar selected={selected} />}
       {tab === "timeline" && <Timeline screen={selected} />}
-      {tab === "estimates" && value.canEdit && <Estimates selected={selected} screen={detail} />}
+      {tab === "estimates" && value.project.role !== "viewer" && <Estimates selected={selected} screen={detail} />}
       {tab === "wiki" && <Wiki selected={selected} />}
-      {tab === "requests" && value.canEdit && <Requests screen={selected} />}
+      {tab === "requests" && value.project.role !== "viewer" && <Requests screen={selected} />}
       {tab === "settings" && (selected === "bin" && value.canEdit ? <Bin /> : <Settings onChanged={props.onProjectChanged} />)}
       {itemKey && <ItemPanel key={itemKey} itemKey={itemKey} onClose={() => navigate(withItem(null))} />}
     </Context>

@@ -60,7 +60,7 @@ interface Transfer {
 
 export function MoveItem({ item, onClose }: { item: FullItem; onClose: () => void }) {
   const { project, projects, items } = useProject();
-  const choices = projects.filter((other) => other.id !== project.id && other.role !== "viewer");
+  const choices = projects.filter((other) => other.id !== project.id && other.role !== "viewer" && !other.is_archived);
   const inside = countInside(item, items);
   const [to, setTo] = useState<ProjectSummary | null>(null);
   const [withChildren, setWithChildren] = useState(inside > 0);

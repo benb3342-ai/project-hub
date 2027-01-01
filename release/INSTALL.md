@@ -94,7 +94,7 @@ Git is optional. Planning, the wiki, the timeline and estimates all work without
 
 Then mention a work item, such as `WEB-12`, in a commit, branch name or pull request. It appears on that work item within five minutes.
 
-Project Hub contacts the Git server, never the other way round, so nothing needs to be opened up in your firewall. It only reads. Access tokens are stored in Project Hub's data and included in backups, so give them read-only access.
+Project Hub contacts the Git server, never the other way round, so nothing needs to be opened up in your firewall. It only reads, unless someone creates a branch from a work item. Access tokens are stored in Project Hub's data and included in backups, so give them read-only access unless you want that button. On GitHub, build results also need read access to Actions and Commit statuses.
 
 ### Forgejo on a network with no internet connection
 

@@ -19,7 +19,7 @@ pub async fn home(State(app): State<App>, user: User) -> Result<Json<Value>> {
          FROM live_items AS items
          JOIN projects ON projects.id = items.project_id
          JOIN states ON states.id = state_id
-         WHERE assignee_id = ?1 AND category NOT IN ('done', 'cancelled')
+         WHERE assignee_id = ?1 AND archived_at IS NULL AND category NOT IN ('done', 'cancelled')
            AND (?2 OR items.project_id IN (SELECT project_id FROM memberships WHERE user_id = ?1))
          ORDER BY due_date IS NULL, due_date, items.updated_at DESC
          LIMIT 100"
@@ -44,7 +44,7 @@ pub async fn home(State(app): State<App>, user: User) -> Result<Json<Value>> {
         &db,
         "SELECT projects.key, projects.name, count(*) AS waiting
          FROM requests JOIN projects ON projects.id = project_id JOIN memberships USING (project_id)
-         WHERE status = 'waiting' AND memberships.user_id = ? AND role <> 'viewer'
+         WHERE status = 'waiting' AND archived_at IS NULL AND projects.deleted_at IS NULL AND memberships.user_id = ? AND role <> 'viewer'
          GROUP BY projects.id ORDER BY projects.name COLLATE NOCASE",
         [user.id],
     )?;
