@@ -17,6 +17,11 @@ pub const PASSWORD: &str = "correct horse battery";
 /// Takes a copy of today's database back to how version 16 kept it, for tests that upgrade older data.
 /// Add to this whenever a new file in `src/schema` adds something.
 pub const BACK_TO_16: &str = "
+    DROP TABLE estimate_versions;
+    DROP TABLE spending;
+    DROP INDEX estimates_by_epic;
+    ALTER TABLE estimates DROP COLUMN epic_id;
+    ALTER TABLE estimate_lines DROP COLUMN hours_expected;
     DROP TABLE holidays;
     DROP TABLE baseline_items;
     DROP TABLE baseline_milestones;

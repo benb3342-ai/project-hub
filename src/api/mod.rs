@@ -6,12 +6,14 @@ mod attachments;
 mod backups;
 mod baselines;
 pub mod bin;
+mod budget;
 mod capacity;
 mod checklists;
 mod copy;
 mod critical_path;
 mod details;
 mod estimate_costs;
+mod estimate_versions;
 mod estimates;
 mod export;
 mod fields;
@@ -193,6 +195,13 @@ pub fn router(app: App) -> Router {
         .route("/estimates/{id}/lines", post(estimates::add_line))
         .route("/estimates/{id}/costs", post(estimate_costs::add))
         .route("/estimate-costs/{id}", patch(estimate_costs::update).delete(estimate_costs::delete))
+        .route("/estimates/{id}/versions", get(estimate_versions::list).post(estimate_versions::create))
+        .route("/estimate-versions/{id}", get(estimate_versions::get).delete(estimate_versions::delete))
+        .route("/estimates/{id}/budget", get(budget::get))
+        .route("/estimate-lines/{id}/expected", put(budget::set_expected_hours))
+        .route("/estimate-costs/{id}/settled", put(budget::set_settled))
+        .route("/estimates/{id}/spending", post(budget::add_spending))
+        .route("/spending/{id}", delete(budget::delete_spending))
         .route("/estimates/{id}/approve", post(estimates::approve))
         .route("/estimates/{id}/reopen", post(estimates::reopen))
         .route("/estimates/{id}/refresh-rates", post(estimates::refresh_rates))
