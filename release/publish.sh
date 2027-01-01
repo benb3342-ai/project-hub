@@ -24,9 +24,5 @@ fi
 release/build.sh
 
 # This uploads the files before it makes the release public, so nobody sees one without its install file.
-gh release create "$TAG" --draft --target "$(git rev-parse HEAD)" --title "Project Hub $VERSION" --notes-file "$NOTES" \
+gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "Project Hub $VERSION" --notes-file "$NOTES" \
     target/release-files/*.tar.gz target/release-files/*.sha256
-
-# Rehearsal only: look at the unpublished draft, then delete it.
-gh release view "$TAG" --json isDraft,name,body,targetCommitish,assets --jq '{isDraft,name,body,targetCommitish,assets:[.assets[]|{name,size}]}'
-gh release delete "$TAG" --yes
