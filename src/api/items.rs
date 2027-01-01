@@ -28,7 +28,10 @@ const SUMMARY: &str = "
     SELECT items.id, projects.key || '-' || number AS key, type, work_type_id, title, priority, points, hours,
            start_date, due_date, state_id, team_id, sprint_id, assignee_id, skill_id,
            (SELECT id FROM live_items AS parents WHERE parents.id = items.parent_id) AS parent_id,
-           items.created_at, updated_at,
+           items.created_at, updated_at, state_since,
+           EXISTS (SELECT 1 FROM dependencies JOIN live_items AS others ON others.id = waits_for_id
+                   JOIN states ON states.id = others.state_id
+                   WHERE item_id = items.id AND category NOT IN ('done', 'cancelled')) AS is_blocked,
            (SELECT coalesce(sum(time_entries.hours), 0) FROM time_entries WHERE item_id = items.id) AS hours_spent,
            (SELECT group_concat(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids,
            (SELECT count(*) FROM checklist_lines WHERE item_id = items.id) AS checks,
@@ -310,9 +313,10 @@ fn insert_untold(db: &Connection, user: &User, project_id: i64, title: &str) -> 
     let title = required_text(title, "The title", 300)?;
     db.execute(
         &format!(
-            "INSERT INTO items (project_id, number, title, rank, state_id, team_id, created_by, created_at, updated_at)
+            "INSERT INTO items (project_id, number, title, rank, state_id, team_id, created_by, created_at, updated_at,
+                                state_since)
              VALUES (?1, ?4, ?2, (SELECT coalesce(max(rank), 0) + 1 FROM items WHERE project_id = ?1), ?5,
-                     (SELECT min(id) FROM teams WHERE project_id = ?1), ?3, {now}, {now})",
+                     (SELECT min(id) FROM teams WHERE project_id = ?1), ?3, {now}, {now}, {now})",
             now = db::NOW
         ),
         params![project_id, title, user.id, take_number(db, project_id)?, first_state(db, project_id)?],
@@ -497,6 +501,9 @@ pub fn change_fields(
         changed = true;
         // `checked_value` has already refused any name that isn't one of our columns.
         db.prepare_cached(&format!("UPDATE items SET {field} = ? WHERE id = ?"))?.execute(params![to_sql(&new), id])?;
+        if field == "state_id" {
+            db.execute(&format!("UPDATE items SET state_since = {} WHERE id = ?", db::NOW), [id])?;
+        }
         let is_type = field == "type" || field == "work_type_id";
         if history == History::Record && !is_type {
             let (old, new) = if field == "description" {

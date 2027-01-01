@@ -26,6 +26,8 @@ export interface State extends Named {
   category: Category;
   /** How much work the column should hold at once, leaving out epics and features. */
   wip_limit: number | null;
+  /** What must be true before work leaves the column, one thing on each line. */
+  definition_of_done: string;
 }
 
 export interface Label extends Named {
@@ -204,6 +206,9 @@ export interface SavedView extends Named {
   user_name: string;
 }
 
+/** Why a card might need attention, most pressing first. */
+export type Concern = "blocked" | "overdue" | "urgent";
+
 export interface Project extends ProjectSummary {
   /** Hours for each day of the week, Monday first. */
   working_hours: number[];
@@ -214,6 +219,8 @@ export interface Project extends ProjectSummary {
   sprints: Sprint[];
   /** Whether to show the screens for planning across several teams. */
   is_safe_on: boolean;
+  /** The names of colours in type-icons.tsx. Null leaves those cards plain. */
+  card_colours: Record<Concern, string | null>;
   intervals: Interval[];
   views: SavedView[];
   types: WorkType[];
@@ -235,6 +242,10 @@ export interface Item {
   start_date: string | null;
   due_date: string | null;
   state_id: number;
+  /** When it arrived in its column. */
+  state_since: string;
+  /** Whether it waits for work that is unfinished. */
+  is_blocked: boolean;
   team_id: number;
   sprint_id: number | null;
   parent_id: number | null;

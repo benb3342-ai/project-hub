@@ -90,7 +90,8 @@ export function ItemIcon({ item }: { item: Pick<Item, "type" | "work_type_id"> }
 /** What a work item will look like after a change, before the server has answered. */
 function changed(item: Item, { field_values, ...changes }: ItemChanges): Item {
   const values = Object.entries({ ...item.field_values, ...field_values }).filter(([, value]) => value !== null && value !== false && value !== "");
-  return { ...item, ...changes, field_values: Object.fromEntries(values) as Item["field_values"] };
+  const state_since = (changes.state_id ?? item.state_id) === item.state_id ? item.state_since : new Date().toISOString();
+  return { ...item, state_since, ...changes, field_values: Object.fromEntries(values) as Item["field_values"] };
 }
 
 export function ProjectPage(props: {
