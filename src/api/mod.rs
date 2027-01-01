@@ -25,6 +25,8 @@ mod import;
 mod items;
 mod links;
 mod notifications;
+mod page_comments;
+mod page_templates;
 mod pages;
 mod panels;
 mod projects;
@@ -193,6 +195,11 @@ pub fn router(app: App) -> Router {
         // Wiki
         .route("/projects/{id}/pages", get(pages::list).post(pages::create))
         .route("/pages/{id}", get(pages::get).patch(pages::update).delete(pages::delete))
+        .route("/pages/{id}/move", post(pages::move_page))
+        .route("/pages/{id}/comments", post(page_comments::create))
+        .route("/page-comments/{id}", patch(page_comments::update).delete(page_comments::delete))
+        .route("/projects/{id}/page-templates", get(page_templates::list).post(page_templates::create))
+        .route("/page-templates/{id}", patch(page_templates::update).delete(page_templates::delete))
         .route("/pages/{id}/versions/{version}", get(pages::get_version))
         .route(
             "/pages/{id}/attachments",

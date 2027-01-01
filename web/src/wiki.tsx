@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type Attachment, type Named, api, messageOf } from "./api";
 import { FileList, attachTo } from "./files";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Markdown, type PageSummary } from "./markdown";
+import { type PageComment, PageComments } from "./page-comments";
 import { PageEditor } from "./page-editor";
+import { PageStart, PageTemplateForm } from "./page-templates";
+import { PageTree } from "./page-tree";
 import { useProject } from "./project";
 import { Link, navigate } from "./router";
 import { ConfirmButton, Dialog, Field, Form, Problem, formatTime, textFrom } from "./ui";
@@ -14,6 +17,7 @@ interface Page extends PageSummary {
   updated_by_name: string;
   attachments: Attachment[];
   followers: Named[];
+  comments: PageComment[];
   is_unread: boolean;
   versions: { version: number; title: string; user_name: string; created_at: string }[];
 }
@@ -32,6 +36,8 @@ export function Wiki({ selected }: { selected: string }) {
   const [pages, setPages] = useState<PageSummary[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  /** Goes up when a page moves, so that the one being read finds out if it was that. */
+  const [moves, setMoves] = useState(0);
   const [text, setText] = useState("");
   const [found, setFound] = useState<PageSummary[] | null>(null);
   const address = (id: number) => `/p/${project.key}/wiki/${id}`;
@@ -58,21 +64,16 @@ export function Wiki({ selected }: { selected: string }) {
   if (!pages) return <Problem message={problem} />;
   const id = Number(selected) || pages.find((page) => page.parent_id === null)?.id;
 
-  const branch = (parent: number | null) => {
-    const children = pages.filter((page) => page.parent_id === parent);
-    return children.length === 0 ? null : (
-      <ul>
-        {children.map((page) => (
-          <li key={page.id}>
-            <Link href={address(page.id)} aria-current={page.id === id ? "page" : undefined}>
-              {page.title}
-            </Link>
-            {branch(page.id)}
-          </li>
-        ))}
-      </ul>
-    );
-  };
+  async function move(page: number, parent_id: number | null, before_id: number | null) {
+    setProblem(null);
+    try {
+      await api("POST", `/pages/${page}/move`, { parent_id, before_id });
+    } catch (cause) {
+      setProblem(messageOf(cause));
+    }
+    setMoves((count) => count + 1);
+    await reload().catch(() => {});
+  }
 
   return (
     <div className="wiki">
@@ -90,8 +91,9 @@ export function Wiki({ selected }: { selected: string }) {
             ))}
           </ul>
         ) : (
-          branch(null)
+          <PageTree pages={pages} currentId={id} address={address} onMove={canEdit ? move : undefined} />
         )}
+        <Problem message={problem} />
         {canEdit && (
           <button className="quiet" onClick={() => setCreating(true)}>
             + New page
@@ -99,7 +101,7 @@ export function Wiki({ selected }: { selected: string }) {
         )}
       </nav>
       {id ? (
-        <PageView key={id} id={id} pages={pages} onChanged={reload} />
+        <PageView key={id} id={id} pages={pages} moves={moves} onChanged={reload} />
       ) : (
         <p className="muted">The wiki is empty. {canEdit && "Create a page to start it."}</p>
       )}
@@ -111,6 +113,7 @@ export function Wiki({ selected }: { selected: string }) {
             onSubmit={async (data) => {
               const page = await api<{ id: number }>("POST", `/projects/${project.id}/pages`, {
                 title: textFrom(data, "title"),
+                body: textFrom(data, "body"),
                 parent_id: Number(data.get("parent_id")) || null,
               });
               await reload();
@@ -124,6 +127,7 @@ export function Wiki({ selected }: { selected: string }) {
             <Field label="Goes under">
               <ParentChoice pages={pages} value={null} />
             </Field>
+            <PageStart />
           </Form>
         </Dialog>
       )}
@@ -146,16 +150,18 @@ function ParentChoice({ pages, value, not }: { pages: PageSummary[]; value: numb
   );
 }
 
-function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; onChanged: () => Promise<void> }) {
+function PageView({ id, pages, moves, onChanged }: { id: number; pages: PageSummary[]; moves: number; onChanged: () => Promise<void> }) {
   const { project, account, canEdit, isAdmin } = useProject();
   const [page, setPage] = useState<Page | null>(null);
   const [draft, setDraft] = useState(drafts.get(id) ?? null);
   const editing = draft !== null;
   const [old, setOld] = useState<{ version: number; title: string; body: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [isTemplating, setTemplating] = useState(false);
+  const text = useRef<HTMLDivElement>(null);
 
   const reload = useCallback(async () => setPage(await api<Page>("GET", `/pages/${id}`)), [id]);
-  useEffect(() => void reload().catch((cause) => setProblem(messageOf(cause))), [reload]);
+  useEffect(() => void reload().catch((cause) => setProblem(messageOf(cause))), [reload, moves]);
 
   const isUnread = page?.is_unread;
   useEffect(() => {
@@ -219,6 +225,7 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
         <span className="space" />
         <FollowButton path={`/pages/${id}`} followers={page.followers} accountId={account.id} onChanged={reload} />
         {canEdit && <button onClick={() => keep({ text: page.body, version: page.version })}>Edit</button>}
+        {canEdit && <button onClick={() => setTemplating(true)}>Save as template</button>}
         {isAdmin && (
           <ConfirmButton
             label="Delete"
@@ -234,7 +241,7 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
       <p className="muted">
         Last changed by {page.updated_by_name}, {formatTime(page.updated_at)}
       </p>
-      {page.body ? <Markdown text={page.body} pages={pages} /> : <p className="muted">This page is empty.</p>}
+      <div ref={text}>{page.body ? <Markdown text={page.body} pages={pages} /> : <p className="muted">This page is empty.</p>}</div>
       {page.attachments.length > 0 && (
         <>
           <h3>Files</h3>
@@ -250,7 +257,9 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
           />
         </>
       )}
+      <PageComments pageId={id} comments={page.comments} text={text} version={page.version} pages={pages} onChanged={reload} />
       <FollowerNames followers={page.followers} />
+      {isTemplating && <PageTemplateForm name={page.title.slice(0, 50)} body={page.body} onClose={() => setTemplating(false)} />}
       <details className="versions">
         <summary>Versions ({page.versions.length})</summary>
         <ul className="activity">

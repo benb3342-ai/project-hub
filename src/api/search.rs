@@ -29,7 +29,8 @@ pub async fn search(State(app): State<App>, user: User, Query(search): Query<Sea
     let words: Vec<String> =
         search.q.split_whitespace().take(MAX_WORDS).map(|word| word.to_ascii_lowercase()).collect();
     if words.is_empty() {
-        return Ok(Json(json!({ "items": [], "pages": [], "comments": [], "has_more": false })));
+        let nothing = json!({ "items": [], "pages": [], "comments": [], "page_comments": [], "has_more": false });
+        return Ok(Json(nothing));
     }
     let find = Finder { db: &app.read(), user: &user, words: &words, typed: search.q.trim() };
 
@@ -75,13 +76,24 @@ pub async fn search(State(app): State<App>, user: User, Query(search): Query<Sea
         ),
         "comments.id DESC",
     )?;
+    let mut page_comments = find.rows(
+        "comments.body",
+        "comments.body",
+        "SELECT comments.id, comments.body AS text, comments.created_at, users.name AS user_name, pages.title,
+                pages.id AS page_id, projects.key AS project_key, projects.name AS project_name
+         FROM live_page_comments AS comments JOIN users ON users.id = comments.user_id
+         JOIN live_pages AS pages ON pages.id = comments.page_id JOIN projects ON projects.id = pages.project_id",
+        "comments.id DESC",
+    )?;
 
     let mut has_more = false;
-    for found in [&mut items, &mut pages, &mut comments] {
+    for found in [&mut items, &mut pages, &mut comments, &mut page_comments] {
         has_more |= found.len() > LIMIT;
         found.truncate(LIMIT);
     }
-    Ok(Json(json!({ "items": items, "pages": pages, "comments": comments, "has_more": has_more })))
+    Ok(Json(json!({
+        "items": items, "pages": pages, "comments": comments, "page_comments": page_comments, "has_more": has_more,
+    })))
 }
 
 struct Finder<'a> {

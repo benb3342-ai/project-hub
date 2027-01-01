@@ -10,6 +10,8 @@ interface Card {
 /** The card being dragged. Browsers hide the dragged data until the drop, so it's kept here. */
 let dragged: Card | null = null;
 
+export const draggedId = () => dragged?.id ?? null;
+
 /** `text` is what other programs get if the card is dropped there. */
 export function dragProps(card: Card, enabled: boolean, text: string) {
   return {

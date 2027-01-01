@@ -41,6 +41,14 @@ impl Subject {
         }
     }
 
+    /// The column of `notifications` that names a comment on it.
+    fn comment_column(self) -> &'static str {
+        match self {
+            Subject::Item(_) => "comment_id",
+            Subject::Page(_) => "page_comment_id",
+        }
+    }
+
     fn table(self) -> &'static str {
         match self {
             Subject::Item(_) => "items",
@@ -94,9 +102,10 @@ struct News {
 
 fn tell(db: &Connection, user_id: i64, news: News) -> Result<()> {
     let sql = format!(
-        "INSERT OR IGNORE INTO notifications (user_id, kind, {}, actor_id, activity_id, comment_id, created_at)
+        "INSERT OR IGNORE INTO notifications (user_id, kind, {}, actor_id, activity_id, {}, created_at)
          VALUES (?, ?, ?, ?, ?, ?, {})",
         news.subject.column(),
+        news.subject.comment_column(),
         db::NOW
     );
     db.prepare_cached(&sql)?.execute(params![
@@ -203,8 +212,7 @@ pub fn mentioned(
     Ok(new)
 }
 
-pub fn commented(db: &Connection, item_id: i64, actor_id: i64, comment_id: i64, body: &str) -> Result<()> {
-    let subject = Subject::Item(item_id);
+pub fn commented(db: &Connection, subject: Subject, actor_id: i64, comment_id: i64, body: &str) -> Result<()> {
     follow_if_new(db, subject, actor_id)?;
     let mut except = mentioned(db, subject, actor_id, Some(comment_id), "", body)?;
     except.insert(actor_id);

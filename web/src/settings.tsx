@@ -8,6 +8,7 @@ import { Repositories } from "./git";
 import { useProject } from "./project";
 import { Repeats } from "./repeats";
 import { Link } from "./router";
+import { PageTemplates } from "./page-templates";
 import { Templates } from "./templates";
 import { COLOURS } from "./type-icons";
 import { ConfirmButton, Field, Form, Rename, linesIn, textFrom } from "./ui";
@@ -72,6 +73,7 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
       </fieldset>
       <fieldset disabled={!canEdit}>
         <Templates />
+        <PageTemplates />
         <Repeats />
         <Labels />
       </fieldset>
