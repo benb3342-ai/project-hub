@@ -6,6 +6,7 @@ use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::estimate_versions;
 use super::estimates::open_draft;
 use super::types::check_word;
 use super::{amount, required_text};
@@ -77,9 +78,19 @@ pub async fn add(
     let db = app.db();
     open_draft(&db, &user, estimate_id)?;
     db.execute(
-        "INSERT INTO estimate_costs (estimate_id, kind, phase, name, basis, quantity, unit, unit_cost)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        params![estimate_id, new.kind, new.phase, new.name, new.basis, new.quantity, new.unit, new.unit_cost],
+        "INSERT INTO estimate_costs (id, estimate_id, kind, phase, name, basis, quantity, unit, unit_cost)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        params![
+            estimate_versions::unused_id(&db, estimate_id, "costs")?,
+            estimate_id,
+            new.kind,
+            new.phase,
+            new.name,
+            new.basis,
+            new.quantity,
+            new.unit,
+            new.unit_cost
+        ],
     )?;
     Ok(Json(json!({ "id": db.last_insert_rowid() })))
 }

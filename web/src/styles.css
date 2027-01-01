@@ -818,6 +818,13 @@ legend { font-weight: 600; padding: 0; }
 .figures dd :is(.muted, .overdue) { font-size: 13px; font-weight: 400; }
 .form .hint { margin: -8px 0 0; }
 
+.lines .sum > * { font-weight: 600; font-size: 14px; color: var(--ink); }
+.versions-list { margin: 16px 0; }
+.changes :is(ins, del) { padding: 1px 4px; border-radius: 4px; font-size: 12px; text-decoration: none; }
+.changes ins { background: color-mix(in srgb, var(--green) 20%, transparent); }
+.changes del { background: color-mix(in srgb, var(--danger) 18%, transparent); }
+.budget .short-number { text-align: right; }
+
 /* An estimate as a document */
 
 .document .plain-text { margin-left: 0; }

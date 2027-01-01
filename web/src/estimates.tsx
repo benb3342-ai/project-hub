@@ -2,6 +2,8 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type Named, api, messageOf } from "./api";
+import { BudgetView } from "./budget";
+import { EstimateChanges } from "./estimate-changes";
 import { AddingUp, type Cost, OtherCosts } from "./estimate-costs";
 import { EstimateDocument } from "./estimate-document";
 import { useProject } from "./project";
@@ -84,7 +86,8 @@ export const rangeOf = ({ best_hours, hours_each, worst_hours }: Line) =>
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 
-export function Estimates({ selected, isPrinting }: { selected: string; isPrinting: boolean }) {
+/** `screen` is one of an estimate's other screens, or empty for the estimate itself. */
+export function Estimates({ selected, screen }: { selected: string; screen: string }) {
   const { project } = useProject();
   const [estimates, setEstimates] = useState<Summary[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -94,7 +97,9 @@ export function Estimates({ selected, isPrinting }: { selected: string; isPrinti
   const reload = useCallback(async () => setEstimates(await api("GET", `/projects/${project.id}/estimates`)), [project.id]);
   useEffect(() => void reload().catch((cause) => setProblem(messageOf(cause))), [reload, selected]);
 
-  if (selected && isPrinting) return <EstimateDocument key={selected} id={Number(selected)} />;
+  if (selected && screen === "versions") return <EstimateChanges key={selected} id={Number(selected)} />;
+  if (selected && screen === "budget") return <BudgetView key={selected} id={Number(selected)} />;
+  if (selected && screen === "print") return <EstimateDocument key={selected} id={Number(selected)} />;
   if (selected) return <EstimateView key={selected} id={Number(selected)} />;
   if (!estimates) return <Problem message={problem} />;
   return (
@@ -186,6 +191,14 @@ function EstimateView({ id }: { id: number }) {
         <span className="space" />
         {hasContent && (
           <>
+            {(!isDraft || showSpent) && (
+              <Link className="button" href={`/p/${project.key}/estimates/${id}/budget`}>
+                Budget
+              </Link>
+            )}
+            <Link className="button" href={`/p/${project.key}/estimates/${id}/versions`}>
+              Versions
+            </Link>
             <Link className="button" href={`/p/${project.key}/estimates/${id}/print`}>
               Print or PDF
             </Link>

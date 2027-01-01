@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::bin::{self, Kind};
 use super::estimate_costs::costs;
+use super::estimate_versions;
 use super::timeline::working_week;
 use super::{amount, items, required_text};
 use crate::auth::{Role, User, require_role};
@@ -97,7 +98,7 @@ fn totals(groups: BTreeMap<String, Total>) -> Vec<Value> {
 }
 
 /// What a line costs, in hundredths. Without a rate we can't say.
-fn cost(hours: f64, rate_type: &str, rate: Option<i64>, average_day: f64) -> Option<i64> {
+pub fn cost(hours: f64, rate_type: &str, rate: Option<i64>, average_day: f64) -> Option<i64> {
     let units = if rate_type == "day" { hours / average_day } else { hours };
     rate.map(|rate| (units * rate as f64).round() as i64)
 }
@@ -325,10 +326,11 @@ pub async fn add_line(
     open_draft(&db, &user, id)?;
     let line = check_line(&db, line)?;
     db.execute(
-        "INSERT INTO estimate_lines (estimate_id, phase, task, basis, quantity, hours_each, best_hours, worst_hours,
+        "INSERT INTO estimate_lines (id, estimate_id, phase, task, basis, quantity, hours_each, best_hours, worst_hours,
                                      skill_id, rate_type, rate)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
+            estimate_versions::unused_id(&db, id, "lines")?,
             id,
             line.phase,
             line.task,
@@ -404,34 +406,49 @@ pub async fn refresh_rates(State(app): State<App>, user: User, Path(id): Path<i6
 // Approval
 
 pub async fn approve(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let db = app.db();
-    let (_, approved) = open(&db, &user, id, Role::Admin)?;
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let (project_id, approved) = open(&tx, &user, id, Role::Admin)?;
     if approved {
         return Err(conflict("This estimate is already approved."));
     }
     if !db::exists(
-        &db,
+        &tx,
         "SELECT 1 FROM estimate_lines WHERE estimate_id = ?1 UNION SELECT 1 FROM estimate_costs WHERE estimate_id = ?1",
         [id],
     )? {
         return Err(invalid("Add at least one task or cost before approving."));
     }
-    db.execute(
+    tx.execute(
         &format!("UPDATE estimates SET approved_by = ?, approved_at = {} WHERE id = ?", db::NOW),
         [user.id, id],
     )?;
+    estimate_versions::save(&tx, &user, project_id, id, "", true)?;
+    tx.commit()?;
     done()
 }
 
 pub async fn reopen(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let db = app.db();
-    open(&db, &user, id, Role::Admin)?;
-    db.execute("UPDATE estimates SET approved_by = NULL, approved_at = NULL WHERE id = ?", [id])?;
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let (project_id, _) = open(&tx, &user, id, Role::Admin)?;
+    // Approving saves a version, but estimates approved before 1.18.0 have none. Keep what was agreed.
+    if !db::exists(
+        &tx,
+        "SELECT 1 FROM estimate_versions JOIN live_estimates ON live_estimates.id = estimate_id
+         WHERE estimate_id = ? AND is_approved AND estimate_versions.created_at >= approved_at",
+        [id],
+    )? {
+        estimate_versions::save(&tx, &user, project_id, id, "", true)?;
+    }
+    tx.execute("UPDATE estimates SET approved_by = NULL, approved_at = NULL WHERE id = ?", [id])?;
+    tx.commit()?;
     done()
 }
 
 /// Turns an approved estimate into work items: an epic for the estimate, a
 /// feature for each phase, and a task for each line that doesn't have one yet.
+/// Tasks added to the estimate later go in the same epic and features.
 pub async fn create_items(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
     let mut db = app.db();
     let tx = db.transaction()?;
@@ -448,9 +465,18 @@ pub async fn create_items(State(app): State<App>, user: User, Path(id): Path<i64
     if lines.is_empty() {
         return Err(conflict("Every task in this estimate already has a work item."));
     }
-    let name: Option<String> = db::value(&tx, "SELECT name FROM estimates WHERE id = ?", [id])?;
+    let (name, epic): (String, Option<i64>) = tx.query_row(
+        "SELECT name, (SELECT id FROM live_items WHERE id = epic_id AND type = 'epic' AND project_id = estimates.project_id)
+         FROM estimates WHERE id = ?",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
     let fields = |pairs: Vec<(&str, Value)>| Map::from_iter(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)));
-    let epic = items::insert(&tx, &user, project_id, &name.unwrap_or_default(), fields(vec![("type", json!("epic"))]))?;
+    let epic = match epic {
+        Some(epic) => epic,
+        None => items::insert(&tx, &user, project_id, &name, fields(vec![("type", json!("epic"))]))?,
+    };
+    tx.execute("UPDATE estimates SET epic_id = ? WHERE id = ?", [epic, id])?;
     let mut phases: BTreeMap<String, i64> = BTreeMap::new();
     for line in &lines {
         let phase = line["phase"].as_str().unwrap_or_default();
@@ -458,8 +484,14 @@ pub async fn create_items(State(app): State<App>, user: User, Path(id): Path<i64
             _ if phase.is_empty() => epic,
             Some(feature) => *feature,
             None => {
-                let of = fields(vec![("type", json!("feature")), ("parent_id", json!(epic))]);
-                let feature = items::insert(&tx, &user, project_id, phase, of)?;
+                let same_name = "SELECT id FROM live_items WHERE parent_id = ? AND type = 'feature' AND title = ?";
+                let feature = match db::value(&tx, same_name, params![epic, phase])? {
+                    Some(feature) => feature,
+                    None => {
+                        let of = fields(vec![("type", json!("feature")), ("parent_id", json!(epic))]);
+                        items::insert(&tx, &user, project_id, phase, of)?
+                    }
+                };
                 phases.insert(phase.to_owned(), feature);
                 feature
             }

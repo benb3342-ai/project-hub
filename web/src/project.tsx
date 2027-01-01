@@ -202,7 +202,7 @@ export function ProjectPage(props: {
       {tab === "planning" && <Planning screen={selected} />}
       {tab === "calendar" && <Calendar selected={selected} />}
       {tab === "timeline" && <Timeline screen={selected} />}
-      {tab === "estimates" && value.canEdit && <Estimates selected={selected} isPrinting={detail === "print"} />}
+      {tab === "estimates" && value.canEdit && <Estimates selected={selected} screen={detail} />}
       {tab === "wiki" && <Wiki selected={selected} />}
       {tab === "settings" && (selected === "bin" && value.canEdit ? <Bin /> : <Settings onChanged={props.onProjectChanged} />)}
       {itemKey && <ItemPanel key={itemKey} itemKey={itemKey} onClose={() => navigate(withItem(null))} />}
