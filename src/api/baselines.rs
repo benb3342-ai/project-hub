@@ -136,7 +136,8 @@ pub fn comparison(db: &Connection, project_id: i64, id: i64) -> Result<Value> {
     let mut end = db::row(
         db,
         "SELECT (SELECT max(due_date) FROM baseline_items WHERE baseline_id = ?1) AS date,
-                (SELECT max(coalesce(due_date, start_date)) FROM live_items WHERE project_id = ?2) AS date_now",
+                (SELECT max(coalesce(due_date, start_date)) FROM live_items AS items JOIN states ON states.id = state_id
+                 WHERE items.project_id = ?2 AND category <> 'cancelled') AS date_now",
         [id, project_id],
     )?
     .unwrap_or_default();

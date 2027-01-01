@@ -31,6 +31,7 @@ mod retrospectives;
 mod safe;
 mod search;
 mod sprints;
+mod status_reports;
 mod templates;
 mod timeline;
 mod transfer;
@@ -163,6 +164,11 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/workload", get(workload::get))
         .route("/projects/{id}/milestones", post(timeline::create_milestone))
         .route("/milestones/{id}", patch(timeline::update_milestone).delete(timeline::delete_milestone))
+        .route("/projects/{id}/status-reports", get(status_reports::list).post(status_reports::create))
+        .route(
+            "/status-reports/{id}",
+            get(status_reports::get).patch(status_reports::update).delete(status_reports::delete),
+        )
         .route("/projects/{id}/baselines", post(baselines::create))
         .route("/baselines/{id}", get(baselines::compare).delete(baselines::delete))
         .route("/items/{id}/waits-for/{other}", put(timeline::add_dependency).delete(timeline::remove_dependency))

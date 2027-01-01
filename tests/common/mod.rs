@@ -21,6 +21,7 @@ pub const BACK_TO_16: &str = "
     DROP TABLE baseline_items;
     DROP TABLE baseline_milestones;
     DROP TABLE baselines;
+    DROP TABLE status_reports;
     DROP INDEX items_by_milestone;
     ALTER TABLE items DROP COLUMN milestone_id;
     DROP TABLE estimate_costs;

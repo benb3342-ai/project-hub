@@ -18,9 +18,10 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Boards:** Kanban columns you can rename and reorder, grouped by person or epic. Type a title at the bottom of a column to add work there, and set limits to see when a column holds too much. Fold away columns and rows you aren't working on.
 - **Cards:** choose what they show, or make them compact for a busy board. Blocked, overdue and urgent cards stand out in colours you choose, and each card says how long it has been in its column. Give a column a definition of done to remind people what must be true before work moves on.
 - **Dashboard:** put the charts and lists that matter on one page for the whole project, such as key numbers, overdue work, a saved view, milestones or the running sprint's burndown.
+- **Status reports:** write one page for a manager. Progress, dates, late work and recent changes are filled in for you, and each report keeps its figures.
 - **Flow:** a cumulative flow chart shows which column work is piling up in, and a chart of cycle and lead times shows how long work takes once started, and once asked for.
 - **Calendar:** see dated work and milestones a month at a time, and drag work to another day.
-- **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week, leaving out holidays and people's days off. Show the critical path, which is the work that decides when the plan ends. Save a baseline of the plan you agreed, and see what has slipped since. Link work to a milestone to see what is left before it.
+- **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week, leaving out holidays and people's days off. Show the critical path, which is the work that decides when the plan ends. Save a baseline of the plan you agreed, and see what has slipped since. Link work to a milestone to see what is left before it. Print the timeline, or save it as a PDF or a picture.
 - **Workload:** see who has too much or too little to do, week by week, counting holidays, days off and their work in other projects.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Add materials, travel and other costs, a contingency and a margin, and give tasks a best and worst case to see a range. Print an estimate or save it as a PDF, choosing whether the reader sees your rates and margin. Turn an approved estimate into work items and compare it with the time recorded.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
@@ -112,6 +113,7 @@ node tests/browser/planning.mjs target/release/project-hub
 node tests/browser/tracking.mjs target/release/project-hub
 node tests/browser/costs.mjs target/release/project-hub
 node tests/browser/milestones.mjs target/release/project-hub
+node tests/browser/sharing.mjs target/release/project-hub
 node tests/browser/git.mjs target/release/project-hub
 node tests/browser/safe.mjs target/release/project-hub
 node tests/browser/inbox.mjs target/release/project-hub

@@ -27,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema/17-holidays-and-baselines.sql"),
     include_str!("schema/18-costs-and-ranges.sql"),
     include_str!("schema/19-work-for-milestones.sql"),
+    include_str!("schema/20-status-reports.sql"),
 ];
 
 pub const DATABASE_FILE: &str = "data.db";

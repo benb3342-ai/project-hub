@@ -2,57 +2,27 @@
 
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { BaselineMenu, ComparisonSummary, useComparison } from "./baselines";
-import { type Baseline, type Comparison, type CriticalPath, type Dependency, type Item, type Milestone, api, messageOf } from "./api";
+import { type Comparison, type CriticalPath, type Item, type Milestone, api, messageOf } from "./api";
 import { MONTH, addDays, dayNumber, fromNumber, weekday } from "./days";
 import { MilestoneForm } from "./milestone-form";
 import { MilestoneList } from "./milestones";
 import { ItemIcon, useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
 import { Problem, count, formatDate, formatShortDate, today } from "./ui";
+import { type Row, type TimelineData, buildRows } from "./timeline-rows";
+import { PrintTimeline } from "./timeline-print";
 import { WorkloadScreen } from "./workload";
 import { holidayOn, hoursOn } from "./working-days";
-
-interface TimelineData {
-  dependencies: Dependency[];
-  milestones: Milestone[];
-  critical_path: CriticalPath;
-  baselines: Baseline[];
-}
-
-interface Row {
-  item: Item;
-  depth: number;
-  start: string;
-  end: string;
-  /** True for an epic or feature with no dates of its own, drawn around what it contains. */
-  isSummary: boolean;
-}
 
 const ROW = 36;
 const HEADER = 48;
 /** How wide a day is at each zoom level, in pixels. */
 const ZOOMS = { Days: 32, Weeks: 13, Months: 5 };
 
-/** Lists dated work in tree order, with each item under its parent. */
-function buildRows(items: Item[]): Row[] {
-  const known = new Set(items.map((item) => item.id));
-  const childrenOf = Map.groupBy(items, (item) => (item.parent_id !== null && known.has(item.parent_id) ? item.parent_id : null));
-  function visit(item: Item, depth: number): Row[] {
-    const below = (childrenOf.get(item.id) ?? []).flatMap((child) => visit(child, depth + 1));
-    const start = item.start_date ?? item.due_date;
-    const end = item.due_date ?? item.start_date;
-    if (start && end) return [{ item, depth, start, end, isSummary: false }, ...below];
-    if (below.length === 0) return [];
-    const starts = below.map((row) => row.start).sort();
-    const ends = below.map((row) => row.end).sort();
-    return [{ item, depth, start: starts[0]!, end: ends.at(-1)!, isSummary: true }, ...below];
-  }
-  return (childrenOf.get(null) ?? []).flatMap((item) => visit(item, 0));
-}
-
 /** The timeline itself, or another screen about when the work happens. */
 export function Timeline({ screen }: { screen: string }) {
   const { project, canEdit } = useProject();
+  if (screen === "print") return <PrintTimeline />;
   // Viewers may be from outside the team, so they don't see who is away or how busy people are.
   if (!canEdit) return <Plan />;
   const isWorkload = screen === "workload";
@@ -112,6 +82,9 @@ function Plan() {
         </button>
         <BaselineMenu baselines={data.baselines} chosen={baseline} onChoose={setBaselineId} onChanged={reload} />
         <span className="space" />
+        <Link className="button" href={`/p/${project.key}/timeline/print`}>
+          Print or save
+        </Link>
         {canEdit && <button onClick={() => setMilestone("new")}>Add milestone</button>}
       </div>
       <Problem message={problem} />
