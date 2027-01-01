@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use serde_json::{Value, json};
 
+use super::types::LOOK;
 use crate::auth::User;
 use crate::error::Result;
 use crate::{App, db, nightly};
@@ -12,7 +13,8 @@ pub async fn home(State(app): State<App>, user: User) -> Result<Json<Value>> {
     let db = app.read();
     let assigned = db::rows(
         &db,
-        "SELECT projects.key || '-' || number AS key, title, type, priority, due_date,
+        &format!(
+            "SELECT projects.key || '-' || number AS key, title, type, {LOOK}, priority, due_date,
                 projects.name AS project_name, states.name AS state_name, states.category
          FROM live_items AS items
          JOIN projects ON projects.id = items.project_id
@@ -20,7 +22,8 @@ pub async fn home(State(app): State<App>, user: User) -> Result<Json<Value>> {
          WHERE assignee_id = ?1 AND category NOT IN ('done', 'cancelled')
            AND (?2 OR items.project_id IN (SELECT project_id FROM memberships WHERE user_id = ?1))
          ORDER BY due_date IS NULL, due_date, items.updated_at DESC
-         LIMIT 100",
+         LIMIT 100"
+        ),
         (user.id, user.is_admin),
     )?;
     let activity = db::rows(

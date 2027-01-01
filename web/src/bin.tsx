@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { type ItemType, api, messageOf } from "./api";
 import { useProject } from "./project";
 import { Link } from "./router";
-import { ConfirmButton, Problem, TYPE_NAMES, formatDate, formatTime } from "./ui";
+import { TYPE_NAMES } from "./type-icons";
+import { ConfirmButton, Problem, formatDate, formatTime } from "./ui";
 
 interface Deleted {
   kind: "item" | "page" | "comment" | "estimate";
@@ -12,6 +13,8 @@ interface Deleted {
   /** For a comment, the start of what it says. */
   title: string;
   type: ItemType | null;
+  /** Set for one of the project's own types. */
+  type_name: string | null;
   /** The work item's number, or the number of the one a comment is on. */
   key: string | null;
   deleted_by_name: string | null;
@@ -19,8 +22,8 @@ interface Deleted {
   kept_until: string;
 }
 
-function kindOf({ kind, type, key }: Deleted): string {
-  if (kind === "item") return TYPE_NAMES[type!];
+function kindOf({ kind, type, type_name, key }: Deleted): string {
+  if (kind === "item") return type_name ?? TYPE_NAMES[type!];
   return { page: "Wiki page", comment: `Comment on ${key}`, estimate: "Estimate" }[kind];
 }
 

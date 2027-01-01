@@ -3,12 +3,13 @@
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { type Interval, type Item, type Milestone, type Sprint, api } from "./api";
 import { QuickAdd } from "./backlog";
+import { isLarge, typeChanges, typesIn } from "./choices";
 import { dragProps, useDropList } from "./drag";
 import type { PlanningData } from "./planning";
-import { useProject } from "./project";
+import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
 import { SprintForm } from "./sprints";
-import { TypeIcon, formatShortDate } from "./ui";
+import { formatShortDate } from "./ui";
 
 /** How a dependency looks, from when the two pieces of work are planned to finish. */
 type Standing = "finished" | "in-time" | "same" | "late" | "unplanned";
@@ -28,7 +29,6 @@ interface Need {
   standing: Standing;
 }
 
-const isLarge = (item: Item) => item.type === "epic" || item.type === "feature";
 
 export function PlanningBoard({ interval, data }: { interval: Interval; data: PlanningData }) {
   const { project, items, canEdit, attempt, stateOf } = useProject();
@@ -156,7 +156,7 @@ function Note({ item }: { item: Item }) {
   return (
     <Link className={`card note ${item.type}`} href={withItem(item.key)} draggable={false}>
       <span className="card-top">
-        <TypeIcon type={item.type} /> <span className="key">{item.key}</span>
+        <ItemIcon item={item} /> <span className="key">{item.key}</span>
         <span className="space" />
         <span className="muted">{parts.length > 0 ? `${finished} of ${parts.length} done` : stateOf(item)?.name}</span>
       </span>
@@ -186,8 +186,8 @@ function Waiting(props: { interval: Interval; items: Item[]; onPlace: (item: Ite
           <p className="muted">Drag each one to the team and sprint that should finish it, or open it and choose the sprint.</p>
           <QuickAdd
             section="features to place"
-            types={["feature"]}
-            onAdd={(title, type) => attempt(() => api("POST", `/projects/${project.id}/items`, { title, type, interval_id: props.interval.id }))}
+            types={typesIn(project).filter((option) => option.type === "feature")}
+            onAdd={(title, type) => attempt(() => api("POST", `/projects/${project.id}/items`, { title, ...typeChanges(type), interval_id: props.interval.id }))}
           />
         </>
       )}

@@ -2,9 +2,9 @@
 
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type Dependency, type Item, type Milestone, api, messageOf } from "./api";
-import { useProject } from "./project";
+import { ItemIcon, useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
-import { ConfirmButton, Dialog, Field, Form, Problem, TypeIcon, formatDate, formatShortDate, textFrom, today } from "./ui";
+import { ConfirmButton, Dialog, Field, Form, Problem, formatDate, formatShortDate, textFrom, today } from "./ui";
 
 interface TimelineData {
   dependencies: Dependency[];
@@ -169,7 +169,7 @@ function Chart(props: {
         {top > 0 && <div className="timeline-name">Milestones</div>}
         {rows.map(({ item, depth }) => (
           <div key={item.id} className="timeline-name" style={{ paddingLeft: 8 + depth * 16 }}>
-            <TypeIcon type={item.type} />
+            <ItemIcon item={item} />
             <Link href={withItem(item.key)} title={`${item.key} ${item.title}`}>
               {item.title}
             </Link>
@@ -334,7 +334,7 @@ function Undated({ items }: { items: Item[] }) {
                 setChosen(next);
               }}
             />
-            <TypeIcon type={item.type} />
+            <ItemIcon item={item} />
             <span className="key">{item.key}</span>
             <Link className="title" href={withItem(item.key)}>
               {item.title}

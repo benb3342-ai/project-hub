@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import { type Item, type Skill, api } from "./api";
 import {
-  FIELD_NAMES,
   type FilterField,
   NO_FILTERS,
   type Rule,
   type Surroundings,
   activeRules,
+  fieldName,
+  filterFields,
   isDateField,
   isRange,
   itemFilter,
@@ -58,7 +59,7 @@ export function useFilters() {
   const active = Boolean(text.trim()) || used.length > 0;
 
   // Leave out filters that this project has nothing to choose from.
-  const available = (Object.keys(FIELD_NAMES) as FilterField[]).filter((field) => {
+  const available = filterFields(project).filter((field) => {
     if (field === "team") return project.teams.length > 1;
     if (field === "label") return project.labels.length > 0;
     if (field === "sprint") return project.sprints.length > 0;
@@ -83,7 +84,7 @@ export function useFilters() {
         value={text}
         onChange={(event) => setFilters({ ...filters, text: event.target.value })}
       />
-      {(Object.keys(FIELD_NAMES) as FilterField[]).filter(isShown).map((field) => (
+      {filterFields(project).filter(isShown).map((field) => (
         <FilterButton
           key={field}
           rule={filters.rules.find((rule) => rule.field === field) ?? { field, is_not: false, values: [] }}
@@ -106,7 +107,7 @@ export function useFilters() {
                       setAdded(field);
                     }}
                   >
-                    {FIELD_NAMES[field]}
+                    {fieldName(field, project)}
                   </button>
                 </li>
               ))}
@@ -137,7 +138,8 @@ function FilterButton(props: {
   const options = optionsFor(field, props.surroundings);
   const listed = options.filter((option) => option.name.toLowerCase().includes(search.trim().toLowerCase()));
   const [from = "", to = ""] = values.find(isRange)?.split("..") ?? [];
-  const name = FIELD_NAMES[field];
+  const { project } = props.surroundings;
+  const name = fieldName(field, project);
 
   const chosen = values.length > 2 ? `${values.length} chosen` : values.map((value) => nameOf(value, options)).join(" or ");
   const label = values.length === 0 ? name : `${name}: ${is_not ? "not " : ""}${chosen}`;
@@ -180,7 +182,7 @@ function FilterButton(props: {
               </li>
             ))}
           </ul>
-          {isDateField(field) && (
+          {isDateField(field, project) && (
             <div className="pair">
               <label>
                 From <input type="date" value={from} max={to || undefined} onChange={(event) => setRange(event.target.value, to)} />

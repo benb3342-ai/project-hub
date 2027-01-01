@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema/7-column-limits.sql"),
     include_str!("schema/8-page-files.sql"),
     include_str!("schema/9-bin-and-backups.sql"),
+    include_str!("schema/10-fields-and-types.sql"),
 ];
 
 pub const DATABASE_FILE: &str = "data.db";

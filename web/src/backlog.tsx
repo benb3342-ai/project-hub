@@ -1,15 +1,15 @@
 import { type ReactNode, useState } from "react";
-import { type Item, type ItemType, type Sprint, api } from "./api";
+import { type Item, type Sprint, api } from "./api";
 import { dragProps, useDropList } from "./drag";
-import { isLarge } from "./choices";
+import { type TypeOption, isLarge, typeChanges, typesIn } from "./choices";
 import { Tick, useChosen } from "./choosing";
 import { asksFor, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
 import { ImportButton } from "./import";
-import { useProject } from "./project";
+import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
 import { CompleteSprint, STATUS_NAMES, SprintForm, sprintDates, sprintName } from "./sprints";
-import { Avatar, PriorityIcon, TYPE_NAMES, TypeIcon } from "./ui";
+import { Avatar, PriorityIcon,  } from "./ui";
 
 type Choosing = Pick<ReturnType<typeof useChosen>, "chosen" | "choose">;
 
@@ -59,7 +59,7 @@ export function Backlog() {
         choose={choose}
         sprintId={null}
         teamId={teamId}
-        types={["epic", "feature"]}
+        isForLarge
         empty={active ? "No epics or features match." : "Use epics and features to group related work."}
       />
       {creating && <SprintForm onClose={() => setCreating(false)} />}
@@ -109,7 +109,8 @@ function Section(props: Choosing & {
   /** The team new work goes to. A sprint already says which. */
   teamId?: number | null;
   empty: string;
-  types?: ItemType[];
+  /** True for the list of epics and features. */
+  isForLarge?: boolean;
   actions?: ReactNode;
   /** True for a sprint that has finished, which can't take more work. */
   isClosed?: boolean;
@@ -119,7 +120,7 @@ function Section(props: Choosing & {
   const points = items.reduce((total, item) => total + (item.points ?? 0), 0);
   const { target, listProps } = useDropList(items, (item, beforeId) => {
     // Epics and features span many sprints, so they stay in their own list.
-    if (props.isClosed || isLarge(item) !== Boolean(props.types)) return;
+    if (props.isClosed || isLarge(item) !== Boolean(props.isForLarge)) return;
     move(item, beforeId, item.sprint_id === sprintId ? {} : { sprint_id: sprintId });
   });
   return (
@@ -146,9 +147,9 @@ function Section(props: Choosing & {
       {canEdit && !props.isClosed && (
         <QuickAdd
           section={props.title}
-          types={props.types ?? ["story", "bug", "task"]}
+          types={typesIn(project).filter((type) => isLarge(type) === Boolean(props.isForLarge))}
           onAdd={(title, type) =>
-            attempt(() => api("POST", `/projects/${project.id}/items`, { title, type, sprint_id: sprintId, ...(props.teamId && { team_id: props.teamId }) }))
+            attempt(() => api("POST", `/projects/${project.id}/items`, { title, ...typeChanges(type), sprint_id: sprintId, ...(props.teamId && { team_id: props.teamId }) }))
           }
         />
       )}
@@ -162,7 +163,7 @@ function Row({ item }: { item: Item }) {
   const parent = items.find((other) => other.id === item.parent_id);
   return (
     <Link className="row" href={withItem(item.key)} draggable={false}>
-      <TypeIcon type={item.type} />
+      <ItemIcon item={item} />
       <span className="key">{item.key}</span>
       <span className="title">{item.title}</span>
       {parent && <span className="tag parent">{parent.title}</span>}
@@ -174,9 +175,11 @@ function Row({ item }: { item: Item }) {
   );
 }
 
-export function QuickAdd(props: { section: string; types: ItemType[]; onAdd: (title: string, type: ItemType) => Promise<void> }) {
+export function QuickAdd(props: { section: string; types: TypeOption[]; onAdd: (title: string, type: TypeOption) => Promise<void> }) {
   const [title, setTitle] = useState("");
-  const [type, setType] = useState(props.types[0]!);
+  const [key, setKey] = useState("");
+  // Starts on a built-in story or epic, and goes back to it if the chosen type is deleted.
+  const type = props.types.find((option) => option.key === key) ?? props.types[0]!;
   return (
     <form
       className="quick-add"
@@ -187,10 +190,10 @@ export function QuickAdd(props: { section: string; types: ItemType[]; onAdd: (ti
         void props.onAdd(title, type);
       }}
     >
-      <select aria-label="Type of new item" value={type} onChange={(event) => setType(event.target.value as ItemType)}>
+      <select aria-label="Type of new item" value={type.key} onChange={(event) => setKey(event.target.value)}>
         {props.types.map((option) => (
-          <option key={option} value={option}>
-            {TYPE_NAMES[option]}
+          <option key={option.key} value={option.key}>
+            {option.name}
           </option>
         ))}
       </select>

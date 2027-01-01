@@ -96,20 +96,21 @@ pub async fn list(State(app): State<App>, user: User, Path(project_id): Path<i64
     let role = require_role(&db, &user, project_id, Role::Member)?;
     Ok(Json(db::rows(
         &db,
-        "SELECT kind, bin.id, title, type, key, users.name AS deleted_by_name, bin.deleted_at,
+        "SELECT kind, bin.id, title, type, type_name, key, users.name AS deleted_by_name, bin.deleted_at,
                 date(bin.deleted_at, ?4 || ' days') AS kept_until
          FROM (
-             SELECT 'item' AS kind, items.id, title, type, key || '-' || number AS key, deleted_by, deleted_at,
+             SELECT 'item' AS kind, items.id, title, type,
+                    (SELECT name FROM work_types WHERE id = work_type_id) AS type_name, key || '-' || number AS key, deleted_by, deleted_at,
                     project_id, NULL AS author_id
              FROM items JOIN projects ON projects.id = project_id
              UNION ALL
-             SELECT 'page', id, title, NULL, NULL, deleted_by, deleted_at, project_id, NULL FROM pages
+             SELECT 'page', id, title, NULL, NULL, NULL, deleted_by, deleted_at, project_id, NULL FROM pages
              UNION ALL
-             SELECT 'comment', comments.id, substr(body, 1, 200), NULL, key || '-' || number, comments.deleted_by,
+             SELECT 'comment', comments.id, substr(body, 1, 200), NULL, NULL, key || '-' || number, comments.deleted_by,
                     comments.deleted_at, project_id, user_id
              FROM comments JOIN live_items AS items ON items.id = item_id JOIN projects ON projects.id = project_id
              UNION ALL
-             SELECT 'estimate', id, name, NULL, NULL, deleted_by, deleted_at, project_id, NULL FROM estimates
+             SELECT 'estimate', id, name, NULL, NULL, NULL, deleted_by, deleted_at, project_id, NULL FROM estimates
          ) AS bin LEFT JOIN users ON users.id = bin.deleted_by
          WHERE bin.deleted_at IS NOT NULL AND project_id = ?1 AND (?2 OR author_id = ?3)
          ORDER BY bin.deleted_at DESC, bin.id DESC",

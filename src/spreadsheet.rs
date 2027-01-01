@@ -25,7 +25,9 @@ fn cell(value: &Value) -> String {
         Value::Null => String::new(),
         Value::String(text) => guard(text),
         // Sums such as 0.1 + 0.2 would otherwise show their rounding errors.
-        Value::Number(number) => number.as_f64().map_or(String::new(), |number| round(number).to_string()),
+        Value::Number(number) => {
+            number.as_f64().map_or(String::new(), |number| ((number * 1e6).round() / 1e6).to_string())
+        }
         other => other.to_string(),
     }
 }

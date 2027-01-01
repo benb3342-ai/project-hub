@@ -1,16 +1,16 @@
 // The table: every work item as a row, with cells people can change where they are.
 
 import { type FocusEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import type { Item, ItemChanges, ItemType, Named, Priority, Project } from "./api";
-import { LEVEL, assignableTo, parentsFor, sprintsFor } from "./choices";
+import type { FieldValue, Item, ItemChanges, Named, OwnField, Priority, Project } from "./api";
+import { assignableTo, parentsFor, sprintsFor, typeChanges, typeKey, typeOf, typesIn } from "./choices";
 import { Tick, useChosen } from "./choosing";
 import { ExportMenu } from "./export";
 import { useFilters } from "./filters";
 import { ImportButton } from "./import";
-import { useProject } from "./project";
+import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
 import { sprintName } from "./sprints";
-import { PRIORITY_NAMES, Popover, PriorityIcon, TYPE_NAMES, TypeIcon, formatDate, today } from "./ui";
+import { PRIORITY_NAMES, Popover, PriorityIcon, formatDate, today } from "./ui";
 
 /** How many rows to draw at first, and to add each time, so that big projects stay quick. */
 const ROWS_AT_ONCE = 200;
@@ -48,13 +48,22 @@ const COLUMNS = {
   },
   type: {
     name: "Type",
-    order: (item) => LEVEL[item.type] + (item.type === "bug" ? 0.5 : 0),
-    show: (item) => (
+    order: (item, { project }) => typesIn(project).findIndex((type) => type.key === typeKey(item)),
+    show: (item, { project }) => (
       <>
-        <TypeIcon type={item.type} /> {TYPE_NAMES[item.type]}
+        <ItemIcon item={item} /> {typeOf(item, project).name}
       </>
     ),
-    edit: (item, _, save) => <WordCell value={item.type} names={TYPE_NAMES} onSave={(type) => save({ type: type as ItemType })} />,
+    edit: (item, { project }, save) => {
+      const types = typesIn(project);
+      return (
+        <WordCell
+          value={typeKey(item)}
+          options={types.map((type) => [type.key, type.name])}
+          onSave={(key) => save(typeChanges(types.find((type) => type.key === key)!))}
+        />
+      );
+    },
   },
   state: {
     name: "Status",
@@ -86,7 +95,7 @@ const COLUMNS = {
           <PriorityIcon priority={item.priority} /> {PRIORITY_NAMES[item.priority]}
         </>
       ),
-    edit: (item, _, save) => <WordCell value={item.priority} names={PRIORITY_NAMES} onSave={(priority) => save({ priority: priority as Priority })} />,
+    edit: (item, _, save) => <WordCell value={item.priority} options={Object.entries(PRIORITY_NAMES)} onSave={(priority) => save({ priority: priority as Priority })} />,
   },
   sprint: {
     name: "Sprint",
@@ -170,16 +179,74 @@ const COLUMNS = {
   updated_at: { name: "Updated", order: (item) => item.updated_at, show: (item) => formatDate(item.updated_at) },
 } satisfies Record<string, Column>;
 
-type ColumnName = keyof typeof COLUMNS;
-const ALL = Object.keys(COLUMNS) as ColumnName[];
-const column = (name: ColumnName): Column => COLUMNS[name];
+/** The column for one of the project's own fields. */
+function ownColumn(field: OwnField): Column {
+  const { name, kind, options } = field;
+  const valueOf = (item: Item): FieldValue | null => item.field_values[field.id] ?? null;
+  const put = (save: Save) => (value: FieldValue | boolean | null) => save({ field_values: { [field.id]: value } });
+  switch (kind) {
+    case "text":
+      return {
+        name,
+        order: valueOf,
+        show: valueOf,
+        edit: (item, _, save) => <TypedCell type="text" value={String(valueOf(item) ?? "")} maxLength={500} onSave={put(save)} />,
+      };
+    case "number":
+      return {
+        name,
+        isNumber: true,
+        order: valueOf,
+        show: valueOf,
+        edit: (item, _, save) => (
+          <TypedCell type="number" canBeNegative value={String(valueOf(item) ?? "")} onSave={(text) => put(save)(text === "" ? null : Number(text))} />
+        ),
+      };
+    case "date":
+      return {
+        name,
+        order: valueOf,
+        show: (item) => valueOf(item) && formatDate(String(valueOf(item))),
+        edit: (item, _, save) => <TypedCell type="date" value={String(valueOf(item) ?? "")} onSave={put(save)} />,
+      };
+    case "choice":
+      return {
+        name,
+        order: (item) => placeIn(options, valueOf(item) as number | null),
+        show: (item) => nameIn(options, valueOf(item) as number | null),
+        edit: (item, _, save) => <IdCell value={valueOf(item) as number | null} options={options} none="None" onSave={put(save)} />,
+      };
+    case "checkbox":
+      return {
+        name,
+        order: valueOf,
+        show: (item) => valueOf(item) && "Yes",
+        edit: (item, _, save) => (
+          <WordCell
+            value={valueOf(item) ? "yes" : ""}
+            options={[
+              ["", "No"],
+              ["yes", "Yes"],
+            ]}
+            onSave={(value) => put(save)(value === "yes")}
+          />
+        ),
+      };
+  }
+}
+
+/** Every column a project can have, by the name that layouts remember it by. */
+const columnsOf = (project: Project): Record<string, Column> => ({
+  ...COLUMNS,
+  ...Object.fromEntries(project.fields.map((field) => [`field:${field.id}`, ownColumn(field)])),
+});
 
 const labelsOf = (item: Item, project: Project) => project.labels.filter((label) => item.label_ids.includes(label.id));
 
 interface Layout {
-  columns: ColumnName[];
+  columns: string[];
   /** Nothing means the order of the backlog. */
-  sort: { by: ColumnName | "key"; isDown: boolean } | null;
+  sort: { by: string; isDown: boolean } | null;
 }
 
 const FIRST_LAYOUT: Layout = {
@@ -188,16 +255,16 @@ const FIRST_LAYOUT: Layout = {
 };
 
 /** Remembers each person's columns and sorting for a project, in this browser. */
-function useLayout(storageName: string) {
+function useLayout(storageName: string, all: string[]) {
   const [layout, setLayout] = useState<Layout>(() => {
     const saved = JSON.parse(localStorage.getItem(storageName) ?? "null") as Layout | null;
-    if (!saved) return FIRST_LAYOUT;
-    // A different version may have had different columns.
-    const isKnown = saved.sort && (saved.sort.by === "key" || ALL.includes(saved.sort.by));
-    return { columns: ALL.filter((name) => saved.columns.includes(name)), sort: isKnown ? saved.sort : null };
+    return saved ?? FIRST_LAYOUT;
   });
+  // A different version may have had different columns, and people can delete fields.
+  const isKnown = layout.sort && (layout.sort.by === "key" || all.includes(layout.sort.by));
+  const known: Layout = { columns: all.filter((name) => layout.columns.includes(name)), sort: isKnown ? layout.sort : null };
   return [
-    layout,
+    known,
     (next: Layout) => {
       localStorage.setItem(storageName, JSON.stringify(next));
       setLayout(next);
@@ -205,10 +272,10 @@ function useLayout(storageName: string) {
   ] as const;
 }
 
-function sorted(items: Item[], { sort }: Layout, around: Surroundings): Item[] {
+function sorted(items: Item[], { sort }: Layout, all: Record<string, Column>, around: Surroundings): Item[] {
   if (!sort) return items;
   const { by } = sort;
-  const values = new Map(items.map((item) => [item, by === "key" ? item.id : column(by).order(item, around)]));
+  const values = new Map(items.map((item) => [item, by === "key" ? item.id : all[by]!.order(item, around)]));
   const direction = sort.isDown ? -1 : 1;
   return items.toSorted((first, second) => {
     const [a, b] = [values.get(first)!, values.get(second)!];
@@ -221,32 +288,33 @@ function sorted(items: Item[], { sort }: Layout, around: Surroundings): Item[] {
 export function TableView() {
   const { project, items, account, canEdit, save } = useProject();
   const { bar, visible, skills } = useFilters();
-  const [layout, setLayout] = useLayout(`table ${account.id} ${project.key}`);
+  const all = columnsOf(project);
+  const [layout, setLayout] = useLayout(`table ${account.id} ${project.key}`, Object.keys(all));
   const [limit, setLimit] = useState(ROWS_AT_ONCE);
   /** The cell being changed, as its work item and column. */
   const [editing, setEditing] = useState<string | null>(null);
 
   const around: Surroundings = { project, items, byId: new Map(items.map((item) => [item.id, item])), skills };
-  const rows = sorted(visible, layout, around);
+  const rows = sorted(visible, layout, all, around);
   const drawn = rows.slice(0, limit);
   const { chosen, choose, chooseAll, chosenBar } = useChosen(drawn, skills);
 
   // Leave out columns that this project has nothing to put in.
-  const offered = ALL.filter((name) => {
+  const offered = Object.keys(all).filter((name) => {
     if (name === "team") return project.teams.length > 1;
     if (name === "labels") return project.labels.length > 0;
     return name !== "skill" || skills.length > 0;
   });
   const columns = offered.filter((name) => layout.columns.includes(name));
 
-  function sortBy(by: ColumnName | "key") {
+  function sortBy(by: string) {
     const { sort } = layout;
     // Up, then down, then back to the order of the backlog.
     const next = sort?.by !== by ? { by, isDown: false } : sort.isDown ? null : { by, isDown: true };
     setLayout({ ...layout, sort: next });
   }
 
-  const heading = (by: ColumnName | "key", name: string, isNumber = false) => {
+  const heading = (by: string, name: string, isNumber = false) => {
     const isSorted = layout.sort?.by === by;
     return (
       <th key={by} className={isNumber ? "number" : ""} aria-sort={isSorted ? (layout.sort!.isDown ? "descending" : "ascending") : undefined}>
@@ -279,7 +347,7 @@ export function TableView() {
                           })
                         }
                       />
-                      {column(name).name}
+                      {all[name]!.name}
                     </label>
                   </li>
                 ))}
@@ -307,7 +375,7 @@ export function TableView() {
                 </th>
               )}
               {heading("key", "Number")}
-              {columns.map((name) => heading(name, column(name).name, column(name).isNumber))}
+              {columns.map((name) => heading(name, all[name]!.name, all[name]!.isNumber))}
             </tr>
           </thead>
           <tbody>
@@ -327,7 +395,7 @@ export function TableView() {
                   <Cell
                     key={name}
                     item={item}
-                    column={column(name)}
+                    column={all[name]!}
                     className={`column-${name}`}
                     around={around}
                     isEditing={editing === `${item.id} ${name}`}
@@ -416,13 +484,19 @@ function moveWithArrows(event: KeyboardEvent) {
 
 // The controls inside a cell. Each opens ready to use. Typed ones save when someone moves on, unless they pressed Escape.
 
-function TypedCell(props: { type: "text" | "number" | "date"; value: string; maxLength?: number; onSave: (text: string) => void }) {
+function TypedCell(props: {
+  type: "text" | "number" | "date";
+  value: string;
+  maxLength?: number;
+  canBeNegative?: boolean;
+  onSave: (text: string) => void;
+}) {
   return (
     <input
       autoFocus
       type={props.type}
       aria-label="New value"
-      min={props.type === "number" ? 0 : undefined}
+      min={props.type === "number" && !props.canBeNegative ? 0 : undefined}
       step={props.type === "number" ? "any" : undefined}
       maxLength={props.maxLength}
       defaultValue={props.value}
@@ -476,10 +550,10 @@ function IdCell(props: { value: number | null; options: Named[]; none?: string; 
   );
 }
 
-function WordCell(props: { value: string; names: Record<string, string>; onSave: (value: string) => void }) {
+function WordCell(props: { value: string; options: [string, string][]; onSave: (value: string) => void }) {
   return (
     <ListCell value={props.value} onSave={props.onSave}>
-      {Object.entries(props.names).map(([value, name]) => (
+      {props.options.map(([value, name]) => (
         <option key={value} value={value}>
           {name}
         </option>

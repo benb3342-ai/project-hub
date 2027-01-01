@@ -1,14 +1,15 @@
 // One search across the work items, wiki pages and comments in every project.
 
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { type ItemType, api, messageOf } from "./api";
+import { api, messageOf } from "./api";
 import { Link, navigate } from "./router";
-import { Dialog, Problem, TypeIcon, addressOf, formatTime } from "./ui";
+import { TypeIcon, type TypeLook } from "./type-icons";
+import { Dialog, Problem, addressOf, formatTime } from "./ui";
 
 interface Found {
-  items: { key: string; title: string; type: ItemType; text: string; state_name: string; project_name: string }[];
+  items: (TypeLook & { key: string; title: string; text: string; state_name: string; project_name: string })[];
   pages: { id: number; title: string; text: string; project_key: string; project_name: string }[];
-  comments: { id: number; text: string; created_at: string; user_name: string; key: string; title: string; type: ItemType; project_name: string }[];
+  comments: (TypeLook & { id: number; text: string; created_at: string; user_name: string; key: string; title: string; project_name: string })[];
   /** Whether there was more of anything than is shown. */
   has_more: boolean;
 }
@@ -56,7 +57,7 @@ function groupsOf(found: Found): { title: string; results: Result[] }[] {
       results: found.items.map((item) => ({
         id: `item-${item.key}`,
         href: addressOf(item.key),
-        icon: <TypeIcon type={item.type} />,
+        icon: <TypeIcon {...item} />,
         itemKey: item.key,
         title: item.title,
         note: `${item.project_name} · ${item.state_name}`,
@@ -79,7 +80,7 @@ function groupsOf(found: Found): { title: string; results: Result[] }[] {
       results: found.comments.map((comment) => ({
         id: `comment-${comment.id}`,
         href: addressOf(comment.key),
-        icon: <TypeIcon type={comment.type} />,
+        icon: <TypeIcon {...comment} />,
         itemKey: comment.key,
         title: comment.title,
         note: `${comment.user_name}, ${formatTime(comment.created_at)} · ${comment.project_name}`,

@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { type Category, type Named, type Role, api } from "./api";
+import { OwnFields, WorkTypes } from "./customise";
 import { Repositories } from "./git";
 import { useProject } from "./project";
 import { Link } from "./router";
-import { ConfirmButton, Field, Form, textFrom } from "./ui";
+import { ConfirmButton, Field, Form, Rename, textFrom } from "./ui";
 
 const CATEGORY_NAMES: Record<Category, string> = {
   backlog: "Backlog",
@@ -58,6 +59,8 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
         <WorkingHours />
         <Members />
         <Columns />
+        <WorkTypes />
+        <OwnFields />
         <Teams />
         <SafePlanning />
         <Repositories />
@@ -162,7 +165,7 @@ function Columns() {
       <h2>Board columns</h2>
       <p className="muted">
         The category tells charts what a column means, so you can name columns however you like. Set a limit to be
-        warned on the board when a column holds too much at once. Limits count stories, bugs and tasks, and never stop anyone moving work.
+        warned on the board when a column holds too much at once. Limits leave out epics and features, and never stop anyone moving work.
       </p>
       <ul className="settings-list">
         {project.states.map((state, index) => (
@@ -342,23 +345,5 @@ function Labels() {
         <input name="name" required maxLength={50} placeholder="Label name" aria-label="Label name" />
       </Form>
     </section>
-  );
-}
-
-/** A name that saves when someone finishes editing it. */
-function Rename(props: { what: string; value: string; onSave: (name: string) => void; className?: string }) {
-  return (
-    <input
-      key={props.value}
-      className={props.className}
-      aria-label={props.what}
-      defaultValue={props.value}
-      maxLength={50}
-      onBlur={(event) => {
-        const name = event.target.value.trim();
-        if (!name) event.target.value = props.value;
-        else if (name !== props.value) props.onSave(name);
-      }}
-    />
   );
 }

@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use super::attachments::{self, Holder};
 use super::bin::{self, Kind};
 use super::notifications::has_unread;
-use super::{check_date_order, optional_date, required_text, safe, sprints};
+use super::{check_date_order, fields as own_fields, optional_date, required_text, safe, sprints, types};
 use crate::auth::{Role, User, require_role};
 use crate::error::{AppError, Result, forbidden, internal, invalid, not_found};
 use crate::notifications::{self, Subject};
@@ -22,12 +22,14 @@ const MOST_AT_ONCE: usize = 1000;
 
 /// What lists and boards show for each work item.
 const SUMMARY: &str = "
-    SELECT items.id, projects.key || '-' || number AS key, type, title, priority, points, hours,
+    SELECT items.id, projects.key || '-' || number AS key, type, work_type_id, title, priority, points, hours,
            start_date, due_date, state_id, team_id, sprint_id, assignee_id, skill_id,
            (SELECT id FROM live_items AS parents WHERE parents.id = items.parent_id) AS parent_id,
            items.created_at, updated_at,
            (SELECT coalesce(sum(time_entries.hours), 0) FROM time_entries WHERE item_id = items.id) AS hours_spent,
-           (SELECT group_concat(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids
+           (SELECT group_concat(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids,
+           (SELECT json_group_object(CAST(field_id AS TEXT), value) FROM field_values WHERE item_id = items.id)
+               AS field_values
     FROM live_items AS items JOIN projects ON projects.id = items.project_id";
 
 pub fn project_of_item(db: &Connection, item_id: i64) -> Result<i64> {
@@ -53,12 +55,13 @@ pub fn record(
     notifications::item_changed(db, item_id, user_id, db.last_insert_rowid(), field)
 }
 
-/// Turns the "1,2,3" that SQLite gives us into a proper list.
-fn split_label_ids(items: &mut [Value]) {
+/// Turns the text that SQLite gives us for labels ("1,2,3") and a project's own fields into proper lists.
+fn read_lists(items: &mut [Value]) {
     for item in items {
         let ids: Vec<i64> =
             item["label_ids"].as_str().unwrap_or_default().split(',').filter_map(|id| id.parse().ok()).collect();
         item["label_ids"] = json!(ids);
+        item["field_values"] = own_fields::read_values(&item["field_values"]);
     }
 }
 
@@ -81,11 +84,13 @@ pub async fn list(
     let sql = format!(
         "{SUMMARY} WHERE items.project_id = ?1
            AND (?2 = '' OR instr(lower(title), lower(?2)) OR instr(lower(items.description), lower(?2))
-                OR projects.key || '-' || number = upper(?2))
+                OR projects.key || '-' || number = upper(?2)
+                OR EXISTS (SELECT 1 FROM field_texts WHERE item_id = items.id AND kind <> 'checkbox'
+                           AND instr(lower(text), lower(?2))))
          ORDER BY rank, items.id"
     );
     let mut items = db::rows(&db, &sql, params![project_id, text])?;
-    split_label_ids(&mut items);
+    read_lists(&mut items);
     Ok(Json(items))
 }
 
@@ -112,7 +117,7 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
 /// A work item with everything its side panel shows.
 fn full_item(db: &Connection, id: i64) -> Result<Value> {
     let mut found = db::rows(db, &format!("{SUMMARY} WHERE items.id = ?"), [id])?;
-    split_label_ids(&mut found);
+    read_lists(&mut found);
     let mut item = found.pop().ok_or_else(|| not_found("That work item"))?;
     item["description"] = json!(db::value::<String>(db, "SELECT description FROM items WHERE id = ?", [id])?);
     let planning =
@@ -138,7 +143,7 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
          FROM activity JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY activity.id DESC",
         [id],
     )?);
-    let linked = "SELECT items.id, projects.key || '-' || number AS key, title, type, start_date, due_date, states.name AS state_name
+    let linked = "SELECT items.id, projects.key || '-' || number AS key, title, type, work_type_id, start_date, due_date, states.name AS state_name
          FROM dependencies JOIN live_items AS items ON items.id = LINKED JOIN projects ON projects.id = items.project_id
          JOIN states ON states.id = state_id WHERE OWN = ? ORDER BY items.id";
     let waits_for = linked.replace("LINKED", "waits_for_id").replace("OWN", "item_id");
@@ -367,12 +372,24 @@ pub fn change_fields(
         fields.insert("sprint_id".into(), Value::Null);
     }
 
+    // `type` always says which built-in type it works like.
+    if let Some(chosen) = fields.get("work_type_id").filter(|chosen| !chosen.is_null()) {
+        fields.insert("type".into(), json!(types::base_of(db, project_id, chosen)?));
+    } else if fields.contains_key("type") {
+        fields.insert("work_type_id".into(), Value::Null);
+    }
+    let old_type = if fields.contains_key("type") { Some(types::name_for(db, id)?) } else { None };
+
     safe::keep_features_consistent(db, &current, &mut fields)?;
 
     let mut changed = false;
     for (field, given) in &fields {
         if field == "label_ids" {
             changed |= change_labels(db, user, id, project_id, given, history)?;
+            continue;
+        }
+        if field == "field_values" {
+            changed |= own_fields::change_values(db, user, id, project_id, given, history)?;
             continue;
         }
         let new = checked_value(db, project_id, field, given)?;
@@ -384,7 +401,8 @@ pub fn change_fields(
         changed = true;
         // `checked_value` has already refused any name that isn't one of our columns.
         db.prepare_cached(&format!("UPDATE items SET {field} = ? WHERE id = ?"))?.execute(params![to_sql(&new), id])?;
-        if history == History::Record {
+        let is_type = field == "type" || field == "work_type_id";
+        if history == History::Record && !is_type {
             let (old, new) = if field == "description" {
                 (None, None)
             } else {
@@ -401,6 +419,12 @@ pub fn change_fields(
                 notifications::mentioned(db, Subject::Item(id), user.id, None, old.as_str().unwrap_or_default(), text)?;
             }
             _ => {}
+        }
+    }
+    if let Some(old) = old_type.filter(|_| changed && history == History::Record) {
+        let new = types::name_for(db, id)?;
+        if old != new {
+            record(db, id, user.id, "type", Some(&old), Some(&new))?;
         }
     }
     if changed {
@@ -438,7 +462,9 @@ fn checked_value(db: &Connection, project_id: i64, field: &str, value: &Value) -
             Some(_) => Err(invalid("The description is too long.")),
             None => Err(invalid("The description must be text.")),
         },
-        "type" => one_of(&["epic", "feature", "story", "bug", "task"]),
+        "type" => one_of(&types::BUILT_IN),
+        // `types::base_of` has already checked this.
+        "work_type_id" => Ok(value.clone()),
         "priority" => one_of(&["urgent", "high", "medium", "low", "none"]),
         "points" | "hours" => match value {
             Value::Null => Ok(Value::Null),
@@ -464,23 +490,26 @@ fn checked_value(db: &Connection, project_id: i64, field: &str, value: &Value) -
 
 /// Rules that depend on several fields at once, checked after they have all been saved.
 fn check_dates_and_family(db: &Connection, id: i64) -> Result<()> {
-    let (item_type, start, due, parent_type): (String, Option<String>, Option<String>, Option<String>) = db.query_row(
-        "SELECT items.type, items.start_date, items.due_date, parents.type
+    type Parent = Option<(String, i64)>;
+    let (item_type, start, due, parent): (String, Option<String>, Option<String>, Parent) = db.query_row(
+        "SELECT items.type, items.start_date, items.due_date, parents.type, parents.id
          FROM items LEFT JOIN live_items AS parents ON parents.id = items.parent_id WHERE items.id = ?",
         [id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get::<_, Option<_>>(3)?.zip(row.get(4)?))),
     )?;
     check_date_order(start.as_deref(), due.as_deref())?;
     // A parent is always a higher level than its children, which also rules out loops.
-    if let Some(parent_type) = parent_type
+    if let Some((parent_type, parent_id)) = parent
         && level(&parent_type) >= level(&item_type)
     {
+        let (item_type, parent_type) = (types::name_for(db, id)?, types::name_for(db, parent_id)?);
         return Err(invalid(format!("A {item_type} can't go inside a {parent_type}.")));
     }
-    let mut children = db.prepare_cached("SELECT DISTINCT type FROM live_items WHERE parent_id = ?")?;
-    for child_type in children.query_map([id], |row| row.get::<_, String>(0))? {
-        let child_type = child_type?;
+    let mut children = db.prepare_cached("SELECT type, min(id) FROM live_items WHERE parent_id = ? GROUP BY type")?;
+    for child in children.query_map([id], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))? {
+        let (child_type, child_id) = child?;
         if level(&item_type) >= level(&child_type) {
+            let (item_type, child_type) = (types::name_for(db, id)?, types::name_for(db, child_id)?);
             return Err(invalid(format!("This holds a {child_type}, so it can't become a {item_type}.")));
         }
     }

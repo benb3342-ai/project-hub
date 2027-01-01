@@ -24,13 +24,33 @@ export interface Named {
 
 export interface State extends Named {
   category: Category;
-  /** How many stories, bugs and tasks the column should hold at once. */
+  /** How much work the column should hold at once, leaving out epics and features. */
   wip_limit: number | null;
 }
 
 export interface Label extends Named {
   colour: string;
 }
+
+/** A type of work that the project added. `base` is the built-in type it works like. */
+export interface WorkType extends Named {
+  base: Exclude<ItemType, "bug">;
+  icon: string;
+  colour: string;
+}
+
+export type FieldKind = "text" | "number" | "date" | "choice" | "checkbox";
+
+/** A field that the project added. */
+export interface OwnField extends Named {
+  kind: FieldKind;
+  /** The types of work that show it, by their `key` in choices.ts. None means all of them. */
+  shown_on: string[];
+  options: Named[];
+}
+
+/** Text, a number, a day, the id of an option, or 1 for a ticked box. */
+export type FieldValue = string | number;
 
 export interface Team extends Named {
   member_ids: number[];
@@ -53,6 +73,7 @@ export interface LinkedItem {
   key: string;
   title: string;
   type: ItemType;
+  work_type_id: number | null;
   start_date: string | null;
   due_date: string | null;
   state_name: string;
@@ -135,12 +156,16 @@ export interface Project extends ProjectSummary {
   is_safe_on: boolean;
   intervals: Interval[];
   views: SavedView[];
+  types: WorkType[];
+  fields: OwnField[];
 }
 
 export interface Item {
   id: number;
   key: string;
+  /** For one of the project's own types, this is the built-in type it works like. */
   type: ItemType;
+  work_type_id: number | null;
   title: string;
   priority: Priority;
   points: number | null;
@@ -155,6 +180,8 @@ export interface Item {
   assignee_id: number | null;
   skill_id: number | null;
   label_ids: number[];
+  /** What is in the project's own fields, by their ids. Empty ones are left out. */
+  field_values: Record<string, FieldValue>;
   created_at: string;
   updated_at: string;
 }
@@ -205,7 +232,10 @@ export interface FullItem extends Item {
   is_unread: boolean;
 }
 
-export type ItemChanges = Partial<Omit<FullItem, "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "time" | "pages" | "git" | "followers" | "is_unread">>;
+export type ItemChanges = Partial<Omit<FullItem, "field_values" | "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "time" | "pages" | "git" | "followers" | "is_unread">> & {
+  /** Only the fields to change. Null empties one. */
+  field_values?: Record<string, FieldValue | boolean | null>;
+};
 
 export interface Burndown {
   start_date: string | null;

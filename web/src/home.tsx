@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
-import { type Activity, type ItemType, type Priority, api, messageOf } from "./api";
+import { type Activity, type Priority, api, messageOf } from "./api";
 import { Link } from "./router";
-import { PriorityIcon, Problem, TypeIcon, addressOf, describe, formatShortDate, formatTime, today } from "./ui";
+import { PriorityIcon, Problem, addressOf, describe, formatShortDate, formatTime, today } from "./ui";
+import { TypeIcon, type TypeLook } from "./type-icons";
 
 interface HomeData {
-  assigned: {
+  assigned: (TypeLook & {
     key: string;
     title: string;
-    type: ItemType;
     priority: Priority;
     due_date: string | null;
     project_name: string;
     state_name: string;
-  }[];
+  })[];
   /** Sent to administrators when the last backup failed. */
   backup_problem: string | null;
   activity: (Activity & { key: string; title: string })[];
@@ -50,7 +50,7 @@ export function Home({ hasProjects, onCreate }: { hasProjects: boolean; onCreate
             {data.assigned.map((item) => (
               <li key={item.key}>
                 <Link className="row" href={addressOf(item.key)}>
-                  <TypeIcon type={item.type} />
+                  <TypeIcon {...item} />
                   <span className="key">{item.key}</span>
                   <span className="title">{item.title}</span>
                   <PriorityIcon priority={item.priority} />
