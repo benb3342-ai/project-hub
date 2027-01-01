@@ -143,6 +143,7 @@ pub async fn create(State(app): State<App>, user: User, Json(new): Json<NewProje
     }
     tx.execute("INSERT INTO teams (project_id, name) VALUES (?, 'Main team')", [id])?;
     tx.execute("INSERT INTO team_members (team_id, user_id) VALUES (?, ?)", [tx.last_insert_rowid(), user.id])?;
+    super::panels::add_first(&tx, id)?;
     tx.commit()?;
     Ok(Json(json!({ "id": id, "key": key })))
 }
@@ -201,6 +202,7 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     project["types"] = json!(super::types::types_of(&db, id)?);
     project["fields"] = json!(super::fields::fields_of(&db, id)?);
     project["templates"] = json!(super::templates::templates_of(&db, id)?);
+    project["panels"] = json!(super::panels::panels_of(&db, id)?);
     project["views"] = json!(super::views::views_for(&db, &user, id)?);
     Ok(Json(project))
 }
@@ -392,13 +394,18 @@ pub async fn delete_state(State(app): State<App>, user: User, Path(id): Path<i64
         return Err(conflict("Move the work items out of this column first."));
     }
     // Work in the bin moves to the most similar column, in case it is restored.
-    tx.execute(
-        "UPDATE items SET state_id = coalesce(
-             (SELECT id FROM states WHERE project_id = ?2 AND id <> ?1
-              ORDER BY category = (SELECT category FROM states WHERE id = ?1) DESC, position LIMIT 1), state_id)
-         WHERE state_id = ?1",
-        [id, project_id],
-    )?;
+    // The charts count work that was once in this column as being there too.
+    for table in ["items", "stays"] {
+        tx.execute(
+            &format!(
+                "UPDATE {table} SET state_id = coalesce(
+                     (SELECT id FROM states WHERE project_id = ?2 AND id <> ?1
+                      ORDER BY category = (SELECT category FROM states WHERE id = ?1) DESC, position LIMIT 1), state_id)
+                 WHERE state_id = ?1"
+            ),
+            [id, project_id],
+        )?;
+    }
     tx.execute("DELETE FROM states WHERE id = ?", [id])?;
     require_usable_states(&tx, project_id)?;
     tx.commit()?;

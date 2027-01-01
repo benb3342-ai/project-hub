@@ -206,6 +206,32 @@ export interface SavedView extends Named {
   user_name: string;
 }
 
+export type PanelKind = "numbers" | "count" | "list" | "milestones" | "burndown" | "velocity" | "flow" | "times";
+
+/** The choices for a panel. Each kind uses some of them, and has a usual choice for any left out. */
+export interface PanelSettings {
+  team_id?: number;
+  /** How far back a chart goes. */
+  days?: number;
+  group?: "state" | "person" | "type" | "priority";
+  list?: "overdue" | "due_soon" | "blocked" | "mine" | "finished" | "view";
+  view_id?: number;
+  measure?: Measure;
+}
+
+/** Whether to time work from when it was started ("cycle") or asked for ("lead"). */
+export type Measure = "cycle" | "lead";
+
+/** A chart or list on the project's dashboard. */
+export interface Panel {
+  id: number;
+  kind: PanelKind;
+  /** Empty to use the usual name for what it shows. */
+  title: string;
+  is_wide: boolean;
+  settings: PanelSettings;
+}
+
 /** Why a card might need attention, most pressing first. */
 export type Concern = "blocked" | "overdue" | "urgent";
 
@@ -223,6 +249,8 @@ export interface Project extends ProjectSummary {
   card_colours: Record<Concern, string | null>;
   intervals: Interval[];
   views: SavedView[];
+  /** The dashboard, in order. */
+  panels: Panel[];
   types: WorkType[];
   fields: OwnField[];
   templates: TemplateSummary[];
@@ -349,6 +377,23 @@ export type SprintWork = {
   // Since deleted, or moved to another project.
   | { id: null }
 );
+
+/** How much work was in each column at the end of each day. */
+export interface Flow {
+  /** Counted as in days.ts. */
+  first_day: number;
+  /** One number for each day, by the column's id. Columns that held nothing are left out. */
+  columns: Record<string, number[]>;
+}
+
+/** When a finished work item was asked for, started and finished. */
+export interface WorkTimes {
+  id: number;
+  asked_at: string;
+  /** Empty if it never went through a column for work in progress. */
+  started_at: string | null;
+  finished_at: string;
+}
 
 /** When someone is away. It shows in every project they are in. */
 export interface DaysOff {

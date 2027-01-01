@@ -174,7 +174,7 @@ await walkthrough("customise", 18099, async ({ page, address, picture }) => {
   await page.getByLabel("Name").fill("Brightside risks");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("button", { name: "View: Brightside risks" }).waitFor();
-  await page.getByRole("link", { name: "Board" }).click();
+  await page.getByRole("link", { name: "Board", exact: true }).click();
   await page.getByRole("button", { name: "Add work to To do" }).click();
   await page.getByLabel("Title of new work in To do").fill("Key holder on leave");
   await page.keyboard.press("Enter");

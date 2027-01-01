@@ -121,7 +121,7 @@ await walkthrough("wiki", 18090, async ({ page, address, picture }) => {
 
   // Going to another screen and back keeps what was written.
   const written = await text();
-  await page.getByRole("navigation").getByRole("link", { name: "Board" }).first().click();
+  await page.getByRole("navigation").getByRole("link", { name: "Board", exact: true }).first().click();
   await page.locator(".board").waitFor();
   await page.goBack();
   assert.equal(await text(), written);
@@ -171,7 +171,7 @@ await walkthrough("wiki", 18090, async ({ page, address, picture }) => {
   await box.fill("Mine");
   const current = await send("GET", `/pages/${id}`);
   await send("PATCH", `/pages/${id}`, { title: current.title, body: "Theirs", parent_id: null, version: current.version });
-  await page.getByRole("navigation").getByRole("link", { name: "Board" }).first().click();
+  await page.getByRole("navigation").getByRole("link", { name: "Board", exact: true }).first().click();
   await page.locator(".board").waitFor();
   await page.goBack();
   // The browser reports the refusal, which is what this checks for.
