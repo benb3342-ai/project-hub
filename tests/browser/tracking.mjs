@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { day, walkthrough } from "./shared.mjs";
 
-await walkthrough("tracking", 18106, async ({ page, address, picture }) => {
+await walkthrough("tracking", 18109, async ({ page, address, picture }) => {
   const send = async (method, path, data) => {
     const response = await page.request.fetch(`${address}/api${path}`, { method, data });
     assert.ok(response.ok(), `${method} ${path}: ${await response.text()}`);

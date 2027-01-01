@@ -73,6 +73,7 @@ export function useFilters() {
     if (field === "team") return project.teams.length > 1;
     if (field === "label") return project.labels.length > 0;
     if (field === "sprint") return project.sprints.length > 0;
+    if (field === "milestone") return project.milestones.length > 0;
     return field !== "skill" || skills.length > 0;
   });
   const isShown = (field: FilterField) =>

@@ -12,6 +12,7 @@ type BuiltInField =
   | "priority"
   | "label"
   | "sprint"
+  | "milestone"
   | "team"
   | "parent"
   | "skill"
@@ -59,6 +60,7 @@ const FIELD_NAMES: Record<BuiltInField, string> = {
   team: "Team",
   label: "Label",
   sprint: "Sprint",
+  milestone: "Milestone",
   parent: "Parent",
   skill: "Skill needed",
   due_date: "Due",
@@ -167,6 +169,8 @@ export function optionsFor(field: FilterField, { project, items, skills }: Surro
         ...sprints.map((sprint) => ({ value: String(sprint.id), name: sprintName(sprint, project) })),
       ];
     }
+    case "milestone":
+      return [{ value: "none", name: "No milestone" }, ...named(project.milestones)];
     case "team":
       return named(project.teams);
     case "parent": {
@@ -232,6 +236,7 @@ export function fieldsToMatch(filters: Filters, account: Account, project: Proje
     if (field === "priority") fields.priority = value as Priority;
     if (field === "label") fields.label_ids = [Number(value)];
     if (field === "parent") fields.parent_id = Number(value);
+    if (field === "milestone") fields.milestone_id = Number(value);
     if (field === "skill") fields.skill_id = Number(value);
     const own = ownField(field, project);
     if (own && own.kind !== "date") {
@@ -309,6 +314,8 @@ export function itemFilter(filters: Filters, { project, items, account }: Surrou
         return value === "none" ? item.label_ids.length === 0 : item.label_ids.includes(Number(value));
       case "sprint":
         return value === "running" ? item.sprint_id !== null && running.has(item.sprint_id) : idOrNone(item.sprint_id) === value;
+      case "milestone":
+        return idOrNone(item.milestone_id) === value;
       case "parent":
         return value === "none" ? item.parent_id === null : isUnder(item, value);
       case "skill":

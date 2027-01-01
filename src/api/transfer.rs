@@ -95,6 +95,7 @@ struct Before {
     team: String,
     sprint: Option<String>,
     interval: Option<String>,
+    milestone: Option<String>,
     work_type: Option<String>,
     assignee_id: Option<i64>,
     assignee: Option<String>,
@@ -158,7 +159,8 @@ impl Mover<'_> {
             "SELECT number, type, states.name, category, teams.name,
                     (SELECT name FROM sprints WHERE id = sprint_id), (SELECT name FROM intervals WHERE id = interval_id),
                     (SELECT name FROM work_types WHERE id = work_type_id), assignee_id,
-                    (SELECT name FROM users WHERE id = assignee_id)
+                    (SELECT name FROM users WHERE id = assignee_id),
+                    (SELECT name FROM milestones WHERE id = milestone_id)
              FROM items JOIN states ON states.id = state_id JOIN teams ON teams.id = team_id WHERE items.id = ?",
             [id],
             |row| {
@@ -173,6 +175,7 @@ impl Mover<'_> {
                     work_type: row.get(7)?,
                     assignee_id: row.get(8)?,
                     assignee: row.get(9)?,
+                    milestone: row.get(10)?,
                 })
             },
         )?)
@@ -205,9 +208,11 @@ impl Mover<'_> {
             self.note(id, "team_id", Some(&before.team), Some(&team))?;
             self.say(format!("The team {} becomes {team}.", before.team));
         }
-        for (field, what, name) in
-            [("sprint_id", "sprint", &before.sprint), ("interval_id", "Planning Interval", &before.interval)]
-        {
+        for (field, what, name) in [
+            ("sprint_id", "sprint", &before.sprint),
+            ("interval_id", "Planning Interval", &before.interval),
+            ("milestone_id", "milestone", &before.milestone),
+        ] {
             if let Some(name) = name {
                 self.note(id, field, Some(name), None)?;
                 self.say(format!("It leaves the {what} {name}."));
@@ -241,7 +246,8 @@ impl Mover<'_> {
         db.execute(
             &format!(
                 "UPDATE items SET project_id = ?1, number = ?2, state_id = ?3, team_id = ?4, work_type_id = ?5,
-                        assignee_id = ?6, sprint_id = NULL, interval_id = NULL, repeat_id = NULL,
+                        assignee_id = ?6, sprint_id = NULL, interval_id = NULL, milestone_id = NULL,
+                        repeat_id = NULL,
                         parent_id = iif(parent_id IN (SELECT value FROM json_each(?7)), parent_id, NULL),
                         rank = (SELECT coalesce(max(rank), 0) + 1 FROM items WHERE project_id = ?1),
                         updated_at = {} WHERE id = ?8",

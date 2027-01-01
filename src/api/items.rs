@@ -26,7 +26,7 @@ const MOST_AT_ONCE: usize = 1000;
 /// What lists and boards show for each work item.
 const SUMMARY: &str = "
     SELECT items.id, projects.key || '-' || number AS key, type, work_type_id, title, priority, points, hours,
-           start_date, due_date, state_id, team_id, sprint_id, assignee_id, skill_id,
+           start_date, due_date, state_id, team_id, sprint_id, milestone_id, assignee_id, skill_id,
            (SELECT id FROM live_items AS parents WHERE parents.id = items.parent_id) AS parent_id,
            items.created_at, updated_at, state_since,
            EXISTS (SELECT 1 FROM dependencies JOIN live_items AS others ON others.id = waits_for_id
@@ -580,6 +580,7 @@ pub fn checked_value(db: &Connection, project_id: i64, field: &str, value: &Valu
         "state_id" => required(reference("SELECT 1 FROM states WHERE id = ? AND project_id = ?", "column")?),
         "team_id" => required(reference("SELECT 1 FROM teams WHERE id = ? AND project_id = ?", "team")?),
         "sprint_id" => reference("SELECT 1 FROM sprints WHERE id = ? AND project_id = ?", "sprint"),
+        "milestone_id" => reference("SELECT 1 FROM milestones WHERE id = ? AND project_id = ?", "milestone"),
         "parent_id" => reference("SELECT 1 FROM live_items WHERE id = ? AND project_id = ?", "parent"),
         "assignee_id" => {
             reference("SELECT 1 FROM memberships WHERE user_id = ? AND project_id = ? AND role <> 'viewer'", "person")
@@ -675,6 +676,7 @@ fn readable(db: &Connection, field: &str, value: &Value) -> Result<Option<String
         "team_id" => "SELECT name FROM teams WHERE id = ?",
         "sprint_id" => "SELECT name FROM sprints WHERE id = ?",
         "interval_id" => "SELECT name FROM intervals WHERE id = ?",
+        "milestone_id" => "SELECT name FROM milestones WHERE id = ?",
         "assignee_id" => "SELECT name FROM users WHERE id = ?",
         "skill_id" => "SELECT name FROM skills WHERE id = ?",
         "parent_id" => {

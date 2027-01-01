@@ -12,6 +12,7 @@ import { GitLinks } from "./git";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Links } from "./links";
 import { Markdown, type PageSummary } from "./markdown";
+import { milestonesFor } from "./milestones";
 import { ItemIcon, useProject } from "./project";
 import { RepeatForm, describeRepetition } from "./repeats";
 import { Link, navigate, withItem } from "./router";
@@ -197,6 +198,16 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
           <Property label="Sprint">
             <Choice value={item.sprint_id} options={sprintsFor(project, item)} none="Backlog" onChoose={(id) => save({ sprint_id: id })} />
           </Property>
+          {(project.milestones.some((milestone) => !milestone.is_reached) || item.milestone_id !== null) && (
+            <Property label="Milestone">
+              <Choice
+                value={item.milestone_id}
+                options={milestonesFor(project.milestones, item)}
+                none="None"
+                onChoose={(id) => save({ milestone_id: id })}
+              />
+            </Property>
+          )}
           {project.is_safe_on && item.type === "feature" && (
             <Property label="Planning Interval">
               <Choice value={item.interval_id} options={project.intervals} none="None" onChoose={(id) => save({ interval_id: id })} />

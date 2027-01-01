@@ -852,3 +852,35 @@ legend { font-weight: 600; padding: 0; }
   .phase, h2 { break-after: avoid; }
   .document .total { break-before: avoid; }
 }
+
+/* Work for each milestone, and how busy people are */
+
+progress { width: 120px; height: 8px; border: 0; border-radius: 4px; overflow: hidden; appearance: none; background: var(--line); }
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { background: var(--green); }
+progress::-moz-progress-bar { background: var(--green); }
+.milestone-list { margin-top: 32px; }
+.milestone-list summary { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding: 8px 0; cursor: pointer; }
+.milestone-list summary::before { content: "▸"; color: var(--muted); }
+.milestone-list [open] > summary::before { content: "▾"; }
+.milestone-list details { border-bottom: 1px solid var(--line); }
+.milestone-list .rows { margin-left: 24px; }
+.milestone-list .quiet { margin: 4px 0 8px 14px; }
+.workload-key { display: flex; gap: 6px 20px; flex-wrap: wrap; margin: 12px 0; font-size: 12px; }
+.workload-key li { display: flex; align-items: center; gap: 6px; }
+.swatch { width: 12px; height: 12px; border: 1px solid var(--line); border-radius: 3px; }
+.workload { overflow-x: auto; margin-bottom: 24px; }
+.workload th { padding: 4px 8px 4px 0; font-size: 12px; text-align: left; white-space: nowrap; }
+.workload thead th { color: var(--muted); }
+.workload tbody th { position: sticky; left: 0; z-index: 1; background: var(--surface); font-size: 14px; }
+.workload td { padding: 2px; }
+.load { display: flex; flex-direction: column; align-items: center; width: 100%; min-width: 68px; padding: 5px 6px; line-height: 1.3; }
+.load span { font-size: 11px; color: var(--muted); }
+.load[aria-pressed="true"] { outline: 2px solid var(--accent); }
+.over:is(.load, .swatch) { background: color-mix(in srgb, var(--danger) 24%, var(--surface)); border-color: var(--danger); }
+.good:is(.load, .swatch) { background: color-mix(in srgb, var(--green) 24%, var(--surface)); }
+.light:is(.load, .swatch) { background: var(--surface); }
+.away:is(.load, .swatch) { background: var(--sunken); color: var(--muted); border-style: dashed; }
+.unplanned { margin-top: 24px; }
+.unplanned summary { cursor: pointer; }
+.workload + section h2 { margin-bottom: 8px; }

@@ -36,6 +36,7 @@ mod timeline;
 mod transfer;
 mod types;
 mod views;
+mod workload;
 
 pub use items::{History, apply_changes};
 
@@ -159,6 +160,7 @@ pub fn router(app: App) -> Router {
         // Timeline
         .route("/projects/{id}/timeline", get(timeline::get))
         .route("/projects/{id}/schedule", post(timeline::schedule))
+        .route("/projects/{id}/workload", get(workload::get))
         .route("/projects/{id}/milestones", post(timeline::create_milestone))
         .route("/milestones/{id}", patch(timeline::update_milestone).delete(timeline::delete_milestone))
         .route("/projects/{id}/baselines", post(baselines::create))
