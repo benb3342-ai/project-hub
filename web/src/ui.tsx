@@ -1,15 +1,7 @@
 // Small pieces shared by several screens.
 
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { type Activity, type ItemType, type Priority, api, messageOf } from "./api";
-
-export const TYPE_NAMES: Record<ItemType, string> = {
-  epic: "Epic",
-  feature: "Feature",
-  story: "Story",
-  bug: "Bug",
-  task: "Task",
-};
+import { type Activity, type Priority, api, messageOf } from "./api";
 
 export const PRIORITY_NAMES: Record<Priority, string> = {
   urgent: "Urgent",
@@ -18,23 +10,6 @@ export const PRIORITY_NAMES: Record<Priority, string> = {
   low: "Low",
   none: "No priority",
 };
-
-const TYPE_SHAPES: Record<ItemType, ReactNode> = {
-  epic: <path d="M9 1 3 9h4l-1 6 7-9H8z" />,
-  feature: <path d="m8 1 2 4.6 5 .5-3.800 3.300L12.300 14.300 8 11.700 3.700 14.300 4.800 9.400 1 6.100l5-.5z" />,
-  story: <path d="M4 1h8a1 1 0 0 1 1 1v13l-5-3.500L3 15V2a1 1 0 0 1 1-1z" />,
-  bug: <circle cx="8" cy="8" r="6" />,
-  task: <path d="M3 1.500h10A1.500 1.500 0 0 1 14.500 3v10a1.500 1.500 0 0 1-1.500 1.500H3A1.500 1.500 0 0 1 1.500 13V3A1.500 1.500 0 0 1 3 1.500zm3.900 9.900 5-5-1.200-1.200-3.800 3.800-1.700-1.700L4 8.500z" />,
-};
-
-export function TypeIcon({ type }: { type: ItemType }) {
-  return (
-    <svg className={`type-icon ${type}`} viewBox="0 0 16 16" role="img" aria-label={TYPE_NAMES[type]}>
-      <title>{TYPE_NAMES[type]}</title>
-      {TYPE_SHAPES[type]}
-    </svg>
-  );
-}
 
 /** Three bars, filled to show how pressing something is. */
 export function PriorityIcon({ priority }: { priority: Priority }) {
@@ -144,7 +119,7 @@ function keepOnScreen(panel: HTMLElement | null) {
 
 /** A button that opens a small panel beneath it, until Escape is pressed or something else is clicked. */
 export function Popover(props: {
-  label: string;
+  label: ReactNode;
   /** Picks the button out, for a choice that is in use. */
   isActive?: boolean;
   startOpen?: boolean;
@@ -165,9 +140,17 @@ export function Popover(props: {
     const closeOutside = (event: Event) => {
       if (!box.current?.contains(event.target as Node)) latestClose.current();
     };
+    // Nothing has the focus after pressing a button that is then switched off, so Escape wouldn't reach the box below.
+    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || document.activeElement !== document.body) return;
+      event.stopPropagation();
+      latestClose.current();
+    };
+    document.addEventListener("keydown", closeOnEscape);
     document.addEventListener("pointerdown", closeOutside);
     document.addEventListener("focusin", closeOutside);
     return () => {
+      document.removeEventListener("keydown", closeOnEscape);
       document.removeEventListener("pointerdown", closeOutside);
       document.removeEventListener("focusin", closeOutside);
     };
@@ -194,6 +177,24 @@ export function Popover(props: {
         </div>
       )}
     </div>
+  );
+}
+
+/** A name that saves when someone finishes editing it. */
+export function Rename(props: { what: string; value: string; onSave: (name: string) => void; className?: string; maxLength?: number }) {
+  return (
+    <input
+      key={props.value}
+      className={props.className}
+      aria-label={props.what}
+      defaultValue={props.value}
+      maxLength={props.maxLength ?? 50}
+      onBlur={(event) => {
+        const name = event.target.value.trim();
+        if (!name) event.target.value = props.value;
+        else if (name !== props.value) props.onSave(name);
+      }}
+    />
   );
 }
 
@@ -276,10 +277,14 @@ const FIELD_NAMES: Record<string, string> = {
   due_date: "due date",
 };
 
+const IS_DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
 /** Describes one change in words, to follow the person's name. */
 export function describe({ field, old_value, new_value }: Pick<Activity, "field" | "old_value" | "new_value">): string {
-  const name = FIELD_NAMES[field] ?? field;
-  const isDate = field === "start_date" || field === "due_date";
+  // A project's own fields are kept as "field:" and their name.
+  const isOwn = field.startsWith("field:");
+  const name = isOwn ? field.slice("field:".length) : (FIELD_NAMES[field] ?? field);
+  const isDate = field === "start_date" || field === "due_date" || (isOwn && [old_value, new_value].every((value) => !value || IS_DAY.test(value)));
   const [before, after] = [old_value, new_value].map((value) => (isDate && value ? formatDate(value) : value));
   if (field === "created") return "created this";
   if (field === "restored") return "restored this from the bin";

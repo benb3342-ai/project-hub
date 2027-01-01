@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::items::project_of_item;
 use super::pages::project_of_page;
+use super::types::LOOK;
 use crate::auth::{Role, User, require_role};
 use crate::error::Result;
 use crate::notifications::{Subject, choose_following};
@@ -37,7 +38,7 @@ pub async fn list(State(app): State<App>, user: User, Query(filter): Query<Filte
     let sql = format!(
         "SELECT notifications.id, kind, is_read, notifications.created_at, notifications.due_date,
                 notifications.item_id, notifications.page_id, projects.key AS project_key,
-                projects.key || '-' || items.number AS item_key, items.type AS item_type,
+                projects.key || '-' || items.number AS item_key, items.type AS item_type, {LOOK},
                 coalesce(items.title, pages.title) AS title,
                 (SELECT name FROM users WHERE id = actor_id) AS user_name,
                 (SELECT made_by FROM activity WHERE id = activity_id) AS made_by,

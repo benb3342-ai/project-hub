@@ -4,14 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { type Activity, type ItemType, type Named, api, messageOf } from "./api";
 import { Preview } from "./markdown";
 import { Link } from "./router";
-import { Problem, TypeIcon, describe, formatDate, formatTime } from "./ui";
+import { TypeIcon, type TypeLook } from "./type-icons";
+import { Problem, describe, formatDate, formatTime } from "./ui";
 
 /** How often to look for news. */
 const REFRESH_EVERY = 20_000;
 /** How many entries to show for each work item or page before saying how many more there are. */
 const SHOWN = 3;
 
-interface Notification extends Pick<Activity, "old_value" | "new_value"> {
+interface Notification extends Pick<Activity, "old_value" | "new_value">, Omit<TypeLook, "type"> {
   id: number;
   kind: "assigned" | "mentioned" | "commented" | "changed" | "due";
   is_read: boolean;
@@ -130,7 +131,7 @@ function Group({ entries, onRead }: { entries: Notification[]; onRead: () => voi
   return (
     <li className={isUnread ? "unread" : undefined}>
       <header>
-        {first.item_type && <TypeIcon type={first.item_type} />}
+        {first.item_type && <TypeIcon {...first} type={first.item_type} />}
         <span className="key">{first.item_key ?? `${first.project_key} wiki`}</span>
         <Link className="title" href={address}>
           {first.title}

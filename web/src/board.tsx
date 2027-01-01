@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { AddWork } from "./add-work";
 import { type FullItem, type Item, type ItemChanges, type State, api } from "./api";
-import { isLarge } from "./choices";
+import { type TypeOption, isLarge, typeChanges } from "./choices";
 import { dragProps, useDropList } from "./drag";
 import { type Filters, activeRules, asksFor, fieldsToMatch, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
-import { useProject } from "./project";
+import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
 import { sprintName } from "./sprints";
-import { Avatar, PriorityIcon, TypeIcon, formatShortDate, today } from "./ui";
+import { Avatar, PriorityIcon, formatShortDate, today } from "./ui";
 
 interface Lane {
   key: string;
@@ -67,8 +67,8 @@ export function Board() {
   const newSprint = sprintForNewWork();
 
   /** Says whether it worked. */
-  async function add(state: State, lane: Lane, title: string, type: Item["type"]): Promise<boolean> {
-    const matching = fieldsToMatch(filters, account);
+  async function add(state: State, lane: Lane, title: string, type: TypeOption): Promise<boolean> {
+    const matching = fieldsToMatch(filters, account, project);
     let isAdded = false;
     await attempt(async () => {
       const item = await api<FullItem>("POST", `/projects/${project.id}/items`, {
@@ -77,7 +77,7 @@ export function Board() {
         parent_id: matching.parent_id ?? lane.epicId ?? null,
         ...(newSprint ? { sprint_id: newSprint.id } : teams.length === 1 && { team_id: teams[0] }),
         title,
-        type,
+        ...typeChanges(type),
         state_id: state.id,
       });
       setAdded({ item, filters, scope });
@@ -208,7 +208,7 @@ function LimitCount({ state }: { state: State }) {
   return (
     <span
       className={`limit-count ${isOver ? "over" : ""}`}
-      title={`${count} stories, bugs and tasks in this column across the whole project. The limit is ${state.wip_limit}.`}
+      title={`${count} in this column across the whole project, leaving out epics and features. The limit is ${state.wip_limit}.`}
     >
       {isOver ? "Over limit" : "Limit"} {count}/{state.wip_limit}
     </span>
@@ -220,7 +220,7 @@ function Column(props: {
   lane: Lane;
   /** The name of the sprint that added work goes into, if any. */
   sprint?: string;
-  onAdd: (title: string, type: Item["type"]) => Promise<boolean>;
+  onAdd: (title: string, type: TypeOption) => Promise<boolean>;
 }) {
   const { state, lane } = props;
   const { items: everything, move, canEdit } = useProject();
@@ -248,7 +248,7 @@ function Card({ item }: { item: Item }) {
   return (
     <Link className="card" href={withItem(item.key)} draggable={false}>
       <span className="card-top">
-        <TypeIcon type={item.type} /> <span className="key">{item.key}</span>
+        <ItemIcon item={item} /> <span className="key">{item.key}</span>
       </span>
       <span className="title">{item.title}</span>
       {labels.length > 0 && (

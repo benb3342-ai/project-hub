@@ -1,14 +1,14 @@
 // Brings in work items from a CSV file. The server works out what each row would become, and this shows it to check first.
 
 import { type ReactNode, useEffect, useState } from "react";
-import { type ItemType, type Named, type Project, api, messageOf } from "./api";
-import { assignableTo, sprintsFor } from "./choices";
-import { useProject } from "./project";
-import { Dialog, Field, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, formatDate } from "./ui";
+import { type Item, type Named, type Project, api, messageOf } from "./api";
+import { assignableTo, sprintsFor, typesIn } from "./choices";
+import { ItemIcon, useProject } from "./project";
+import { Dialog, Field, Form, PRIORITY_NAMES, Problem, formatDate } from "./ui";
 
 const MAX_SIZE = 20 * 1024 * 1024;
 
-/** The fields a column can fill, in the order to show them. */
+/** The built-in fields a column can fill, in the order to show them. */
 const FIELDS = {
   title: "Title",
   type: "Type",
@@ -27,7 +27,8 @@ const FIELDS = {
   number: "Number in the other tool",
   parent_id: "Parent",
 };
-type FieldName = keyof typeof FIELDS;
+/** A built-in field, or one of the project's own as "field:" and its id. */
+type FieldName = keyof typeof FIELDS | `field:${number}`;
 
 type Choice = number | string | null;
 
@@ -40,7 +41,7 @@ interface Preview {
   is_date_order_clear: boolean;
   hours_in: string;
   count: number;
-  sample: { row: number; title: string; type: ItemType; parent: string; state_id: number | null; assignee_id: number | null; due_date: string | null }[];
+  sample: (Pick<Item, "type" | "work_type_id"> & { row: number; title: string; parent: string; state_id: number | null; assignee_id: number | null; due_date: string | null })[];
   problems: { row: number; text: string }[];
   problem_count: number;
   new_labels: string[];
@@ -173,7 +174,9 @@ function Check(props: { preview: Preview; settings: Settings; setSettings: (sett
   const { project } = useProject();
   const columns = settings.columns ?? preview.columns;
   const nameIn = (list: Named[], id: number | null) => list.find((option) => option.id === id)?.name ?? "";
-  const offered = (Object.keys(FIELDS) as FieldName[]).filter((field) => {
+  const own = Object.fromEntries(project.fields.map((field) => [`field:${field.id}`, field.name]));
+  const names = { ...FIELDS, ...own } as Record<FieldName, string>;
+  const offered = (Object.keys(names) as FieldName[]).filter((field) => {
     if (field === "team_id") return project.teams.length > 1;
     return field !== "skill_id" || skills.length > 0;
   });
@@ -185,7 +188,7 @@ function Check(props: { preview: Preview; settings: Settings; setSettings: (sett
       <h3>Which column holds what?</h3>
       <div className="properties">
         {offered.map((field) => (
-          <Field key={field} label={FIELDS[field]}>
+          <Field key={field} label={names[field]}>
             <select
               value={columns[field] ?? ""}
               onChange={(event) =>
@@ -241,12 +244,12 @@ function Check(props: { preview: Preview; settings: Settings; setSettings: (sett
                   return (
                     <tr key={`${field} ${key}`}>
                       <td>
-                        <span className="muted">{FIELDS[field]}</span> {value}
+                        <span className="muted">{names[field]}</span> {value}
                       </td>
                       <td>{rows}</td>
                       <td>
                         <select
-                          aria-label={`${FIELDS[field]} ${value} becomes`}
+                          aria-label={`${names[field]} ${value} becomes`}
                           value={JSON.stringify(key in chosen ? chosen[key] : choice)}
                           onChange={(event) =>
                             setSettings({
@@ -289,7 +292,7 @@ function Check(props: { preview: Preview; settings: Settings; setSettings: (sett
                 {preview.sample.map((item) => (
                   <tr key={item.row}>
                     <td>
-                      <TypeIcon type={item.type} /> {item.title}
+                      <ItemIcon item={item} /> {item.title}
                     </td>
                     <td>{nameIn(project.states, item.state_id) || <span className="muted">First column</span>}</td>
                     <td>{nameIn(project.members, item.assignee_id)}</td>
@@ -346,7 +349,7 @@ function choicesFor(field: FieldName, project: Project, skills: Named[]): [Choic
   const named = (list: Named[]) => list.map(({ id, name }): [Choice, string] => [id, name]);
   switch (field) {
     case "type":
-      return Object.entries(TYPE_NAMES);
+      return typesIn(project).map((type) => [type.work_type_id ?? type.type, type.name]);
     case "priority":
       return Object.entries(PRIORITY_NAMES);
     case "state_id":
@@ -360,7 +363,9 @@ function choicesFor(field: FieldName, project: Project, skills: Named[]): [Choic
       const [first, ...others] = project.teams.toSorted((a, b) => a.id - b.id);
       return [[null, first!.name], ...named(others)];
     }
-    default:
+    case "skill_id":
       return [[null, "None"], ...named(skills)];
+    default:
+      return [[null, "Leave it empty"], ...named(project.fields.find((own) => field === `field:${own.id}`)?.options ?? [])];
   }
 }

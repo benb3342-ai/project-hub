@@ -21,33 +21,36 @@ pub struct Filters {
 
 #[derive(Deserialize, Serialize)]
 struct Rule {
-    field: Field,
+    field: String,
     /// True to leave out what matches, rather than keep it.
     is_not: bool,
     /// Matching any one of these is enough. Most are ids; `web/src/filter-rules.ts` lists the others, such as "me".
     values: Vec<String>,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum Field {
-    State,
-    Type,
-    Assignee,
-    Priority,
-    Label,
-    Sprint,
-    Team,
-    Parent,
-    Skill,
-    StartDate,
-    DueDate,
-    CreatedAt,
-    UpdatedAt,
-}
+/// What a rule can look at. A project's own fields are named "field:" and their id.
+const FIELDS: [&str; 13] = [
+    "state",
+    "type",
+    "assignee",
+    "priority",
+    "label",
+    "sprint",
+    "team",
+    "parent",
+    "skill",
+    "start_date",
+    "due_date",
+    "created_at",
+    "updated_at",
+];
 
 impl Filters {
     fn to_json(&self) -> Result<String> {
+        let is_own = |field: &str| field.strip_prefix("field:").is_some_and(|id| id.parse::<i64>().is_ok());
+        if self.rules.iter().any(|rule| !FIELDS.contains(&rule.field.as_str()) && !is_own(&rule.field)) {
+            return Err(invalid("One of those filters isn't one we recognise."));
+        }
         let json = serde_json::to_string(self).map_err(internal)?;
         if json.len() > 20_000 {
             return Err(invalid("That's too many filters for one view."));
@@ -70,6 +73,23 @@ pub fn views_for(db: &Connection, user: &User, project_id: i64) -> Result<Vec<Va
         view["filters"] = serde_json::from_str(view["filters"].as_str().unwrap_or_default()).map_err(internal)?;
     }
     Ok(views)
+}
+
+/// Takes a field that is being deleted out of every view in its project.
+pub fn remove_rules_on(db: &Connection, project_id: i64, field: &str) -> Result<()> {
+    let views: Vec<(i64, String)> = db
+        .prepare("SELECT id, filters FROM views WHERE project_id = ?")?
+        .query_map([project_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, filters) in views {
+        let mut filters: Filters = serde_json::from_str(&filters).map_err(internal)?;
+        let before = filters.rules.len();
+        filters.rules.retain(|rule| rule.field != field);
+        if filters.rules.len() != before {
+            db.execute("UPDATE views SET filters = ? WHERE id = ?", params![filters.to_json()?, id])?;
+        }
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]

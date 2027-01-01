@@ -1,10 +1,11 @@
 // What each filter can be set to, and which work items pass. filters.tsx draws the controls.
 
-import type { Account, Item, ItemChanges, Named, Priority, Project } from "./api";
+import type { Account, FieldValue, Item, ItemChanges, Named, OwnField, Priority, Project } from "./api";
+import { typeKey, typesIn } from "./choices";
 import { sprintName } from "./sprints";
-import { PRIORITY_NAMES, TYPE_NAMES, formatDate, localDay, today } from "./ui";
+import { PRIORITY_NAMES, formatDate, localDay, today } from "./ui";
 
-export type FilterField =
+type BuiltInField =
   | "state"
   | "type"
   | "assignee"
@@ -18,6 +19,9 @@ export type FilterField =
   | "due_date"
   | "created_at"
   | "updated_at";
+
+/** One of the project's own fields is called "field:" and its id. */
+export type FilterField = BuiltInField | `field:${number}`;
 
 export interface Rule {
   field: FilterField;
@@ -47,7 +51,7 @@ export interface Option {
 
 export const NO_FILTERS: Filters = { text: "", rules: [] };
 
-export const FIELD_NAMES: Record<FilterField, string> = {
+const FIELD_NAMES: Record<BuiltInField, string> = {
   state: "Status",
   type: "Type",
   assignee: "Person",
@@ -62,6 +66,23 @@ export const FIELD_NAMES: Record<FilterField, string> = {
   created_at: "Created",
   updated_at: "Updated",
 };
+
+/** Every field a project can be filtered by. */
+export const filterFields = (project: Project): FilterField[] => [
+  ...(Object.keys(FIELD_NAMES) as BuiltInField[]),
+  ...project.fields.map((field) => `field:${field.id}` as const),
+];
+
+/** One of the project's own fields, or nothing for a built-in one. */
+const ownField = (field: FilterField, project: Project): OwnField | undefined => project.fields.find((own) => field === `field:${own.id}`);
+
+export const fieldName = (field: FilterField, project: Project): string => FIELD_NAMES[field as BuiltInField] ?? ownField(field, project)?.name ?? "";
+
+/** Drops any rules about fields that someone has deleted. Nothing else would show why work is missing. */
+export function withoutDeletedFields(filters: Filters, project: Project): Filters {
+  const rules = filters.rules.filter((rule) => !rule.field.startsWith("field:") || ownField(rule.field, project));
+  return rules.length === filters.rules.length ? filters : { ...filters, rules };
+}
 
 const DATE_OPTIONS: Partial<Record<FilterField, Option[]>> = {
   due_date: [
@@ -90,10 +111,10 @@ const DATE_OPTIONS: Partial<Record<FilterField, Option[]>> = {
   ],
 };
 
-export const isDateField = (field: FilterField) => field in DATE_OPTIONS;
+export const isDateField = (field: FilterField, project: Project) => field in DATE_OPTIONS || ownField(field, project)?.kind === "date";
 
 /** Dates someone typed are kept as 2027-01-01..2027-01-31, and either end can be left out. */
-export const isRange = (value: string) => value.includes("..");
+export const isRange = (value: string) => /^[\d-]*\.\.[\d-]*$/.test(value);
 
 function dayFromNow(count: number): string {
   const date = new Date();
@@ -103,13 +124,34 @@ function dayFromNow(count: number): string {
 
 const named = (list: Named[]): Option[] => list.map(({ id, name }) => ({ value: String(id), name }));
 
+/** What one of the project's own fields can be set to. Text and numbers offer what is already there, kept as "=" and the value. */
+function ownOptions(field: OwnField, items: Item[]): Option[] {
+  const none = { value: "none", name: "Empty" };
+  switch (field.kind) {
+    case "choice":
+      return [none, ...named(field.options)];
+    case "checkbox":
+      return [
+        { value: "yes", name: "Ticked" },
+        { value: "none", name: "Not ticked" },
+      ];
+    case "date":
+      return DATE_OPTIONS.start_date!.map((option) => (option.value === "none" ? none : option));
+    default: {
+      const values = [...new Set(items.map((item) => item.field_values[field.id]).filter((value) => value !== undefined))];
+      const names = values.map(String).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      return [none, ...names.map((name) => ({ value: `=${name}`, name }))];
+    }
+  }
+}
+
 /** Everything a filter can be set to, in the order to show it. */
 export function optionsFor(field: FilterField, { project, items, skills }: Surroundings): Option[] {
   switch (field) {
     case "state":
       return named(project.states);
     case "type":
-      return Object.entries(TYPE_NAMES).map(([value, name]) => ({ value, name }));
+      return typesIn(project).map(({ key, name }) => ({ value: key, name }));
     case "priority":
       return Object.entries(PRIORITY_NAMES).map(([value, name]) => ({ value, name }));
     case "assignee":
@@ -136,8 +178,10 @@ export function optionsFor(field: FilterField, { project, items, skills }: Surro
     }
     case "skill":
       return [{ value: "none", name: "No skill set" }, ...named(skills)];
-    default:
-      return DATE_OPTIONS[field] ?? [];
+    default: {
+      const own = ownField(field, project);
+      return own ? ownOptions(own, items) : (DATE_OPTIONS[field] ?? []);
+    }
   }
 }
 
@@ -146,7 +190,7 @@ export function nameOf(value: string, options: Option[]): string {
     const [from, to] = value.split("..").map((day) => day && formatDate(day));
     return from && to ? `${from} to ${to}` : from ? `from ${from}` : `until ${to}`;
   }
-  return options.find((option) => option.value === value)?.name ?? "something deleted";
+  return options.find((option) => option.value === value)?.name ?? (value.startsWith("=") ? value.slice(1) : "something deleted");
 }
 
 /** The rules that have something chosen. */
@@ -178,7 +222,7 @@ export function teamsShown(filters: Filters, project: Project): number[] {
  * What to set on new work so that the filters show it, where they ask for something that can be set.
  * The board works out the sprint, team and type itself.
  */
-export function fieldsToMatch(filters: Filters, account: Account): ItemChanges {
+export function fieldsToMatch(filters: Filters, account: Account, project: Project): ItemChanges {
   const fields: ItemChanges = {};
   for (const { field, is_not, values } of activeRules(filters)) {
     // New work starts with nothing set, which is what "none" asks for.
@@ -189,6 +233,12 @@ export function fieldsToMatch(filters: Filters, account: Account): ItemChanges {
     if (field === "label") fields.label_ids = [Number(value)];
     if (field === "parent") fields.parent_id = Number(value);
     if (field === "skill") fields.skill_id = Number(value);
+    const own = ownField(field, project);
+    if (own && own.kind !== "date") {
+      const typed = value.slice(1);
+      const stored = { text: typed, number: Number(typed), choice: Number(value), checkbox: true }[own.kind];
+      fields.field_values = { ...fields.field_values, [own.id]: stored };
+    }
   }
   return fields;
 }
@@ -236,12 +286,19 @@ export function itemFilter(filters: Filters, { project, items, account }: Surrou
     return false;
   }
 
+  function ownMatches(own: OwnField, found: FieldValue | undefined, value: string, item: Item): boolean {
+    if (found === undefined) return value === "none";
+    if (own.kind === "date") return isIn(String(found), value, item);
+    if (own.kind === "checkbox") return value === "yes";
+    return value === (own.kind === "choice" ? String(found) : `=${found}`);
+  }
+
   function matches(item: Item, field: FilterField, value: string): boolean {
     switch (field) {
       case "state":
         return String(item.state_id) === value;
       case "type":
-        return item.type === value;
+        return typeKey(item) === value;
       case "priority":
         return item.priority === value;
       case "team":
@@ -262,6 +319,10 @@ export function itemFilter(filters: Filters, { project, items, account }: Surrou
       case "created_at":
       case "updated_at":
         return isIn(localDay(new Date(item[field])), value, item);
+      default: {
+        const own = ownField(field, project);
+        return own !== undefined && ownMatches(own, item.field_values[own.id], value, item);
+      }
     }
   }
 

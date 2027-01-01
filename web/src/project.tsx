@@ -6,7 +6,8 @@ import { Bin } from "./bin";
 import { Board } from "./board";
 import { Estimates } from "./estimates";
 import { type Account, type Item, type ItemChanges, type Project, type SavedView, type State, api, messageOf } from "./api";
-import { type Filters, NO_FILTERS } from "./filter-rules";
+import { typeOf } from "./choices";
+import { type Filters, NO_FILTERS, withoutDeletedFields } from "./filter-rules";
 import { ItemPanel } from "./item-panel";
 import { Link, navigate, useLocation, withItem } from "./router";
 import { Planning } from "./planning";
@@ -14,6 +15,7 @@ import { Settings } from "./settings";
 import { Sprints } from "./sprints";
 import { TableView } from "./table";
 import { Timeline } from "./timeline";
+import { TypeIcon } from "./type-icons";
 import { Problem } from "./ui";
 import { Wiki } from "./wiki";
 
@@ -78,6 +80,17 @@ export function useProject(): ProjectContext {
   return value;
 }
 
+/** The icon for the type of a work item in this project. */
+export function ItemIcon({ item }: { item: Pick<Item, "type" | "work_type_id"> }) {
+  return <TypeIcon {...typeOf(item, useProject().project)} />;
+}
+
+/** What a work item will look like after a change, before the server has answered. */
+function changed(item: Item, { field_values, ...changes }: ItemChanges): Item {
+  const values = Object.entries({ ...item.field_values, ...field_values }).filter(([, value]) => value !== null && value !== false && value !== "");
+  return { ...item, ...changes, field_values: Object.fromEntries(values) as Item["field_values"] };
+}
+
 export function ProjectPage(props: {
   projectKey: string;
   tab: string;
@@ -112,6 +125,7 @@ export function ProjectPage(props: {
 
   const value = useMemo<ProjectContext | null>(() => {
     if (!project) return null;
+    const filters = withoutDeletedFields(shown.filters, project);
     const states = new Map(project.states.map((state) => [state.id, state]));
     async function attempt(action: () => Promise<unknown>) {
       setProblem(null);
@@ -136,16 +150,16 @@ export function ProjectPage(props: {
         setItems((current) => {
           const others = current.filter((other) => other.id !== item.id);
           const index = beforeId === null ? others.length : others.findIndex((other) => other.id === beforeId);
-          return others.toSpliced(index < 0 ? others.length : index, 0, { ...item, ...changes });
+          return others.toSpliced(index < 0 ? others.length : index, 0, changed(item, changes));
         });
         return attempt(() => api("POST", `/items/${item.id}/move`, { before_id: beforeId, changes }));
       },
       save(item, changes) {
         // Shown straight away, and corrected by the reload, as in `move`.
-        setItems((current) => current.map((other) => (other.id === item.id ? { ...other, ...changes } : other)));
+        setItems((current) => current.map((other) => (other.id === item.id ? changed(other, changes) : other)));
         return attempt(() => api("PATCH", `/items/${item.id}`, changes));
       },
-      filters: shown.filters,
+      filters,
       // Clearing everything leaves the view too. Other changes can be saved back to it.
       setFilters: (filters) => setShown((current) => ({ filters, viewId: filters === NO_FILTERS ? null : current.viewId })),
       viewId: shown.viewId,

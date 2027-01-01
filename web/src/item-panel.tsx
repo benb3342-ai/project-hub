@@ -2,16 +2,16 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { QuickAdd } from "./backlog";
-import { type Comment, type FullItem, type ItemChanges, type ItemType, type LinkedItem, type Named, type Priority, api, messageOf } from "./api";
-import { LEVEL, assignableTo, parentsFor, sprintsFor } from "./choices";
+import { type Comment, type FieldValue, type FullItem, type ItemChanges, type OwnField, type LinkedItem, type Named, type Priority, api, messageOf } from "./api";
+import { type TypeOption, assignableTo, fieldsFor, parentsFor, sprintsFor, typeChanges, typeOf, typesIn } from "./choices";
 import { FileList, attachTo } from "./files";
 import { GitLinks } from "./git";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Markdown, type PageSummary } from "./markdown";
-import { useProject } from "./project";
+import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
 import { TextBox } from "./text-box";
-import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, TYPE_NAMES, TypeIcon, describe, formatDate, formatTime, textFrom, today } from "./ui";
+import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, describe, formatDate, formatTime, textFrom, today } from "./ui";
 
 /** Descriptions people were part-way through when they closed the panel, by work item. */
 const drafts = new Map<number, Draft>();
@@ -84,15 +84,17 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
     [item.description, ...item.comments.map((comment) => comment.body)].some((text) => text.includes(`/api/attachments/${fileId}/picture`));
 
   /** New work inside this starts in the same team and, unless it has finished, the same sprint. */
-  const addChild = (title: string, type: ItemType) => {
+  const addChild = (title: string, type: TypeOption) => {
     const sprint = project.sprints.find((other) => other.id === item.sprint_id && other.status !== "completed");
     return attempt(() =>
-      api("POST", `/projects/${project.id}/items`, { title, type, parent_id: item.id, team_id: item.team_id, sprint_id: sprint?.id ?? null }),
+      api("POST", `/projects/${project.id}/items`, { title, ...typeChanges(type), parent_id: item.id, team_id: item.team_id, sprint_id: sprint?.id ?? null }),
     );
   };
 
   const children = items.filter((other) => other.parent_id === item.id);
-  const childTypes = (Object.keys(LEVEL) as ItemType[]).filter((type) => LEVEL[type] > LEVEL[item.type]);
+  const types = typesIn(project);
+  const type = typeOf(item, project);
+  const childTypes = types.filter((option) => option.level > type.level);
   const skill = skills.find((option) => option.id === item.skill_id);
   const assignable = assignableTo(project, item)
     // Point out who has the skill this work needs.
@@ -103,7 +105,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
   return (
     <aside className="panel" aria-label={`${item.key} ${item.title}`}>
       <header>
-        <TypeIcon type={item.type} /> <span className="key">{item.key}</span>
+        <ItemIcon item={item} /> <span className="key">{item.key}</span>
         <span className="space" />
         <FollowButton path={`/items/${item.id}`} followers={item.followers} accountId={account.id} onChanged={reload} />
         {isAdmin && (
@@ -133,10 +135,10 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
             <Choice value={item.assignee_id} options={assignable} none="Unassigned" onChoose={(id) => save({ assignee_id: id })} />
           </Property>
           <Property label="Type">
-            <select value={item.type} onChange={(event) => save({ type: event.target.value as ItemType })}>
-              {Object.entries(TYPE_NAMES).map(([value, name]) => (
-                <option key={value} value={value}>
-                  {name}
+            <select value={type.key} onChange={(event) => save(typeChanges(types.find((option) => option.key === event.target.value)!))}>
+              {types.map((option) => (
+                <option key={option.key} value={option.key}>
+                  {option.name}
                 </option>
               ))}
             </select>
@@ -186,6 +188,11 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
           <Property label="Due">
             <SavedDate key={`due ${item.due_date}`} value={item.due_date} onSave={(due_date) => save({ due_date })} />
           </Property>
+          {fieldsFor(item, project).map((field) => (
+            <Property key={field.id} label={field.name}>
+              <OwnValue field={field} value={item.field_values[field.id] ?? null} onSave={(value) => save({ field_values: { [field.id]: value } })} />
+            </Property>
+          ))}
         </div>
         {project.labels.length > 0 && (
           <div className="label-choices" role="group" aria-label="Labels">
@@ -220,7 +227,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
             {children.map((child) => (
               <li key={child.id}>
                 <Link className="row" href={withItem(child.key)}>
-                  <TypeIcon type={child.type} />
+                  <ItemIcon item={child} />
                   <span className="key">{child.key}</span>
                   <span className="title">{child.title}</span>
                   <span className="tag">{project.states.find((state) => state.id === child.state_id)?.name}</span>
@@ -228,7 +235,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
               </li>
             ))}
           </ul>
-          {canEdit && childTypes.length > 0 && <QuickAdd key={item.type} section={item.key} types={childTypes} onAdd={addChild} />}
+          {canEdit && childTypes.length > 0 && <QuickAdd key={type.key} section={item.key} types={childTypes} onAdd={addChild} />}
         </>
       )}
 
@@ -382,7 +389,7 @@ function LinkedItems({ items, onRemove }: { items: LinkedItem[]; onRemove?: (ite
       {items.map((item) => (
         <li key={item.id}>
           <Link className="row" href={withItem(item.key)}>
-            <TypeIcon type={item.type} />
+            <ItemIcon item={item} />
             <span className="key">{item.key}</span>
             <span className="title">{item.title}</span>
             <span className="tag">{item.state_name}</span>
@@ -527,21 +534,40 @@ function Choice(props: { value: number | null; options: Named[]; none?: string; 
   );
 }
 
+/** The control for one of the project's own fields. */
+function OwnValue(props: { field: OwnField; value: FieldValue | null; onSave: (value: FieldValue | boolean | null) => void }) {
+  const { field, value, onSave } = props;
+  switch (field.kind) {
+    case "text":
+      return <SavedText key={value} value={String(value ?? "")} maxLength={500} onSave={onSave} />;
+    case "number":
+      return <SavedNumber key={value} value={value as number | null} canBeNegative onSave={onSave} />;
+    case "date":
+      return <SavedDate key={value} value={value as string | null} onSave={onSave} />;
+    case "choice":
+      return <Choice value={value as number | null} options={field.options} none="None" onChoose={onSave} />;
+    case "checkbox":
+      return <input type="checkbox" checked={value !== null} onChange={(event) => onSave(event.target.checked)} />;
+  }
+}
+
 // These inputs save when someone moves on from them, rather than on every key press.
 // Their `key` includes the saved value, so they start afresh when it changes.
 
 function SavedText(props: {
-  label: string;
+  /** Leave out when a label is already around it. */
+  label?: string;
   value: string;
   onSave: (value: string) => void;
   className?: string;
+  maxLength?: number;
 }) {
   const [text, setText] = useState(props.value);
   return (
     <input
       aria-label={props.label}
       className={props.className}
-      maxLength={300}
+      maxLength={props.maxLength ?? 300}
       value={text}
       onChange={(event) => setText(event.target.value)}
       onBlur={() => {
@@ -551,16 +577,18 @@ function SavedText(props: {
   );
 }
 
-function SavedNumber({ value, onSave }: { value: number | null; onSave: (value: number | null) => void }) {
+function SavedNumber({ value, canBeNegative, onSave }: { value: number | null; canBeNegative?: boolean; onSave: (value: number | null) => void }) {
   const [text, setText] = useState(value === null ? "" : String(value));
   return (
     <input
       type="number"
-      min="0"
+      min={canBeNegative ? undefined : 0}
       step="any"
       value={text}
       onChange={(event) => setText(event.target.value)}
-      onBlur={() => {
+      onBlur={(event) => {
+        // A half-typed number reads as empty, which mustn't wipe what was there.
+        if (event.target.validity.badInput) return;
         const next = text === "" ? null : Number(text);
         if (next !== value) onSave(next);
       }}

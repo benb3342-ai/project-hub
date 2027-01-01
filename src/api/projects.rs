@@ -182,6 +182,8 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
         [id],
     )?);
     project["intervals"] = json!(super::safe::intervals_of(&db, id)?);
+    project["types"] = json!(super::types::types_of(&db, id)?);
+    project["fields"] = json!(super::fields::fields_of(&db, id)?);
     project["views"] = json!(super::views::views_for(&db, &user, id)?);
     Ok(Json(project))
 }

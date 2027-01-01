@@ -1,12 +1,9 @@
 // Adding work at the bottom of a board column.
 
 import { useEffect, useRef, useState } from "react";
-import type { ItemType } from "./api";
+import { type TypeOption, isLarge, typesIn } from "./choices";
 import { asksFor } from "./filter-rules";
 import { useProject } from "./project";
-import { TYPE_NAMES } from "./ui";
-
-const TYPES: ItemType[] = ["story", "bug", "task"];
 
 export function AddWork(props: {
   column: string;
@@ -14,15 +11,16 @@ export function AddWork(props: {
   count: number;
   sprint?: string;
   /** Says whether it worked. */
-  onAdd: (title: string, type: ItemType) => Promise<boolean>;
+  onAdd: (title: string, type: TypeOption) => Promise<boolean>;
 }) {
-  const { filters } = useProject();
+  const { project, filters } = useProject();
+  const types = typesIn(project).filter((option) => !isLarge(option));
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
-  const [picked, setPicked] = useState<ItemType | null>(null);
+  const [picked, setPicked] = useState("");
   const form = useRef<HTMLFormElement>(null);
   // Start on a type that the filters show.
-  const type = picked ?? TYPES.find((option) => asksFor(filters, "type", option)) ?? "story";
+  const type = types.find((option) => option.key === picked) ?? types.find((option) => asksFor(filters, "type", option.key)) ?? types[0]!;
 
   // Each new card pushes the box down, so keep it in view for the next one.
   useEffect(() => {
@@ -67,10 +65,10 @@ export function AddWork(props: {
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />
-        <select aria-label="Type of new work" value={type} onChange={(event) => setPicked(event.target.value as ItemType)}>
-          {TYPES.map((option) => (
-            <option key={option} value={option}>
-              {TYPE_NAMES[option]}
+        <select aria-label="Type of new work" value={type.key} onChange={(event) => setPicked(event.target.value)}>
+          {types.map((option) => (
+            <option key={option.key} value={option.key}>
+              {option.name}
             </option>
           ))}
         </select>

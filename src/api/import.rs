@@ -11,8 +11,9 @@ use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::fields::{self, Field, MOST_NUMBER, MOST_TEXT};
 use super::items::{History, change_fields, insert_imported, level};
-use super::sprints;
+use super::{sprints, types};
 use crate::auth::{Role, User, require_role};
 use crate::error::{AppError, Result, invalid};
 use crate::spreadsheet::{self, DateOrder};
@@ -47,7 +48,7 @@ const FIELDS: [(&str, &[&str]); 16] = [
     ("due_date", &["due", "due date", "target date", "finish date", "end date", "finish", "deadline"]),
 ];
 
-/// Fields that are chosen from a list, so what the file says has to be matched to something.
+/// Built-in fields that are chosen from a list, so what the file says has to be matched to something.
 const MATCHED_FIELDS: [&str; 7] = ["type", "state_id", "assignee_id", "priority", "sprint_id", "team_id", "skill_id"];
 
 const TYPES: [(&str, &[&str]); 5] = [
@@ -187,11 +188,17 @@ impl Sheet {
     }
 
     /// Finds the column for each field from the headings.
-    fn guess_columns(&self) -> HashMap<String, Option<usize>> {
-        let find = |names: &[&str]| {
-            names.iter().find_map(|name| self.columns.iter().position(|column| column.heading == *name))
-        };
-        FIELDS.iter().map(|(field, names)| ((*field).to_owned(), find(names))).collect()
+    fn guess_columns(&self, own_fields: &[Field]) -> HashMap<String, Option<usize>> {
+        let find = |name: &str| self.columns.iter().position(|column| column.heading == name);
+        // The project's own fields come first, so that one called Owner isn't taken for the assignee.
+        let mut columns: HashMap<String, Option<usize>> =
+            own_fields.iter().map(|field| (field.code(), find(&field.name.to_lowercase()))).collect();
+        let taken: HashSet<usize> = columns.values().flatten().copied().collect();
+        for (field, names) in FIELDS {
+            let found = names.iter().filter_map(|name| find(name)).find(|index| !taken.contains(index));
+            columns.insert(field.to_owned(), found);
+        }
+        columns
     }
 }
 
@@ -212,7 +219,10 @@ struct Sprint {
 
 struct Project {
     /// Each of these is a name and what to store for it.
-    names: HashMap<&'static str, Vec<(String, Value)>>,
+    names: HashMap<String, Vec<(String, Value)>>,
+    fields: Vec<Field>,
+    /// The name and base of each of the project's own types of work, by its id.
+    types: HashMap<i64, (String, String)>,
     /// The id and category of each board column, in order.
     states: Vec<(i64, String)>,
     sprints: Vec<Sprint>,
@@ -236,12 +246,31 @@ impl Project {
         let mut assignees = list(&format!("SELECT users.id, name FROM users {people} ORDER BY users.id"))?;
         assignees.extend(list(&format!("SELECT users.id, email FROM users {people}"))?);
         let teams = list("SELECT id, name FROM teams WHERE project_id = ? ORDER BY id")?;
-        let names = HashMap::from([
-            ("state_id", named(&list("SELECT id, name FROM states WHERE project_id = ? ORDER BY position")?)),
-            ("assignee_id", named(&assignees)),
-            ("team_id", named(&teams)),
-            ("skill_id", named(&list("SELECT id, name FROM skills WHERE ? IS NOT NULL")?)),
+        let mut names = HashMap::from([
+            (
+                "state_id".to_owned(),
+                named(&list("SELECT id, name FROM states WHERE project_id = ? ORDER BY position")?),
+            ),
+            ("assignee_id".to_owned(), named(&assignees)),
+            ("team_id".to_owned(), named(&teams)),
+            ("skill_id".to_owned(), named(&list("SELECT id, name FROM skills WHERE ? IS NOT NULL")?)),
         ]);
+        let named_rows = |rows: Vec<Value>| -> Vec<(String, Value)> {
+            rows.into_iter()
+                .map(|row| (row["name"].as_str().unwrap_or_default().to_owned(), row["id"].clone()))
+                .collect()
+        };
+        let own_types = types::types_of(db, id)?;
+        let text = |row: &Value, name: &str| row[name].as_str().unwrap_or_default().to_owned();
+        let types = own_types
+            .iter()
+            .map(|row| (row["id"].as_i64().unwrap_or_default(), (text(row, "name"), text(row, "base"))))
+            .collect();
+        names.insert("type".to_owned(), named_rows(own_types));
+        let fields = fields::list(db, id)?;
+        for field in fields.iter().filter(|field| field.kind == "choice") {
+            names.insert(field.code(), named_rows(fields::options_of(db, field.id)?));
+        }
         let sprints = db
             .prepare(
                 "SELECT id, name, team_id FROM sprints WHERE project_id = ? AND status <> 'completed' ORDER BY id",
@@ -263,6 +292,8 @@ impl Project {
         }
         Ok(Project {
             names,
+            fields,
+            types,
             states: list("SELECT id, category FROM states WHERE project_id = ? ORDER BY position")?,
             sprints,
             first_team: teams.first().map(|(id, _)| *id).unwrap_or_default(),
@@ -284,7 +315,10 @@ impl Project {
             names.iter().find(|(other, _)| other.to_lowercase() == name).map(|(_, stored)| stored.clone())
         };
         match field {
-            "type" => in_words(&TYPES).map_or((json!("story"), false), |word| (json!(word), word == value)),
+            "type" => match in_names(value) {
+                Some(id) => (id, true),
+                None => in_words(&TYPES).map_or((json!("story"), false), |word| (json!(word), word == value)),
+            },
             "priority" => in_words(&PRIORITIES).map_or((json!("none"), false), |word| (json!(word), word == value)),
             "state_id" => {
                 if let Some(id) = in_names(value) {
@@ -347,6 +381,8 @@ struct NewItem {
     title: String,
     /// What `items::insert` accepts, apart from the labels, parent and any new sprint.
     fields: Map<String, Value>,
+    /// What to call its type in a message.
+    type_name: String,
     labels: Vec<String>,
     /// The name and team of a sprint to make.
     new_sprint: Option<(String, i64)>,
@@ -363,7 +399,7 @@ impl NewItem {
 
 /// A value in the file that isn't exactly one of ours, and what it will become.
 struct Match {
-    field: &'static str,
+    field: String,
     value: String,
     /// The value in lower case.
     key: String,
@@ -391,13 +427,15 @@ impl Plan {
     fn new(db: &Connection, project_id: i64, import: &Import) -> Result<Plan> {
         let sheet = Sheet::read(&import.text)?;
         let project = Project::load(db, project_id)?;
-        let columns = import.columns.clone().unwrap_or_else(|| sheet.guess_columns());
+        let columns = import.columns.clone().unwrap_or_else(|| sheet.guess_columns(&project.fields));
         if columns.values().flatten().any(|index| *index >= sheet.columns.len()) {
             return Err(invalid("That file doesn't have all of those columns. Choose it again."));
         }
         let column = |field: &str| columns.get(field).copied().flatten().map(|index| &sheet.columns[index]);
 
-        let dates = ["start_date", "due_date"].into_iter().filter_map(column);
+        let own_dates = project.fields.iter().filter(|field| field.kind == "date").map(Field::code);
+        let dates = ["start_date".to_owned(), "due_date".to_owned()].into_iter().chain(own_dates);
+        let dates = dates.filter_map(|field| column(&field));
         let orders: HashSet<_> = dates
             .flat_map(|column| sheet.rows.iter().filter_map(|(_, row)| column.values(row).next()))
             .filter_map(spreadsheet::date_order)
@@ -469,7 +507,9 @@ impl Plan {
         import: &Import,
         column: impl Fn(&str) -> Option<&'a Column>,
     ) {
-        for field in MATCHED_FIELDS {
+        let own = project.fields.iter().filter(|field| field.kind == "choice").map(Field::code);
+        for field in MATCHED_FIELDS.into_iter().map(str::to_owned).chain(own) {
+            let field = field.as_str();
             let Some(column) = column(field) else { continue };
             let mut found: BTreeMap<String, (String, usize)> = BTreeMap::new();
             for value in sheet.rows.iter().filter_map(|(_, row)| one_value(field, column, row)) {
@@ -482,7 +522,7 @@ impl Plan {
                 }
                 let chosen = import.choices.get(field).and_then(|choices| choices.get(&key));
                 let choice = chosen.cloned().unwrap_or(suggestion);
-                self.matches.push(Match { field, value, key, count, choice });
+                self.matches.push(Match { field: field.to_owned(), value, key, count, choice });
             }
         }
     }
@@ -534,6 +574,41 @@ impl Plan {
             fields.remove("start_date");
         }
 
+        let mut own_values = Map::new();
+        for field in &project.fields {
+            let Some(text) = value(&field.code()) else { continue };
+            let found = match field.kind.as_str() {
+                "text" => {
+                    if text.chars().count() > MOST_TEXT {
+                        problem(format!("{} is over {MOST_TEXT} characters, so the end is cut off.", field.name));
+                    }
+                    Some(json!(cut(text, MOST_TEXT)))
+                }
+                "number" => spreadsheet::parse_number(text)
+                    .filter(|number| number.abs() <= MOST_NUMBER)
+                    .map(|number| json!(number)),
+                "date" => spreadsheet::parse_date(text, self.is_day_first).map(|day| json!(day.to_string())),
+                "checkbox" => match text.to_lowercase().as_str() {
+                    "yes" | "y" | "true" | "1" | "x" | "on" => Some(json!(true)),
+                    "no" | "n" | "false" | "0" | "off" => Some(json!(false)),
+                    _ => None,
+                },
+                // Choices are matched up below.
+                _ => continue,
+            };
+            match found {
+                Some(found) => _ = own_values.insert(field.id.to_string(), found),
+                None => {
+                    let wanted = match field.kind.as_str() {
+                        "number" => "a number we can use",
+                        "date" => "a date we recognise",
+                        _ => "yes or no",
+                    };
+                    problem(format!("“{}” isn't {wanted}, so {} is left empty.", cut(text, 40), field.name));
+                }
+            }
+        }
+
         let mut description = value("description").unwrap_or_default().to_owned();
         let is_from_devops = sheet.column("work item type").is_some();
         if is_from_devops && (description.contains("</") || description.contains("<br")) {
@@ -549,18 +624,37 @@ impl Plan {
         }
         fields.insert("description".into(), json!(description));
 
+        let choice_for = |field: &str, value: &str| {
+            let key = value.to_lowercase();
+            let found = self.matches.iter().find(|found| found.field == field && found.key == key);
+            found.map_or_else(|| project.suggest(field, value).0, |found| found.choice.clone())
+        };
+        for field in project.fields.iter().filter(|field| field.kind == "choice") {
+            if let Some(value) = value(&field.code()) {
+                own_values.insert(field.id.to_string(), choice_for(&field.code(), value));
+            }
+        }
+        if !own_values.is_empty() {
+            fields.insert("field_values".into(), Value::Object(own_values));
+        }
         let mut new_sprint = None;
         for field in MATCHED_FIELDS {
             let Some(value) = value(field) else { continue };
-            let key = value.to_lowercase();
-            let found = self.matches.iter().find(|found| found.field == field && found.key == key);
-            let choice = found.map_or_else(|| project.suggest(field, value).0, |found| found.choice.clone());
+            let choice = choice_for(field, value);
             if field == "sprint_id" && choice == "new" {
                 new_sprint = Some(cut(end_of_path(value).trim(), 100));
+            } else if field == "type" && choice.is_number() {
+                fields.insert("work_type_id".into(), choice);
             } else if !choice.is_null() {
                 fields.insert(field.into(), choice);
             }
         }
+        let own_type = fields.get("work_type_id").and_then(Value::as_i64).and_then(|id| project.types.get(&id));
+        if let Some((_, base)) = own_type {
+            fields.insert("type".into(), json!(base));
+        }
+        let built_in = fields.get("type").and_then(Value::as_str).unwrap_or("story");
+        let type_name = own_type.map_or(built_in, |(name, _)| name).to_owned();
         let team_id = fields.get("team_id").and_then(Value::as_i64);
         if let Some(sprint_id) = fields.get("sprint_id").and_then(Value::as_i64) {
             fields.insert("sprint_id".into(), json!(project.sprint_for_team(sprint_id, team_id)));
@@ -592,6 +686,7 @@ impl Plan {
             row: row_number,
             title: cut(title, 300),
             fields,
+            type_name,
             labels,
             new_sprint: new_sprint.map(|name| (name, team_id.unwrap_or(project.first_team))),
             parent: None,
@@ -621,16 +716,16 @@ impl Plan {
                 None if name.is_empty() => None,
                 None => Some(format!("The parent “{}” wasn't found, so it has none.", cut(&item.parent_name, 60))),
                 Some(parent) => {
-                    let parent_type = match parent {
-                        Parent::New(other) => self.items[other].item_type(),
+                    let (parent_type, parent_name) = match parent {
+                        Parent::New(other) => (self.items[other].item_type(), self.items[other].type_name.as_str()),
                         Parent::Existing(id) => {
                             let mut items = project.items_by_key.values();
-                            items.find(|(other, _)| *other == id).map_or("", |(_, item_type)| item_type)
+                            let found = items.find(|(other, _)| *other == id).map_or("", |(_, item_type)| item_type);
+                            (found, found)
                         }
                     };
-                    (level(parent_type) >= level(item.item_type())).then(|| {
-                        format!("A {} can't go inside a {parent_type}, so it has no parent.", item.item_type())
-                    })
+                    (level(parent_type) >= level(item.item_type()))
+                        .then(|| format!("A {} can't go inside a {parent_name}, so it has no parent.", item.type_name))
                 }
             };
             let row = item.row;
@@ -658,7 +753,8 @@ impl Plan {
         };
         let sample = self.items.iter().take(SAMPLE_ROWS).map(|item| {
             json!({
-                "row": item.row, "title": item.title, "type": item.item_type(), "parent": parent(item),
+                "row": item.row, "title": item.title, "type": item.item_type(),
+                "work_type_id": item.fields.get("work_type_id"), "parent": parent(item),
                 "state_id": item.fields.get("state_id"), "assignee_id": item.fields.get("assignee_id"),
                 "due_date": item.fields.get("due_date"),
             })

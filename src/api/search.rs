@@ -6,6 +6,7 @@ use rusqlite::{Connection, params_from_iter, types};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::types::LOOK;
 use crate::auth::User;
 use crate::error::Result;
 use crate::{App, db};
@@ -32,12 +33,24 @@ pub async fn search(State(app): State<App>, user: User, Query(search): Query<Sea
     }
     let find = Finder { db: &app.read(), user: &user, words: &words, typed: search.q.trim() };
 
+    let own_fields = |text: &str| {
+        format!(
+            "coalesce((SELECT ' ' || group_concat({text}, ', ') FROM field_texts
+                       WHERE item_id = items.id AND kind <> 'checkbox'), '')"
+        )
+    };
     let mut items = find.rows(
-        "projects.key || '-' || number || ' ' || items.title || ' ' || items.description",
+        &format!(
+            "projects.key || '-' || number || ' ' || items.title || ' ' || items.description || {}",
+            own_fields("text")
+        ),
         "items.title",
-        "SELECT projects.key || '-' || number AS key, items.title, type, items.description AS text,
+        &format!(
+            "SELECT projects.key || '-' || number AS key, items.title, type, {LOOK}, items.description || {} AS text,
                 states.name AS state_name, projects.name AS project_name
          FROM live_items AS items JOIN projects ON projects.id = items.project_id JOIN states ON states.id = state_id",
+            own_fields("name || ': ' || text")
+        ),
         "projects.key || '-' || number = upper(?3) DESC, TITLE_MATCHES DESC, items.updated_at DESC",
     )?;
     let mut pages = find.rows(
@@ -50,10 +63,12 @@ pub async fn search(State(app): State<App>, user: User, Query(search): Query<Sea
     let mut comments = find.rows(
         "comments.body",
         "comments.body",
-        "SELECT comments.id, comments.body AS text, comments.created_at, users.name AS user_name,
-                projects.key || '-' || number AS key, items.title, type, projects.name AS project_name
+        &format!(
+            "SELECT comments.id, comments.body AS text, comments.created_at, users.name AS user_name,
+                projects.key || '-' || number AS key, items.title, type, {LOOK}, projects.name AS project_name
          FROM live_comments AS comments JOIN users ON users.id = comments.user_id
-         JOIN live_items AS items ON items.id = comments.item_id JOIN projects ON projects.id = items.project_id",
+         JOIN live_items AS items ON items.id = comments.item_id JOIN projects ON projects.id = items.project_id"
+        ),
         "comments.id DESC",
     )?;
 

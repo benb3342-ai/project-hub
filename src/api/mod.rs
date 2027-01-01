@@ -7,6 +7,7 @@ mod backups;
 pub mod bin;
 mod estimates;
 mod export;
+mod fields;
 mod git;
 mod home;
 mod import;
@@ -18,6 +19,7 @@ mod safe;
 mod search;
 mod sprints;
 mod timeline;
+mod types;
 mod views;
 
 pub use items::{History, apply_changes};
@@ -85,6 +87,13 @@ pub fn router(app: App) -> Router {
         .route("/states/{id}", patch(projects::update_state).delete(projects::delete_state))
         .route("/labels/{id}", patch(projects::update_label).delete(projects::delete_label))
         .route("/teams/{id}", patch(projects::update_team).delete(projects::delete_team))
+        // A project's own types of work and fields
+        .route("/projects/{id}/types", post(types::create))
+        .route("/types/{id}", patch(types::update).delete(types::delete))
+        .route("/projects/{id}/fields", post(fields::create))
+        .route("/fields/{id}", patch(fields::update).delete(fields::delete))
+        .route("/fields/{id}/options", post(fields::add_options))
+        .route("/field-options/{id}", patch(fields::update_option).delete(fields::delete_option))
         // Sprints
         .route("/sprints/{id}", patch(sprints::update).delete(sprints::delete))
         .route("/sprints/{id}/start", post(sprints::start))

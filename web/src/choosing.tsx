@@ -1,8 +1,8 @@
 // Ticking several work items in the backlog or table, and changing them together.
 
 import { type ReactNode, useRef, useState } from "react";
-import { type Item, type ItemChanges, type Named, type Priority, api } from "./api";
-import { assignableTo, parentsFor, sprintsFor } from "./choices";
+import { type Item, type ItemChanges, type Named, type OwnField, type Priority, api } from "./api";
+import { assignableTo, parentsFor, sprintsFor, typeChanges, typesIn } from "./choices";
 import { useProject } from "./project";
 import { Dialog, Field, Form, PRIORITY_NAMES, textFrom } from "./ui";
 
@@ -71,6 +71,7 @@ function ChangeForm({ items, skills, onClose, onChanged }: { items: Item[]; skil
   const [adding, setAdding] = useState<number[]>([]);
   const [removing, setRemoving] = useState<number[]>([]);
   const parents = parentsFor(everything, items);
+  const types = typesIn(project);
   const hasSprint = sprint !== KEEP && sprint !== NONE;
 
   async function save(data: FormData) {
@@ -83,6 +84,15 @@ function ChangeForm({ items, skills, onClose, onChanged }: { items: Item[]; skil
     for (const name of ["state_id", "assignee_id", "team_id", "sprint_id", "parent_id", "skill_id"] as const) id(name);
     const priority = textFrom(data, "priority");
     if (priority !== KEEP) changes.priority = priority as Priority;
+    const type = types.find((option) => option.key === data.get("type"));
+    if (type) Object.assign(changes, typeChanges(type));
+    for (const field of project.fields) {
+      const choice = data.get(`field:${field.id}`);
+      if (choice === KEEP) continue;
+      const typed = textFrom(data, `field:${field.id} value`);
+      const chosen = { text: typed, number: Number(typed), date: typed, choice: Number(choice), checkbox: true }[field.kind];
+      changes.field_values = { ...changes.field_values, [field.id]: choice === NONE ? null : chosen };
+    }
     for (const name of ["start_date", "due_date"] as const) {
       const choice = data.get(name);
       if (choice !== KEEP) changes[name] = choice === NONE ? null : textFrom(data, `${name} day`);
@@ -126,6 +136,16 @@ function ChangeForm({ items, skills, onClose, onChanged }: { items: Item[]; skil
         <div className="properties">
           <Pick label="Status" name="state_id" options={project.states} />
           <Pick label="Assignee" name="assignee_id" none="Unassigned" options={assignableTo(project)} />
+          <Field label="Type">
+            <select name="type">
+              <option value={KEEP}>Leave as it is</option>
+              {types.map((type) => (
+                <option key={type.key} value={type.key}>
+                  {type.name}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field label="Priority">
             <select name="priority">
               <option value={KEEP}>Leave as it is</option>
@@ -145,6 +165,9 @@ function ChangeForm({ items, skills, onClose, onChanged }: { items: Item[]; skil
           {skills.length > 0 && <Pick label="Skill needed" name="skill_id" none="Any" options={skills} />}
           <DayChoice label="Starts" name="start_date" />
           <DayChoice label="Due" name="due_date" />
+          {project.fields.map((field) => (
+            <OwnChoice key={field.id} field={field} />
+          ))}
         </div>
         {project.labels.length > 0 && (
           <div>
@@ -185,6 +208,27 @@ function DayChoice({ label, name }: { label: string; name: string }) {
         </select>
       </Field>
       {choice === "day" && <input type="date" name={`${name} day`} aria-label={`${label} on`} required autoFocus />}
+    </div>
+  );
+}
+
+/** One of the project's own fields. What is typed goes in a second control, so that it can be left alone. */
+function OwnChoice({ field }: { field: OwnField }) {
+  const [choice, setChoice] = useState(KEEP);
+  const name = `field:${field.id}`;
+  if (field.kind === "choice") return <Pick label={field.name} name={name} none="None" options={field.options} />;
+  return (
+    <div className="field">
+      <Field label={field.name}>
+        <select name={name} value={choice} onChange={(event) => setChoice(event.target.value)}>
+          <option value={KEEP}>Leave as it is</option>
+          <option value={NONE}>{field.kind === "checkbox" ? "Not ticked" : "Empty it"}</option>
+          <option value="set">{field.kind === "checkbox" ? "Ticked" : "Change it to"}</option>
+        </select>
+      </Field>
+      {choice === "set" && field.kind !== "checkbox" && (
+        <input type={field.kind} name={`${name} value`} aria-label={`New ${field.name}`} step="any" maxLength={500} required autoFocus />
+      )}
     </div>
   );
 }

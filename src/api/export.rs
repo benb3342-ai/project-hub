@@ -12,13 +12,14 @@ use serde_json::{Value, json};
 
 use super::attachments::download_as;
 use super::estimates::{lines, open};
+use super::fields::{self, Field};
 use super::timeline::working_week;
 use crate::auth::{Role, User, require_role};
 use crate::error::Result;
 use crate::{App, db, spreadsheet};
 
 /// The headings and what goes under them. `import` recognises the same headings.
-const ITEM_COLUMNS: [(&str, &str); 20] = [
+pub const ITEM_COLUMNS: [(&str, &str); 20] = [
     ("Number", "key"),
     ("Type", "type"),
     ("Title", "title"),
@@ -40,6 +41,12 @@ const ITEM_COLUMNS: [(&str, &str); 20] = [
     ("Created (UTC)", "created_at"),
     ("Updated (UTC)", "updated_at"),
 ];
+
+/// True for a name that a project's own field can't have, because people would mix them up.
+pub fn is_heading(name: &str) -> bool {
+    let name = name.to_lowercase();
+    ITEM_COLUMNS.iter().any(|(heading, _)| heading.to_lowercase() == name) || name == "created" || name == "updated"
+}
 
 const TIME_COLUMNS: [(&str, &str); 8] = [
     ("Day", "day"),
@@ -72,6 +79,15 @@ fn capitalise(row: &mut Value, field: &str) {
     row[field] = json!(text[..text.len().min(1)].to_uppercase() + text.get(1..).unwrap_or_default());
 }
 
+/// Writes a type of work the way people see it. The project's own are already written as they chose.
+fn name_type(row: &mut Value) {
+    if row["type_name"].is_null() {
+        capitalise(row, "type");
+    } else {
+        row["type"] = row["type_name"].take();
+    }
+}
+
 pub async fn items(
     State(app): State<App>,
     user: User,
@@ -82,7 +98,8 @@ pub async fn items(
     require_role(&db, &user, project_id, Role::Viewer)?;
     let rows = db::rows(
         &db,
-        "SELECT items.id, projects.key || '-' || items.number AS key, items.type, items.title, items.description,
+        "SELECT items.id, projects.key || '-' || items.number AS key, items.type,
+                (SELECT name FROM work_types WHERE id = items.work_type_id) AS type_name, items.title, items.description,
                 states.name AS state, people.name AS assignee, nullif(items.priority, 'none') AS priority,
                 sprints.name AS sprint, teams.name AS team, projects.key || '-' || parents.number AS parent,
                 (SELECT group_concat(name, '; ' ORDER BY name) FROM labels JOIN item_labels ON label_id = labels.id
@@ -109,10 +126,26 @@ pub async fn items(
     // Anything deleted since the list was shown is left out.
     let mut rows: Vec<Value> = chosen.item_ids.iter().filter_map(|id| by_id.remove(id)).collect();
     for row in &mut rows {
-        capitalise(row, "type");
+        name_type(row);
         capitalise(row, "priority");
     }
-    Ok(csv_file("Work items", &ITEM_COLUMNS, &rows))
+
+    let fields = fields::list(&db, project_id)?;
+    let codes: Vec<String> = fields.iter().map(Field::code).collect();
+    let places: HashMap<i64, usize> =
+        rows.iter().enumerate().filter_map(|(place, row)| row["id"].as_i64().map(|id| (id, place))).collect();
+    let sql = "SELECT item_id, 'field:' || field_id AS code, iif(kind = 'number', value, text) AS value
+               FROM field_texts JOIN live_items ON live_items.id = item_id WHERE project_id = ?";
+    for found in db::rows(&db, sql, [project_id])? {
+        if let (Some(id), Some(code)) = (found["item_id"].as_i64(), found["code"].as_str())
+            && let Some(place) = places.get(&id)
+        {
+            rows[*place][code] = found["value"].clone();
+        }
+    }
+    let own = fields.iter().zip(&codes).map(|(field, code)| (field.name.as_str(), code.as_str()));
+    let columns: Vec<(&str, &str)> = ITEM_COLUMNS.into_iter().chain(own).collect();
+    Ok(csv_file("Work items", &columns, &rows))
 }
 
 /// The time recorded on some work items, latest first.
@@ -127,7 +160,7 @@ pub async fn time(
     let mut rows = db::rows(
         &db,
         "SELECT day, users.name AS person, time_entries.hours, note, key || '-' || number AS key, title, type,
-                sprints.name AS sprint
+                (SELECT name FROM work_types WHERE id = work_type_id) AS type_name, sprints.name AS sprint
          FROM time_entries
          JOIN users ON users.id = user_id
          JOIN live_items AS items ON items.id = item_id
@@ -137,7 +170,7 @@ pub async fn time(
          ORDER BY day DESC, time_entries.id DESC",
         (project_id, json!(chosen.item_ids).to_string()),
     )?;
-    rows.iter_mut().for_each(|row| capitalise(row, "type"));
+    rows.iter_mut().for_each(name_type);
     Ok(csv_file("Recorded time", &TIME_COLUMNS, &rows))
 }
 
