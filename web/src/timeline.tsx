@@ -2,9 +2,11 @@
 
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type Dependency, type Item, type Milestone, api, messageOf } from "./api";
+import { MONTH, addDays, dayNumber, fromNumber, weekday } from "./days";
+import { MilestoneForm } from "./milestone-form";
 import { ItemIcon, useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
-import { ConfirmButton, Dialog, Field, Form, Problem, formatDate, formatShortDate, textFrom, today } from "./ui";
+import { Problem, formatDate, formatShortDate, today } from "./ui";
 
 interface TimelineData {
   dependencies: Dependency[];
@@ -24,14 +26,6 @@ const ROW = 36;
 const HEADER = 48;
 /** How wide a day is at each zoom level, in pixels. */
 const ZOOMS = { Days: 32, Weeks: 13, Months: 5 };
-
-const DAY = 86_400_000;
-const dayNumber = (day: string) => Math.round(Date.parse(day) / DAY);
-const fromNumber = (number: number) => new Date(number * DAY).toISOString().slice(0, 10);
-const addDays = (day: string, count: number) => fromNumber(dayNumber(day) + count);
-/** Monday is 0. */
-const weekday = (number: number) => (new Date(number * DAY).getUTCDay() + 6) % 7;
-const MONTH = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** Lists dated work in tree order, with each item under its parent. */
 function buildRows(items: Item[]): Row[] {
@@ -180,7 +174,7 @@ function Chart(props: {
         <div className="timeline-chart" style={{ width: count * dayWidth, height: HEADER + height }}>
           {months.map((day) => (
             <span key={day} className="month" style={{ left: (day - first) * dayWidth }}>
-              {MONTH.format(new Date(day * DAY))}
+              {MONTH.format(new Date(fromNumber(day)))}
             </span>
           ))}
           {days.map((day) => {
@@ -344,47 +338,5 @@ function Undated({ items }: { items: Item[] }) {
         ))}
       </ul>
     </section>
-  );
-}
-
-function MilestoneForm(props: { milestone: Milestone | null; onClose: () => void; onSaved: () => Promise<void> }) {
-  const { milestone, onClose } = props;
-  const { project } = useProject();
-  return (
-    <Dialog title={milestone ? "Edit milestone" : "Add milestone"} onClose={onClose}>
-      <Form
-        submit={milestone ? "Save" : "Add milestone"}
-        onCancel={onClose}
-        onSubmit={async (data) => {
-          const fields = { name: textFrom(data, "name"), date: textFrom(data, "date"), is_reached: data.has("is_reached") };
-          await (milestone
-            ? api("PATCH", `/milestones/${milestone.id}`, fields)
-            : api("POST", `/projects/${project.id}/milestones`, fields));
-          await props.onSaved();
-          onClose();
-        }}
-      >
-        <Field label="Name">
-          <input name="name" required maxLength={100} autoFocus defaultValue={milestone?.name} />
-        </Field>
-        <Field label="Date">
-          <input name="date" type="date" required defaultValue={milestone?.date} />
-        </Field>
-        <label className="check">
-          <input name="is_reached" type="checkbox" defaultChecked={milestone?.is_reached} /> Reached
-        </label>
-      </Form>
-      {milestone && (
-        <ConfirmButton
-          label="Delete milestone"
-          question={`Delete ${milestone.name}?`}
-          onConfirm={async () => {
-            await api("DELETE", `/milestones/${milestone.id}`);
-            await props.onSaved();
-            onClose();
-          }}
-        />
-      )}
-    </Dialog>
   );
 }

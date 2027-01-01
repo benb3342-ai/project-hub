@@ -515,6 +515,23 @@ mark { background: none; color: inherit; font-weight: 700; text-decoration: unde
 table { border-collapse: collapse; margin-top: 8px; }
 th, td { text-align: left; padding: 4px 24px 4px 0; border-bottom: 1px solid var(--line); }
 
+.tooltip.before { margin: 0; transform: translateX(-100%); }
+.chart .band { fill: transparent; }
+.chart .band.pointed { fill: var(--sunken); }
+.chart .planned { fill: color-mix(in srgb, var(--muted) 65%, var(--surface)); }
+.chart .finished { fill: var(--chart); }
+.chart .value { fill: var(--ink); font-weight: 600; }
+.key-block { width: 12px; height: 12px; border-radius: 3px; background: var(--chart); }
+.key-block.planned { background: color-mix(in srgb, var(--muted) 65%, var(--surface)); }
+.key-block.finished { margin-left: 12px; }
+.sprint-screens { margin-bottom: 16px; }
+.totals { display: flex; gap: 12px 32px; flex-wrap: wrap; margin: 12px 0; }
+.totals dt { color: var(--muted); font-size: 12px; }
+.totals dd { margin: 0; }
+.totals strong { font-size: 20px; margin-right: 2px; }
+.sprint-report .late { padding: 0 8px; font-size: 12px; white-space: nowrap; border-radius: 10px; color: var(--amber); border: 1px solid currentColor; }
+.sprint-report .row > .muted:not(.title) { white-space: nowrap; }
+
 /* Wiki */
 
 .wiki { display: grid; grid-template-columns: 220px minmax(0, 760px); gap: 32px; }
@@ -594,6 +611,34 @@ th, td { text-align: left; padding: 4px 24px 4px 0; border-bottom: 1px solid var
 .milestone.reached .diamond { background: var(--green); }
 .undated { margin-top: 32px; }
 .undated .title { color: inherit; }
+
+/* Calendar */
+
+.calendar-scroll { overflow-x: auto; }
+.calendar { min-width: 760px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); font-size: 12px; font-weight: 600; color: var(--muted); }
+.calendar-days span { padding: 6px 8px; }
+.calendar-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: 24px; row-gap: 2px; min-height: 118px; border-top: 1px solid var(--line); }
+.calendar-day { padding: 3px 8px; font-size: 12px; min-height: 117px; }
+.calendar-day + .calendar-day { border-left: 1px solid var(--line); }
+.calendar-day.not-worked { background: var(--sunken); }
+.calendar-day.other-month > span { color: var(--muted); opacity: 0.7; }
+.calendar-day.is-today > span { padding: 1px 6px; margin-left: -6px; border-radius: 10px; font-weight: 700; background: var(--accent); color: var(--on-accent); }
+.calendar-work, .calendar-milestone { z-index: 1; display: flex; gap: 6px; align-items: center; min-width: 0; margin: 0 4px; padding: 0 6px; font-size: 12px; border: 0; border-radius: 5px; text-align: left; }
+.calendar-work { background: var(--accent-soft); color: inherit; text-decoration: none; }
+.calendar-work:hover { outline: 1px solid var(--accent); }
+.calendar-work.finished { opacity: 0.6; }
+.calendar-work.finished .title { text-decoration: line-through; }
+.calendar-work.late { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
+.calendar-work.from-before { margin-left: 0; border-radius: 0 5px 5px 0; }
+.calendar-work.goes-on { margin-right: 0; border-radius: 5px 0 0 5px; }
+.calendar-work.from-before.goes-on { border-radius: 0; }
+.calendar-milestone { background: none; font-weight: 600; }
+.calendar-milestone:disabled { opacity: 1; }
+.calendar-milestone .diamond { flex: none; width: 9px; height: 9px; }
+.calendar-milestone.reached .diamond { background: var(--green); }
+.calendar .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-more { z-index: 1; margin: 0 4px; padding: 0 6px; font-size: 12px; text-align: left; }
 
 /* Estimates */
 

@@ -9,12 +9,13 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Templates and repeating work:** start a bug report or a site visit with its headings and checklist filled in, and have tasks such as patching created by themselves every week or month.
 - **Checklists:** tick off things to do and acceptance criteria on a work item. Cards show how many are done.
 - **Copying and moving:** copy a work item, with or without the work inside it, or move it to another project with its comments, files and history. Links to its old number keep working.
-- **Backlog and sprints:** drag work into order, plan it into sprints, and follow a burndown chart.
+- **Backlog and sprints:** drag work into order, plan it into sprints, and follow a burndown chart. Each sprint's report says what was finished, added late or carried over, and a velocity chart of past sprints helps you plan the next one.
 - **Links:** say that work waits for, relates to, duplicates or was caused by other work. Each link shows on both work items.
 - **Finding things:** search every project's work, wiki pages and comments from one box with Ctrl+K. Filter boards and backlogs by status, person, sprint, dates and more, and save the filters as a view for yourself or the whole project.
 - **Table:** see work as a spreadsheet, choose and sort the columns, and edit in place. Tick several items here or in the backlog to change them together.
 - **Boards:** Kanban columns you can rename and reorder, grouped by person or epic. Type a title at the bottom of a column to add work there, and set limits to see when a column holds too much. Fold away columns and rows you aren't working on.
 - **Cards:** choose what they show, or make them compact for a busy board. Blocked, overdue and urgent cards stand out in colours you choose, and each card says how long it has been in its column. Give a column a definition of done to remind people what must be true before work moves on.
+- **Calendar:** see dated work and milestones a month at a time, and drag work to another day.
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Print one or save it as a PDF, choosing whether the reader sees your rates. Turn an approved estimate into work items and compare it with the time recorded.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
@@ -114,6 +115,8 @@ node tests/browser/repeating.mjs target/release/project-hub
 node tests/browser/reorganising.mjs target/release/project-hub
 node tests/browser/board.mjs target/release/project-hub
 node tests/browser/cards.mjs target/release/project-hub
+node tests/browser/calendar.mjs target/release/project-hub
+node tests/browser/reports.mjs target/release/project-hub
 node tests/browser/wiki.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub

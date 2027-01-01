@@ -2,7 +2,10 @@ import { useState } from "react";
 import { type Project, type Sprint, api } from "./api";
 import { BurndownChart } from "./burndown";
 import { useProject } from "./project";
+import { Link } from "./router";
+import { SprintReport } from "./sprint-report";
 import { ConfirmButton, Dialog, Field, Form, formatDate, formatShortDate, textFrom } from "./ui";
+import { PlanningHint, VelocityScreen } from "./velocity";
 
 export function sprintDates(sprint: Sprint): string {
   if (!sprint.start_date || !sprint.end_date) return "No dates yet";
@@ -17,7 +20,26 @@ export function sprintName(sprint: Sprint, project: Project): string {
 
 export const STATUS_NAMES = { active: "Running", planned: "Planned", completed: "Completed" };
 
-export function Sprints() {
+/** The sprints one at a time, or the velocity of them all. */
+export function Sprints({ screen }: { screen: string }) {
+  const { project } = useProject();
+  const isVelocity = screen === "velocity";
+  return (
+    <div className="page">
+      <nav className="tabs sprint-screens" aria-label="Sprints">
+        <Link href={`/p/${project.key}/sprints`} aria-current={isVelocity ? undefined : "page"}>
+          Each sprint
+        </Link>
+        <Link href={`/p/${project.key}/sprints/velocity`} aria-current={isVelocity ? "page" : undefined}>
+          Velocity
+        </Link>
+      </nav>
+      {isVelocity ? <VelocityScreen /> : <EachSprint />}
+    </div>
+  );
+}
+
+function EachSprint() {
   const { project, canEdit, attempt } = useProject();
   const [dialog, setDialog] = useState<"new" | "edit" | "complete" | null>(null);
   const order = { active: 0, planned: 1, completed: 2 };
@@ -26,7 +48,7 @@ export function Sprints() {
   const sprint = sprints.find((option) => option.id === chosenId) ?? sprints[0];
 
   return (
-    <div className="page">
+    <>
       <div className="toolbar">
         {sprint && (
           <label>
@@ -74,16 +96,22 @@ export function Sprints() {
             </div>
           )}
           {sprint.status === "planned" ? (
-            <p className="muted">The burndown chart appears once the sprint starts.</p>
+            <>
+              <PlanningHint sprintId={sprint.id} teamId={sprint.team_id} />
+              <p className="muted">The burndown chart and report appear once the sprint starts.</p>
+            </>
           ) : (
-            <BurndownChart sprintId={sprint.id} />
+            <>
+              <BurndownChart sprintId={sprint.id} />
+              <SprintReport key={sprint.id} sprint={sprint} />
+            </>
           )}
         </section>
       )}
       {dialog === "new" && <SprintForm onClose={() => setDialog(null)} />}
       {dialog === "edit" && sprint && <SprintForm sprint={sprint} onClose={() => setDialog(null)} />}
       {dialog === "complete" && sprint && <CompleteSprint sprint={sprint} onClose={() => setDialog(null)} />}
-    </div>
+    </>
   );
 }
 
