@@ -40,6 +40,8 @@ pub struct AppState {
     /// and this lets everyone else keep loading pages in the meantime.
     reader: Mutex<Connection>,
     pub data_dir: PathBuf,
+    /// Where backups are kept.
+    pub backups: PathBuf,
     /// Set when the tool is served over HTTPS.
     pub secure_cookies: bool,
     /// Recent failed sign-ins for each email address.
@@ -49,13 +51,18 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(data_dir: PathBuf, secure_cookies: bool) -> Result<App, Box<dyn std::error::Error + Send + Sync>> {
-        let db = db::open(&data_dir)?;
+    pub fn new(
+        data_dir: PathBuf,
+        backups: PathBuf,
+        secure_cookies: bool,
+    ) -> Result<App, Box<dyn std::error::Error + Send + Sync>> {
+        let db = db::open(&data_dir, &backups)?;
         let reader = db::open_reader(&data_dir)?;
         Ok(Arc::new(AppState {
             db: Mutex::new(db),
             reader: Mutex::new(reader),
             data_dir,
+            backups,
             secure_cookies,
             failed_logins: Mutex::default(),
             backing_up: Mutex::default(),

@@ -50,7 +50,7 @@ impl Server {
     }
 
     pub fn open(folder: Folder) -> Server {
-        let app = AppState::new(folder.0.clone(), false).unwrap();
+        let app = AppState::new(folder.0.clone(), folder.0.join("backups"), false).unwrap();
         Server { folder, router: api::router(app.clone()), app }
     }
 

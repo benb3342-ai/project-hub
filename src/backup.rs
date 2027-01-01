@@ -10,7 +10,7 @@ use rusqlite::Connection;
 
 use crate::db::{self, DATABASE_FILE, FILES_FOLDER};
 
-/// Where the backups made by upgrades and every night go, inside the data folder.
+/// Where the backups made by upgrades and every night go, inside the data folder unless another place is chosen.
 pub const KEPT_BACKUPS: &str = "backups";
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -23,9 +23,8 @@ pub fn write(db: &Connection, data_dir: &Path, output: impl Write) -> Result<()>
 }
 
 /// Saves everything as it was before a newer version changes it, and returns the file's path.
-pub fn before_upgrade(db: &Connection, data_dir: &Path) -> Result<PathBuf> {
-    let folder = data_dir.join(KEPT_BACKUPS);
-    std::fs::create_dir_all(&folder)?;
+pub fn before_upgrade(db: &Connection, data_dir: &Path, folder: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(folder)?;
     let time: String = db.query_row("SELECT strftime('%Y-%m-%d-%H%M%S', 'now')", [], |row| row.get(0))?;
     let file = folder.join(format!("before-{}-{time}.tar", env!("CARGO_PKG_VERSION")));
     // Give it its real name only once it is complete.
@@ -109,6 +108,6 @@ pub fn restore(file: &Path, data_dir: &Path) -> Result<()> {
     drop(check);
     // Move the database into place last, so a failed restore never looks finished.
     std::fs::rename(&temporary, data_dir.join(DATABASE_FILE))?;
-    db::open(data_dir)?;
+    db::open(data_dir, &data_dir.join(KEPT_BACKUPS))?;
     Ok(())
 }

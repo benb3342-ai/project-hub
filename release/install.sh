@@ -55,7 +55,7 @@ if exists "$NAME"; then
     publish="${publish:-${present##*:}}"
     if [ "$address" = unset ] && [ -n "${present%:*}" ]; then address="${present%:*}:"; fi
     case "$(docker inspect --format '{{.Config.Cmd}}' "$NAME")" in *--secure-cookies*) options="--secure-cookies" ;; esac
-    backups="${backups:-$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data/backups"}}{{.Source}}{{end}}{{end}}' "$NAME")}"
+    backups="${backups:-$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/backups"}}{{.Source}}{{end}}{{end}}' "$NAME")}"
     docker stop "$NAME" >/dev/null
     docker rename "$NAME" "$OLD"
 fi
@@ -65,7 +65,8 @@ if [ -n "$backups" ]; then
     case "$backups" in /*) ;; *) backups="$started_in/$backups" ;; esac
     # Project Hub runs as user 1000 inside its container, and needs to write here.
     [ -d "$backups" ] || { mkdir -p "$backups" && chown 1000:1000 "$backups"; }
-    set -- --volume "$backups:/data/backups"
+    set -- --volume "$backups:/backups"
+    options="$options --backups /backups"
 fi
 
 go_back() {

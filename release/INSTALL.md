@@ -46,12 +46,12 @@ On Windows or macOS, add the folder when you start it, here `C:\ProjectHubBackup
 
 ```sh
 docker rm -f project-hub
-docker run -d --name project-hub --restart unless-stopped -p 127.0.0.1:8080:8080 -v project-hub-data:/data -v C:\ProjectHubBackups:/data/backups project-hub
+docker run -d --name project-hub --restart unless-stopped -p 127.0.0.1:8080:8080 -v project-hub-data:/data -v C:\ProjectHubBackups:/backups project-hub serve --backups /backups
 ```
 
 Backups hold password hashes, access tokens and every attached file, so keep the folder private.
 
-To restore a backup, load it into a new volume and run Project Hub from there. If the backup is in a folder of your own, use that in place of `project-hub-data` and leave `backups/` out of the file's path.
+To restore a backup, load it into a new volume and run Project Hub from there. If the backup is in a folder of your own, use that in place of `project-hub-data`, and leave `backups/` out of the file's path.
 
 ```sh
 docker rm -f project-hub

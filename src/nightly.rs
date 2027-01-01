@@ -85,7 +85,7 @@ pub fn back_up(app: &AppState, now: DateTime<Utc>) -> Result<()> {
         Ok(guard) => guard,
     };
     let kept = settings(&app.read())?.kept;
-    let result = write(&app.data_dir, now).and_then(|()| delete_oldest(&app.data_dir, kept));
+    let result = write(app, now).and_then(|()| delete_oldest(&app.backups, kept));
     let problem = result.err().map(|problem| problem.to_string()).unwrap_or_default();
     {
         let db = app.db();
@@ -101,14 +101,14 @@ pub fn back_up(app: &AppState, now: DateTime<Utc>) -> Result<()> {
 
 type Problem = Box<dyn std::error::Error + Send + Sync>;
 
-fn write(data_dir: &Path, now: DateTime<Utc>) -> std::result::Result<(), Problem> {
-    let folder = data_dir.join(backup::KEPT_BACKUPS);
-    std::fs::create_dir_all(&folder)?;
+fn write(app: &AppState, now: DateTime<Utc>) -> std::result::Result<(), Problem> {
+    let (data_dir, folder) = (&app.data_dir, &app.backups);
+    std::fs::create_dir_all(folder)?;
     clear_leftovers(data_dir);
     // A connection of its own lets people carry on working in the meantime.
     let db = Connection::open(data_dir.join(db::DATABASE_FILE))?;
     db.busy_timeout(Duration::from_secs(30))?;
-    check_space(&db, data_dir, &folder)?;
+    check_space(&db, data_dir, folder)?;
 
     let unfinished = folder.join("unfinished.tmp");
     let written = File::create(&unfinished).map_err(Problem::from).and_then(|file| {
@@ -170,18 +170,16 @@ fn made_at(name: &str) -> Option<DateTime<Utc>> {
 }
 
 /// The name and place of every backup in the folder, including those made before upgrades.
-fn files(data_dir: &Path) -> Vec<(String, PathBuf)> {
-    let folder = std::fs::read_dir(data_dir.join(backup::KEPT_BACKUPS));
-    let files = folder.into_iter().flatten().flatten().map(|file| (file.file_name(), file.path()));
+fn files(folder: &Path) -> Vec<(String, PathBuf)> {
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|file| (file.file_name(), file.path()));
     files
         .filter_map(|(name, path)| Some((name.into_string().ok()?, path)))
         .filter(|(name, _)| made_at(name).is_some() || (name.starts_with("before-") && name.ends_with(".tar")))
         .collect()
 }
 
-fn delete_oldest(data_dir: &Path, kept: usize) -> std::result::Result<(), Problem> {
-    let mut ours: Vec<_> =
-        files(data_dir).into_iter().filter_map(|(name, path)| Some((made_at(&name)?, path))).collect();
+fn delete_oldest(folder: &Path, kept: usize) -> std::result::Result<(), Problem> {
+    let mut ours: Vec<_> = files(folder).into_iter().filter_map(|(name, path)| Some((made_at(&name)?, path))).collect();
     ours.sort();
     let extra = ours.len().saturating_sub(kept.max(1));
     for (_, path) in &ours[..extra] {
@@ -191,8 +189,8 @@ fn delete_oldest(data_dir: &Path, kept: usize) -> std::result::Result<(), Proble
 }
 
 /// The backups on this server, newest first.
-pub fn list(data_dir: &Path) -> Vec<Value> {
-    let mut found: Vec<Value> = files(data_dir)
+pub fn list(folder: &Path) -> Vec<Value> {
+    let mut found: Vec<Value> = files(folder)
         .into_iter()
         .filter_map(|(name, path)| {
             let details = path.metadata().ok()?;
@@ -211,8 +209,8 @@ pub fn list(data_dir: &Path) -> Vec<Value> {
 }
 
 /// Where a backup is, if it is one of those listed.
-pub fn find(data_dir: &Path, name: &str) -> Option<PathBuf> {
-    files(data_dir).into_iter().find(|(found, _)| found == name).map(|(_, path)| path)
+pub fn find(folder: &Path, name: &str) -> Option<PathBuf> {
+    files(folder).into_iter().find(|(found, _)| found == name).map(|(_, path)| path)
 }
 
 #[cfg(test)]

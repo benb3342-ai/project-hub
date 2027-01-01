@@ -10,6 +10,8 @@ interface Backups {
   kept: number;
   /** What went wrong the last time, if anything did. */
   problem: string | null;
+  /** Where they are on the server. */
+  folder: string;
   backups: { name: string; size: number; created_at: string; is_before_upgrade: boolean }[];
 }
 
@@ -100,8 +102,8 @@ export function BackupSettings() {
           </Form>
           <h3>On this server</h3>
           <p className="muted">
-            These are in the <code>backups</code> folder beside your data, so they won't help if this server's disk fails. Download one now and then, or see
-            the install guide to keep them on another disk.
+            These are in <code>{settings.folder}</code>. Backups on the same disk as your data won't help if that disk fails, so download one now and then,
+            or see the install guide to keep them on another disk.
           </p>
           {settings.backups.length === 0 && <p className="muted">There are none yet.</p>}
           <ul className="settings-list" aria-label="Backups on this server">

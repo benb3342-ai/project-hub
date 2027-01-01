@@ -25,14 +25,15 @@ pub const FILES_FOLDER: &str = "files";
 /// The current time, as every table stores it (UTC, e.g. 2027-01-04T09:30:00Z).
 pub const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
-pub fn open(data_dir: &Path) -> Result<Connection, Box<dyn std::error::Error + Send + Sync>> {
+/// Opens the database. If it needs upgrading, a backup goes in the `backups` folder first.
+pub fn open(data_dir: &Path, backups: &Path) -> Result<Connection, Box<dyn std::error::Error + Send + Sync>> {
     create_folders(data_dir)?;
     let mut db = Connection::open(data_dir.join(DATABASE_FILE))?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "foreign_keys", true)?;
     let version = schema_version(&db)?;
     if version > 0 && version < MIGRATIONS.len() {
-        let file = crate::backup::before_upgrade(&db, data_dir)?;
+        let file = crate::backup::before_upgrade(&db, data_dir, backups)?;
         println!("Upgrading your data. A backup of how it was is in {}", file.display());
     }
     migrate(&mut db)?;

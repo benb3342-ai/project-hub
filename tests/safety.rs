@@ -262,7 +262,8 @@ async fn nightly_backups_keep_the_last_few() {
     }
 
     // On from the start, but nothing is made until the first night.
-    assert_eq!(ada.get(address).await, json!({ "time": "02:00", "kept": 7, "problem": null, "backups": [] }));
+    let start = ada.get(address).await;
+    assert_eq!((&start["time"], &start["kept"], &start["backups"]), (&json!("02:00"), &json!(7), &json!([])));
     let now = Utc::now();
     assert!(!nightly::back_up_if_due(&server.app, now));
     ada.call("PATCH", address, settings(json!("03:30"), 2)).await;

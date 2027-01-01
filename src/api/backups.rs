@@ -27,7 +27,8 @@ pub async fn get(State(app): State<App>, user: User) -> Result<Json<Value>> {
         "time": settings.time.map(|time| time.format("%H:%M").to_string()),
         "kept": settings.kept,
         "problem": Some(settings.problem).filter(|problem| !problem.is_empty()),
-        "backups": nightly::list(&app.data_dir),
+        "folder": app.backups,
+        "backups": nightly::list(&app.backups),
     })))
 }
 
@@ -72,7 +73,7 @@ pub async fn create(State(app): State<App>, user: User) -> Result<Json<Value>> {
 
 pub async fn download(State(app): State<App>, user: User, Path(name): Path<String>) -> Result<impl IntoResponse> {
     user.require_admin()?;
-    let path = nightly::find(&app.data_dir, &name).ok_or_else(|| not_found("That backup"))?;
+    let path = nightly::find(&app.backups, &name).ok_or_else(|| not_found("That backup"))?;
     Ok(send(File::open(path)?, &name))
 }
 
