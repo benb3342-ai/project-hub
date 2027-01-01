@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::attachments::{self, Holder};
+use super::bin::{self, Kind};
 use super::notifications::has_unread;
 use super::required_text;
 use crate::auth::{Role, User, require_role};
@@ -18,7 +19,7 @@ use crate::{App, db};
 const MAX_BODY: usize = 1_000_000;
 
 pub fn project_of_page(db: &Connection, id: i64) -> Result<i64> {
-    db::value(db, "SELECT project_id FROM pages WHERE id = ?", [id])?.ok_or_else(|| not_found("That page"))
+    db::value(db, "SELECT project_id FROM live_pages WHERE id = ?", [id])?.ok_or_else(|| not_found("That page"))
 }
 
 #[derive(Deserialize)]
@@ -38,7 +39,9 @@ pub async fn list(
     require_role(&db, &user, project_id, Role::Viewer)?;
     Ok(Json(db::rows(
         &db,
-        "SELECT id, parent_id, title, updated_at FROM pages
+        "SELECT id, title, updated_at,
+                (SELECT id FROM live_pages AS parents WHERE parents.id = pages.parent_id) AS parent_id
+         FROM live_pages AS pages
          WHERE project_id = ?1 AND (?2 = '' OR instr(lower(title), lower(?2)) OR instr(lower(body), lower(?2)))
          ORDER BY title COLLATE NOCASE, id",
         params![project_id, search.q.trim()],
@@ -79,7 +82,8 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
     require_role(&db, &user, project_of_page(&db, id)?, Role::Viewer)?;
     let mut page = db::row(
         &db,
-        "SELECT pages.id, parent_id, title, body, version, updated_at, users.name AS updated_by_name
+        "SELECT pages.id, title, body, version, updated_at, users.name AS updated_by_name,
+                (SELECT id FROM live_pages AS parents WHERE parents.id = pages.parent_id) AS parent_id
          FROM pages JOIN users ON users.id = updated_by WHERE pages.id = ?",
         [id],
     )?
@@ -149,18 +153,11 @@ pub async fn update(
     Ok(Json(json!({ "ok": true })))
 }
 
-/// Pages underneath move up to the top level rather than being deleted.
+/// Moves a page to the bin. Pages underneath show at the top level unless it is restored.
 pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let stored_names = {
-        let mut db = app.db();
-        let tx = db.transaction()?;
-        require_role(&tx, &user, project_of_page(&tx, id)?, Role::Admin)?;
-        let names = attachments::stored_names(&tx, Holder::Page(id))?;
-        tx.execute("DELETE FROM pages WHERE id = ?", [id])?;
-        tx.commit()?;
-        names
-    };
-    attachments::remove_files(&app, &stored_names);
+    let db = app.db();
+    require_role(&db, &user, project_of_page(&db, id)?, Role::Admin)?;
+    bin::put(&db, &user, Kind::Page, id)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -201,7 +198,7 @@ fn save(db: &Connection, user: &User, id: i64, version: i64, title: &str, old_bo
 
 fn set_parent(db: &Connection, project_id: i64, id: i64, parent_id: Option<i64>) -> Result<()> {
     if let Some(parent_id) = parent_id {
-        if !db::exists(db, "SELECT 1 FROM pages WHERE id = ? AND project_id = ?", [parent_id, project_id])? {
+        if !db::exists(db, "SELECT 1 FROM live_pages WHERE id = ? AND project_id = ?", [parent_id, project_id])? {
             return Err(invalid("That parent page isn't in this project."));
         }
         // Walk up from the new parent, to make sure we don't meet the page itself.
@@ -211,11 +208,16 @@ fn set_parent(db: &Connection, project_id: i64, id: i64, parent_id: Option<i64>)
                 return Err(invalid("A page can't go underneath itself."));
             }
             above = db
-                .query_row("SELECT parent_id FROM pages WHERE id = ?", [page], |row| row.get(0))
+                .query_row("SELECT parent_id FROM live_pages WHERE id = ?", [page], |row| row.get(0))
                 .optional()?
                 .flatten();
         }
     }
-    db.execute("UPDATE pages SET parent_id = ? WHERE id = ?", params![parent_id, id])?;
+    // A page whose parent is in the bin looks as if it has none. Saving it shouldn't lose its place.
+    db.execute(
+        "UPDATE pages SET parent_id = ?1 WHERE id = ?2
+           AND (?1 IS NOT NULL OR parent_id IN (SELECT id FROM live_pages))",
+        params![parent_id, id],
+    )?;
     Ok(())
 }

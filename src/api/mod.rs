@@ -3,6 +3,8 @@
 mod accounts;
 mod admin;
 mod attachments;
+mod backups;
+pub mod bin;
 mod estimates;
 mod export;
 mod git;
@@ -50,7 +52,9 @@ pub fn router(app: App) -> Router {
         .route("/settings", get(admin::settings).patch(admin::update_settings))
         .route("/library", get(estimates::list_library).post(estimates::add_to_library))
         .route("/library/{id}", patch(estimates::update_library).delete(estimates::delete_from_library))
-        .route("/admin/backup", get(admin::backup))
+        .route("/admin/backup", get(backups::download_new))
+        .route("/admin/backups", get(backups::get).patch(backups::update).post(backups::create))
+        .route("/admin/backups/{name}", get(backups::download))
         .route("/home", get(home::home))
         .route("/search", get(search::search))
         // The inbox
@@ -130,6 +134,10 @@ pub fn router(app: App) -> Router {
         .route("/estimates/{id}/refresh-rates", post(estimates::refresh_rates))
         .route("/estimates/{id}/create-items", post(estimates::create_items))
         .route("/estimate-lines/{id}", patch(estimates::update_line).delete(estimates::delete_line))
+        // The bin
+        .route("/projects/{id}/bin", get(bin::list))
+        .route("/bin/{kind}/{id}/restore", post(bin::restore))
+        .route("/bin/{kind}/{id}", delete(bin::delete))
         // Git
         .route("/git-servers", get(git::list_servers).post(git::create_server))
         .route("/git-servers/{id}", patch(git::update_server).delete(git::delete_server))

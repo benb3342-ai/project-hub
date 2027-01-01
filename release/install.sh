@@ -1,13 +1,15 @@
 #!/bin/sh
 # Installs Project Hub, or upgrades it, on a Linux server with Docker. Needs no internet connection.
 #
-# Usage: ./install.sh [--port 8080] [--local-only | --whole-network] [--secure-cookies]
+# Usage: ./install.sh [--port 8080] [--local-only | --whole-network] [--secure-cookies] [--backups FOLDER]
 #
 #   --port            The port people open in their browser. An upgrade keeps the present one.
 #   --local-only      Only this computer can reach it, such as when a web server in front provides HTTPS.
 #   --whole-network   Other computers can reach it. This is how a new installation starts.
 #   --secure-cookies  Use when people reach it over HTTPS. An upgrade remembers this.
+#   --backups         Keeps backups in this folder, such as on another disk. An upgrade remembers this.
 set -eu
+started_in=$PWD
 cd "$(dirname "$0")"
 
 NAME=project-hub
@@ -16,6 +18,7 @@ VERSION=$(cat VERSION)
 publish=""
 address="unset"
 options=""
+backups=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -23,7 +26,8 @@ while [ $# -gt 0 ]; do
         --local-only) address="127.0.0.1:" ;;
         --whole-network) address="" ;;
         --secure-cookies) options="--secure-cookies" ;;
-        *) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 1 ;;
+        --backups) backups="${2:?--backups needs a folder}"; shift ;;
+        *) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 1 ;;
     esac
     shift
 done
@@ -51,11 +55,19 @@ if exists "$NAME"; then
     publish="${publish:-${present##*:}}"
     if [ "$address" = unset ] && [ -n "${present%:*}" ]; then address="${present%:*}:"; fi
     case "$(docker inspect --format '{{.Config.Cmd}}' "$NAME")" in *--secure-cookies*) options="--secure-cookies" ;; esac
+    backups="${backups:-$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/backups"}}{{.Source}}{{end}}{{end}}' "$NAME")}"
     docker stop "$NAME" >/dev/null
     docker rename "$NAME" "$OLD"
 fi
 publish="${publish:-8080}"
 [ "$address" != unset ] || address=""
+if [ -n "$backups" ]; then
+    case "$backups" in /*) ;; *) backups="$started_in/$backups" ;; esac
+    # Project Hub runs as user 1000 inside its container, and needs to write here.
+    [ -d "$backups" ] || { mkdir -p "$backups" && chown 1000:1000 "$backups"; }
+    set -- --volume "$backups:/backups"
+    options="$options --backups /backups"
+fi
 
 go_back() {
     echo "Project Hub $VERSION didn't start. It said:"
@@ -70,7 +82,7 @@ go_back() {
 
 echo "Starting Project Hub $VERSION..."
 # shellcheck disable=SC2086 # The options are ours, and may be empty.
-docker run --detach --name "$NAME" --publish "$address$publish:8080" --volume project-hub-data:/data \
+docker run --detach --name "$NAME" --publish "$address$publish:8080" --volume project-hub-data:/data "$@" \
     "project-hub:$VERSION" serve $options >/dev/null || go_back
 
 # An upgrade backs up all your data first, so allow it time.

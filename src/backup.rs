@@ -3,15 +3,15 @@
 //! A backup is a plain .tar file holding `data.db` and the `files` folder.
 
 use std::fs::File;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
 
 use rusqlite::Connection;
 
 use crate::db::{self, DATABASE_FILE, FILES_FOLDER};
 
-/// Where the backups made by upgrades go, inside the data folder.
-pub const UPGRADE_BACKUPS: &str = "backups";
+/// Where the backups made by upgrades and every night go, inside the data folder unless another place is chosen.
+pub const KEPT_BACKUPS: &str = "backups";
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -23,9 +23,8 @@ pub fn write(db: &Connection, data_dir: &Path, output: impl Write) -> Result<()>
 }
 
 /// Saves everything as it was before a newer version changes it, and returns the file's path.
-pub fn before_upgrade(db: &Connection, data_dir: &Path) -> Result<PathBuf> {
-    let folder = data_dir.join(UPGRADE_BACKUPS);
-    std::fs::create_dir_all(&folder)?;
+pub fn before_upgrade(db: &Connection, data_dir: &Path, folder: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(folder)?;
     let time: String = db.query_row("SELECT strftime('%Y-%m-%d-%H%M%S', 'now')", [], |row| row.get(0))?;
     let file = folder.join(format!("before-{}-{time}.tar", env!("CARGO_PKG_VERSION")));
     // Give it its real name only once it is complete.
@@ -50,11 +49,21 @@ fn write_with_copy(db: &Connection, data_dir: &Path, copy: &Path, output: impl W
     archive.append_path_with_name(copy, DATABASE_FILE)?;
     let mut names = cleaned.prepare("SELECT stored_name FROM attachments")?;
     for name in names.query_map([], |row| row.get::<_, String>(0))? {
-        let path = Path::new(FILES_FOLDER).join(name?);
-        archive.append_path_with_name(data_dir.join(&path), &path)?;
+        let name = name?;
+        let path = Path::new(FILES_FOLDER).join(&name);
+        let mut file = match File::open(data_dir.join(&path)) {
+            // Someone deleted it after the copy was taken. Anything else missing is a real problem.
+            Err(problem) if problem.kind() == ErrorKind::NotFound && !is_attached(db, &name)? => continue,
+            file => file.map_err(|problem| format!("an attached file couldn't be read: {problem}"))?,
+        };
+        archive.append_file(&path, &mut file)?;
     }
     archive.into_inner()?.flush()?;
     Ok(())
+}
+
+fn is_attached(db: &Connection, stored_name: &str) -> rusqlite::Result<bool> {
+    db::exists(db, "SELECT 1 FROM attachments WHERE stored_name = ?", [stored_name])
 }
 
 pub fn restore(file: &Path, data_dir: &Path) -> Result<()> {
@@ -99,6 +108,6 @@ pub fn restore(file: &Path, data_dir: &Path) -> Result<()> {
     drop(check);
     // Move the database into place last, so a failed restore never looks finished.
     std::fs::rename(&temporary, data_dir.join(DATABASE_FILE))?;
-    db::open(data_dir)?;
+    db::open(data_dir, &data_dir.join(KEPT_BACKUPS))?;
     Ok(())
 }

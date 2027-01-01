@@ -17,6 +17,7 @@ Usage:
 
 Options:
   --data <folder>      Where data is kept (default: data)
+  --backups <folder>   Where backups are kept (default: backups, in the data folder)
   --listen <address>   Address to serve on (default: 127.0.0.1:8080)
   --secure-cookies     Use when people reach the server over HTTPS
 ";
@@ -24,18 +25,31 @@ Options:
 struct Options {
     words: Vec<String>,
     data: PathBuf,
+    backups: Option<PathBuf>,
     listen: String,
     secure_cookies: bool,
 }
 
+impl Options {
+    fn backups(&self) -> PathBuf {
+        self.backups.clone().unwrap_or_else(|| self.data.join(backup::KEPT_BACKUPS))
+    }
+}
+
 fn read_options() -> Result<Options, String> {
-    let mut options =
-        Options { words: Vec::new(), data: "data".into(), listen: "127.0.0.1:8080".into(), secure_cookies: false };
+    let mut options = Options {
+        words: Vec::new(),
+        data: "data".into(),
+        backups: None,
+        listen: "127.0.0.1:8080".into(),
+        secure_cookies: false,
+    };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
             "--data" => options.data = value()?.into(),
+            "--backups" => options.backups = Some(value()?.into()),
             "--listen" => options.listen = value()?,
             "--secure-cookies" => options.secure_cookies = true,
             "--help" | "-h" => options.words = vec!["help".into()],
@@ -52,7 +66,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     match words.as_slice() {
         ["serve"] => serve(options).await,
         ["backup", file] => {
-            let db = project_hub::db::open(&options.data)?;
+            let db = project_hub::db::open(&options.data, &options.backups())?;
             backup::write(&db, &options.data, std::fs::File::create_new(file)?)?;
             println!("Backup saved to {file}");
             Ok(())
@@ -70,11 +84,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 }
 
 async fn serve(options: Options) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let app = AppState::new(options.data, options.secure_cookies)?;
+    let app = AppState::new(options.data.clone(), options.backups(), options.secure_cookies)?;
     let listener = tokio::net::TcpListener::bind(&options.listen).await?;
     println!("Project Hub is running at http://{}", listener.local_addr()?);
     tokio::spawn(project_hub::git::keep_checking(app.clone()));
     tokio::spawn(project_hub::notifications::keep_watching_dates(app.clone()));
+    tokio::spawn(project_hub::nightly::keep_backing_up(app.clone()));
+    tokio::spawn(api::bin::keep_emptying(app.clone()));
     axum::serve(listener, api::router(app)).with_graceful_shutdown(stop_signal()).await?;
     Ok(())
 }

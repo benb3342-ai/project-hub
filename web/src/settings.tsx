@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { type Category, type Named, type Role, api } from "./api";
 import { Repositories } from "./git";
 import { useProject } from "./project";
+import { Link } from "./router";
 import { ConfirmButton, Field, Form, textFrom } from "./ui";
 
 const CATEGORY_NAMES: Record<Category, string> = {
@@ -32,6 +33,11 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
   const { project, isAdmin, canEdit, refresh } = useProject();
   return (
     <div className="page narrow">
+      {canEdit && (
+        <p>
+          <Link href={`/p/${project.key}/settings/bin`}>Bin</Link> <span className="muted">Restore things that were deleted in the last 30 days.</span>
+        </p>
+      )}
       {!isAdmin && <p className="muted">Only project admins can change most of these settings.</p>}
       <fieldset disabled={!isAdmin}>
         <h2>Details</h2>

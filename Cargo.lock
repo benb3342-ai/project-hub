@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "project-hub"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "argon2",
  "axum",
@@ -709,6 +709,7 @@ dependencies = [
  "mime_guess",
  "rusqlite",
  "rust-embed",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",

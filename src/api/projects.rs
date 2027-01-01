@@ -350,9 +350,17 @@ pub async fn delete_state(State(app): State<App>, user: User, Path(id): Path<i64
     let tx = db.transaction()?;
     let project_id = project_of(&tx, "states", id, "That column")?;
     require_role(&tx, &user, project_id, Role::Admin)?;
-    if db::exists(&tx, "SELECT 1 FROM items WHERE state_id = ?", [id])? {
+    if db::exists(&tx, "SELECT 1 FROM live_items WHERE state_id = ?", [id])? {
         return Err(conflict("Move the work items out of this column first."));
     }
+    // Work in the bin moves to the most similar column, in case it is restored.
+    tx.execute(
+        "UPDATE items SET state_id = coalesce(
+             (SELECT id FROM states WHERE project_id = ?2 AND id <> ?1
+              ORDER BY category = (SELECT category FROM states WHERE id = ?1) DESC, position LIMIT 1), state_id)
+         WHERE state_id = ?1",
+        [id, project_id],
+    )?;
     tx.execute("DELETE FROM states WHERE id = ?", [id])?;
     require_usable_states(&tx, project_id)?;
     tx.commit()?;
@@ -476,19 +484,26 @@ pub async fn update_team(
 }
 
 pub async fn delete_team(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let db = app.db();
-    let project_id = project_of(&db, "teams", id, "That team")?;
-    require_role(&db, &user, project_id, Role::Admin)?;
-    let in_use = "SELECT 1 FROM items WHERE team_id = ?1 UNION SELECT 1 FROM sprints WHERE team_id = ?1
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let project_id = project_of(&tx, "teams", id, "That team")?;
+    require_role(&tx, &user, project_id, Role::Admin)?;
+    let in_use = "SELECT 1 FROM live_items WHERE team_id = ?1 UNION SELECT 1 FROM sprints WHERE team_id = ?1
                   UNION SELECT 1 FROM objectives WHERE team_id = ?1";
-    if db::exists(&db, in_use, [id])? {
+    if db::exists(&tx, in_use, [id])? {
         return Err(conflict(
             "Move this team's work items to another team, and delete its sprints and objectives, first.",
         ));
     }
-    if !db::exists(&db, "SELECT 1 FROM teams WHERE project_id = ? AND id <> ?", [project_id, id])? {
+    if !db::exists(&tx, "SELECT 1 FROM teams WHERE project_id = ? AND id <> ?", [project_id, id])? {
         return Err(invalid("A project needs at least one team."));
     }
-    db.execute("DELETE FROM teams WHERE id = ?", [id])?;
+    // Work in the bin moves to another team, in case it is restored.
+    tx.execute(
+        "UPDATE items SET team_id = (SELECT min(id) FROM teams WHERE project_id = ?2 AND id <> ?1) WHERE team_id = ?1",
+        [id, project_id],
+    )?;
+    tx.execute("DELETE FROM teams WHERE id = ?", [id])?;
+    tx.commit()?;
     done()
 }

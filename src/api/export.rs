@@ -92,7 +92,7 @@ pub async fn items(
                 skills.name AS skill, items.start_date, items.due_date, creators.name AS created_by,
                 strftime('%Y-%m-%d %H:%M', items.created_at) AS created_at,
                 strftime('%Y-%m-%d %H:%M', items.updated_at) AS updated_at
-         FROM items
+         FROM live_items AS items
          JOIN projects ON projects.id = items.project_id
          JOIN states ON states.id = items.state_id
          JOIN teams ON teams.id = items.team_id
@@ -100,7 +100,7 @@ pub async fn items(
          LEFT JOIN users AS people ON people.id = items.assignee_id
          LEFT JOIN sprints ON sprints.id = items.sprint_id
          LEFT JOIN skills ON skills.id = items.skill_id
-         LEFT JOIN items AS parents ON parents.id = items.parent_id
+         LEFT JOIN live_items AS parents ON parents.id = items.parent_id
          WHERE items.project_id = ?",
         [project_id],
     )?;
@@ -130,7 +130,7 @@ pub async fn time(
                 sprints.name AS sprint
          FROM time_entries
          JOIN users ON users.id = user_id
-         JOIN items ON items.id = item_id
+         JOIN live_items AS items ON items.id = item_id
          JOIN projects ON projects.id = items.project_id
          LEFT JOIN sprints ON sprints.id = sprint_id
          WHERE items.project_id = ?1 AND items.id IN (SELECT value FROM json_each(?2))
@@ -183,7 +183,7 @@ fn estimate_file(db: &Connection, project_id: i64, name: &str, chosen: &[Value])
 pub async fn estimate(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<impl IntoResponse> {
     let db = app.read();
     let (project_id, _) = open(&db, &user, id, Role::Member)?;
-    let found = db::rows(&db, "SELECT id, name, approved_at FROM estimates WHERE id = ?", [id])?;
+    let found = db::rows(&db, "SELECT id, name, approved_at FROM live_estimates WHERE id = ?", [id])?;
     let name = found.first().and_then(|estimate| estimate["name"].as_str()).unwrap_or_default();
     estimate_file(&db, project_id, name, &found)
 }
@@ -193,7 +193,7 @@ pub async fn estimates(State(app): State<App>, user: User, Path(project_id): Pat
     require_role(&db, &user, project_id, Role::Member)?;
     let found = db::rows(
         &db,
-        "SELECT id, name, approved_at FROM estimates WHERE project_id = ? ORDER BY id DESC",
+        "SELECT id, name, approved_at FROM live_estimates WHERE project_id = ? ORDER BY id DESC",
         [project_id],
     )?;
     estimate_file(&db, project_id, "Estimates", &found)

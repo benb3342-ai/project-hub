@@ -30,7 +30,7 @@ pub async fn get(State(app): State<App>, user: User, Path(project_id): Path<i64>
         &db,
         "SELECT id, interval_id, business_value, time_criticality, risk_reduction, job_size,
                 round(1.0 * (business_value + time_criticality + risk_reduction) / job_size, 1) AS wsjf
-         FROM items WHERE project_id = ? AND type = 'feature'
+         FROM live_items WHERE project_id = ? AND type = 'feature'
          ORDER BY wsjf DESC NULLS LAST, rank, id",
         [project_id],
     )?;

@@ -16,7 +16,7 @@ Open `http://your-server:8080` and create the first administrator straight away.
 
 The same command upgrades an existing installation. It keeps your data, port and settings. If the new version doesn't start, it puts the old one back.
 
-Options: `--port 80` changes the port, `--local-only` lets only this computer connect, and `--secure-cookies` is for use with HTTPS.
+Options: `--port 80` changes the port, `--local-only` lets only this computer connect, `--secure-cookies` is for use with HTTPS, and `--backups` is described under [Backups](#backups).
 
 ## Install or upgrade on Windows or macOS
 
@@ -29,6 +29,35 @@ docker run -d --name project-hub --restart unless-stopped -p 127.0.0.1:8080:8080
 ```
 
 The second command removes the old version, not your data. On a new installation it only says there is nothing to remove.
+
+## Backups
+
+Project Hub backs up everything each night and keeps the last seven. An administrator can change the time and the number, make one straight away, or download one, on the Admin page. If a backup fails, administrators see why on their Home page.
+
+These backups sit beside your data, so on their own they don't protect you if the disk fails. To keep them on another disk or a network folder on Linux, run the installer with that folder:
+
+```sh
+./install.sh --backups /mnt/other-disk/project-hub
+```
+
+If the folder already exists, let Project Hub write to it first with `sudo chown 1000:1000 /mnt/other-disk/project-hub`.
+
+On Windows or macOS, add the folder when you start it, here `C:\ProjectHubBackups`:
+
+```sh
+docker rm -f project-hub
+docker run -d --name project-hub --restart unless-stopped -p 127.0.0.1:8080:8080 -v project-hub-data:/data -v C:\ProjectHubBackups:/backups project-hub serve --backups /backups
+```
+
+Backups hold password hashes, access tokens and every attached file, so keep the folder private.
+
+To restore a backup, load it into a new volume and run Project Hub from there. If the backup is in a folder of your own, use that in place of `project-hub-data`, and leave `backups/` out of the file's path.
+
+```sh
+docker rm -f project-hub
+docker run --rm -v project-hub-data:/old:ro -v project-hub-data-2:/data project-hub restore /old/backups/FILE.tar
+docker run -d --name project-hub --restart unless-stopped -p 8080:8080 -v project-hub-data-2:/data project-hub
+```
 
 ## Go back to an earlier version
 

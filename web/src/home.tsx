@@ -13,6 +13,8 @@ interface HomeData {
     project_name: string;
     state_name: string;
   }[];
+  /** Sent to administrators when the last backup failed. */
+  backup_problem: string | null;
   activity: (Activity & { key: string; title: string })[];
 }
 
@@ -27,6 +29,11 @@ export function Home({ hasProjects, onCreate }: { hasProjects: boolean; onCreate
   return (
     <div className="page">
       <h1>Home</h1>
+      {data.backup_problem && (
+        <p className="problem" role="alert">
+          The last backup couldn't be made: {data.backup_problem} <Link href="/admin">Open Admin</Link>
+        </p>
+      )}
       {!hasProjects && (
         <section className="empty">
           <p>You aren't in any projects yet. Create one, or ask a project admin to add you to theirs.</p>

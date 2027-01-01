@@ -388,9 +388,11 @@ async fn a_backup_brings_everything_back_except_sessions() {
     let (_, _, content) = restored.request("GET", &download, &ada_again.cookie, vec![]).await;
     assert_eq!(content, b"file content");
 
-    // Deleting the work item deletes its file too.
+    // Deleting the work item for good deletes its file too. Until then, both are in the bin.
     assert_eq!(stored_files(&restored.folder.0), 1);
     ada_again.call("DELETE", &format!("/items/{}", item["id"]), json!(null)).await;
+    assert_eq!(stored_files(&restored.folder.0), 1);
+    ada_again.call("DELETE", &format!("/bin/item/{}", item["id"]), json!(null)).await;
     assert_eq!(stored_files(&restored.folder.0), 0);
     drop(restored.app);
 }
@@ -515,5 +517,6 @@ async fn pages_hold_files_of_their_own() {
     assert!(newest["id"].as_i64() > files[1]["id"].as_i64());
 
     ada.call("DELETE", &address, json!(null)).await;
+    ada.call("DELETE", &format!("/bin/page/{}", page["id"]), json!(null)).await;
     assert_eq!(stored_files(&server.folder.0), 0);
 }

@@ -197,7 +197,7 @@ export function Popover(props: {
   );
 }
 
-/** Asks before doing something that can't be undone. */
+/** Asks before deleting something, or anything else that is hard to undo. */
 export function ConfirmButton(props: { label: string; question: string; onConfirm: () => Promise<unknown> }) {
   const [asking, setAsking] = useState(false);
   return (
@@ -282,6 +282,7 @@ export function describe({ field, old_value, new_value }: Pick<Activity, "field"
   const isDate = field === "start_date" || field === "due_date";
   const [before, after] = [old_value, new_value].map((value) => (isDate && value ? formatDate(value) : value));
   if (field === "created") return "created this";
+  if (field === "restored") return "restored this from the bin";
   if (field === "description") return "edited the description";
   if (field === "attachment") return after ? `attached ${after}` : `deleted the file ${before}`;
   if (field === "waits_for") return after ? `made this wait for ${after}` : `stopped this waiting for ${before}`;

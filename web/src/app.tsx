@@ -44,7 +44,7 @@ function SignedIn({ account }: { account: Account }) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [creating, setCreating] = useState(false);
   const unread = useUnreadCount();
-  const [, page = "", projectKey = "", tab = "board", selected = ""] = path.split("/");
+  const [, page = "", projectKey = "", tab = "board", selected = "", detail = ""] = path.split("/");
 
   const loadProjects = useCallback(async () => setProjects(await api("GET", "/projects")), []);
   useEffect(() => void loadProjects().catch(() => {}), [loadProjects]);
@@ -98,7 +98,7 @@ function SignedIn({ account }: { account: Account }) {
       <main>
         {page === "" && <Home hasProjects={projects.length > 0} onCreate={() => setCreating(true)} />}
         {page === "p" && (
-          <ProjectPage key={projectKey} projectKey={projectKey} tab={tab} selected={selected} account={account} onProjectChanged={loadProjects} />
+          <ProjectPage key={projectKey} projectKey={projectKey} tab={tab} selected={selected} detail={detail} account={account} onProjectChanged={loadProjects} />
         )}
         {page === "inbox" && <Inbox unread={unread} />}
         {page === "admin" && account.is_admin && <Admin account={account} />}
