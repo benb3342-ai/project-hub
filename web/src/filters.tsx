@@ -1,4 +1,4 @@
-// The saved views, search box and filters above the board, backlog and table.
+// The saved views, search box and filters above the board, backlog, table and calendar.
 
 import { useEffect, useState } from "react";
 import { type Item, type Skill, api } from "./api";

@@ -129,7 +129,8 @@ async fn upgrading_works_out_how_long_work_has_been_in_its_column() {
     // Take the copy back to how version 12 kept it.
     let old = rusqlite::Connection::open(elsewhere.0.join("data.db")).unwrap();
     old.execute_batch(
-        "ALTER TABLE items DROP COLUMN state_since;
+        "DROP TABLE sprint_work;
+         ALTER TABLE items DROP COLUMN state_since;
          ALTER TABLE states DROP COLUMN definition_of_done;
          ALTER TABLE projects DROP COLUMN card_colours;
          UPDATE items SET created_at = '2026-01-01T09:00:00Z';

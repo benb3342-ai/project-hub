@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { Backlog } from "./backlog";
 import { Bin } from "./bin";
 import { Board } from "./board";
+import { Calendar } from "./calendar";
 import { Estimates } from "./estimates";
 import { type Account, type Item, type ItemChanges, type Project, type ProjectSummary, type SavedView, type State, api, messageOf } from "./api";
 import { typeOf } from "./choices";
@@ -28,6 +29,7 @@ const TABS = [
   ["table", "Table"],
   ["sprints", "Sprints"],
   ["planning", "Planning"],
+  ["calendar", "Calendar"],
   ["timeline", "Timeline"],
   ["estimates", "Estimates"],
   ["wiki", "Wiki"],
@@ -51,7 +53,7 @@ interface ProjectContext {
   move: (item: Item, beforeId: number | null, changes: ItemChanges) => Promise<void>;
   /** Changes some of a work item's fields. */
   save: (item: Item, changes: ItemChanges) => Promise<void>;
-  /** What the board, backlog and table are narrowed to. */
+  /** What the board, backlog, table and calendar are narrowed to. */
   filters: Filters;
   setFilters: (filters: Filters) => void;
   /** The saved view the filters came from, if any. */
@@ -193,8 +195,9 @@ export function ProjectPage(props: {
       {tab === "board" && <Board />}
       {tab === "backlog" && <Backlog />}
       {tab === "table" && <TableView />}
-      {tab === "sprints" && <Sprints />}
+      {tab === "sprints" && <Sprints screen={selected} />}
       {tab === "planning" && <Planning screen={selected} />}
+      {tab === "calendar" && <Calendar selected={selected} />}
       {tab === "timeline" && <Timeline />}
       {tab === "estimates" && value.canEdit && <Estimates selected={selected} isPrinting={detail === "print"} />}
       {tab === "wiki" && <Wiki selected={selected} />}

@@ -111,6 +111,8 @@ pub fn router(app: App) -> Router {
         .route("/sprints/{id}/start", post(sprints::start))
         .route("/sprints/{id}/complete", post(sprints::complete))
         .route("/sprints/{id}/burndown", get(sprints::burndown))
+        .route("/sprints/{id}/report", get(sprints::report))
+        .route("/projects/{id}/velocity", get(sprints::velocity))
         // Work items
         .route("/items/by-key/{key}", get(items::get_by_key))
         .route("/items/{id}", patch(items::update).delete(items::delete))

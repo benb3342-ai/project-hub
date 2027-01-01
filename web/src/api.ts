@@ -326,6 +326,30 @@ export interface Burndown {
   days: { day: string; total_items: number; done_items: number; total_points: number; done_points: number }[];
 }
 
+/** What a completed sprint planned and finished. */
+export interface SprintTotals extends Named {
+  team_id: number;
+  start_date: string;
+  end_date: string;
+  planned_items: number;
+  planned_points: number;
+  done_items: number;
+  done_points: number;
+}
+
+/** A piece of work that was in a sprint, and what became of it. */
+export type SprintWork = {
+  is_planned: boolean;
+  /** Its points when the sprint started, and when it was last in the sprint. */
+  planned_points: number | null;
+  points: number | null;
+  outcome: "done" | "unfinished" | "cancelled" | "removed";
+} & (
+  | { id: number; key: string; title: string; type: ItemType; work_type_id: number | null }
+  // Since deleted, or moved to another project.
+  | { id: null }
+);
+
 export class ApiError extends Error {
   constructor(
     message: string,

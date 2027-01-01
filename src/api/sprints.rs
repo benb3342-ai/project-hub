@@ -1,4 +1,4 @@
-//! Planning, running and finishing sprints, and the burndown chart's data.
+//! Planning, running and finishing sprints, and the data for their charts and reports.
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -34,7 +34,7 @@ fn find(db: &Connection, id: i64) -> Result<Sprint> {
     .ok_or_else(|| not_found("That sprint"))
 }
 
-/// Saves today's totals for every running sprint in a project. Call this after
+/// Saves today's totals, and what it holds, for every running sprint in a project. Call this after
 /// any change that could affect them; the last call each day is the one that counts.
 pub fn snapshot_active(db: &Connection, project_id: i64) -> Result<()> {
     // Epics and features are left out because their work is in the stories below
@@ -50,6 +50,26 @@ pub fn snapshot_active(db: &Connection, project_id: i64) -> Result<()> {
                 ON work.sprint_id = sprints.id
          WHERE sprints.project_id = ? AND status = 'active'
          GROUP BY sprints.id",
+    )?
+    .execute([project_id])?;
+    record_work(db, project_id)
+}
+
+/// Keeps `sprint_work` up to date, so that a sprint's report can say what was added, finished or taken out.
+fn record_work(db: &Connection, project_id: i64) -> Result<()> {
+    db.prepare_cached(
+        "INSERT INTO sprint_work (sprint_id, item_id, points, outcome)
+         SELECT sprints.id, items.id, points, CASE WHEN category IN ('done', 'cancelled') THEN category ELSE 'unfinished' END
+         FROM sprints JOIN live_items AS items ON items.sprint_id = sprints.id JOIN states ON states.id = state_id
+         WHERE sprints.project_id = ? AND status = 'active' AND type NOT IN ('epic', 'feature')
+         ON CONFLICT (sprint_id, item_id) DO UPDATE SET points = excluded.points, outcome = excluded.outcome",
+    )?
+    .execute([project_id])?;
+    db.prepare_cached(
+        "UPDATE sprint_work SET outcome = 'removed'
+         WHERE sprint_id IN (SELECT id FROM sprints WHERE project_id = ? AND status = 'active')
+           AND NOT EXISTS (SELECT 1 FROM live_items AS items WHERE items.id = item_id
+                             AND items.sprint_id = sprint_work.sprint_id AND type NOT IN ('epic', 'feature'))",
     )?
     .execute([project_id])?;
     Ok(())
@@ -157,6 +177,7 @@ pub async fn start(State(app): State<App>, user: User, Path(id): Path<i64>) -> R
     }
     tx.execute("UPDATE sprints SET status = 'active' WHERE id = ?", [id])?;
     snapshot_active(&tx, sprint.project_id)?;
+    tx.execute("UPDATE sprint_work SET is_planned = 1, planned_points = points WHERE sprint_id = ?", [id])?;
     tx.commit()?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -222,4 +243,50 @@ pub async fn burndown(State(app): State<App>, user: User, Path(id): Path<i64>) -
         "today": today,
         "days": days,
     })))
+}
+
+/// What the sprint held at the start, and what became of each piece of work.
+pub async fn report(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let db = app.read();
+    let sprint = find(&db, id)?;
+    require_role(&db, &user, sprint.project_id, Role::Viewer)?;
+    // Work that has since been deleted, or moved to a project this person may not see, still counts but has no name.
+    let work = db::rows(
+        &db,
+        "SELECT items.id, key || '-' || number AS key, title, type, work_type_id, is_planned, planned_points,
+                sprint_work.points, outcome
+         FROM sprint_work
+         LEFT JOIN live_items AS items ON items.id = item_id AND items.project_id = ?2
+         LEFT JOIN projects ON projects.id = items.project_id
+         WHERE sprint_work.sprint_id = ?1 ORDER BY items.rank IS NULL, items.rank, items.id",
+        [id, sprint.project_id],
+    )?;
+    // Sprints completed before version 1.14 have daily totals but no record of their work.
+    let is_recorded = !work.is_empty()
+        || !db::exists(&db, "SELECT 1 FROM sprint_days WHERE sprint_id = ? AND total_items > 0", [id])?;
+    Ok(Json(json!({ "is_recorded": is_recorded, "work": work })))
+}
+
+/// What each completed sprint planned and finished, oldest first.
+pub async fn velocity(State(app): State<App>, user: User, Path(project_id): Path<i64>) -> Result<Json<Value>> {
+    let db = app.read();
+    require_role(&db, &user, project_id, Role::Viewer)?;
+    // For sprints completed before version 1.14, what was planned is what they held at the end of their first day.
+    let sprints = db::rows(
+        &db,
+        "SELECT sprints.id, team_id, name, start_date, end_date, last.done_items, last.done_points,
+                coalesce(planned.items, first.total_items) AS planned_items,
+                coalesce(planned.points, first.total_points) AS planned_points
+         FROM sprints
+         JOIN sprint_days AS last ON last.sprint_id = sprints.id
+              AND last.day = (SELECT max(day) FROM sprint_days WHERE sprint_id = sprints.id)
+         JOIN sprint_days AS first ON first.sprint_id = sprints.id
+              AND first.day = (SELECT min(day) FROM sprint_days WHERE sprint_id = sprints.id)
+         LEFT JOIN (SELECT sprint_id, count(*) FILTER (WHERE is_planned) AS items,
+                           coalesce(sum(planned_points), 0) AS points
+                    FROM sprint_work GROUP BY sprint_id) AS planned ON planned.sprint_id = sprints.id
+         WHERE project_id = ? AND status = 'completed' ORDER BY end_date, sprints.id",
+        [project_id],
+    )?;
+    Ok(Json(json!(sprints)))
 }
