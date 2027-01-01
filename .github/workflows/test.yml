@@ -52,3 +52,22 @@ jobs:
         run: |
           docker cp "$(docker create project-hub):/project-hub" ./project-hub-from-image
           TMPDIR=/dev/shm python3 tests/load.py ./project-hub-from-image
+
+  # Publishes a release if this version's notes are in release/notes. See release/publish.sh.
+  release:
+    needs: [test, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: release/publish.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

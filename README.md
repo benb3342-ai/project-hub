@@ -138,7 +138,13 @@ sudo unshare --net python3 tests/offline.py node tests/browser/planning.mjs targ
 
 ## Make a release
 
-Set the new version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, merge that, then make a release on GitHub with a new tag such as `v1.1.0`, or push the tag. GitHub builds the release file and adds it to the release. To build one yourself, run `release/build.sh`.
+1. Set the new version in `Cargo.toml`, and run `cargo check` to update `Cargo.lock`.
+2. Write what changed in `release/notes`, in a file named after the version, such as `1.17.0.md`.
+3. Merge both into `main`. Once the tests pass there, GitHub builds the release file and publishes the release with those notes.
+
+A new version without a notes file isn't published, so leave the file out until you want a release. If a test fails, fix it or run it again, and the release follows.
+
+You can still publish by hand, by making a release on GitHub with a new tag such as `v1.17.0`. To build the file yourself, run `release/build.sh`.
 
 ## Roadmap
 
