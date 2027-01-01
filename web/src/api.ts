@@ -79,6 +79,16 @@ export interface LinkedItem {
   state_name: string;
 }
 
+/** A list of things to do, or the criteria that finished work must meet. */
+export type ListName = "checklist" | "criteria";
+
+export interface ChecklistLine {
+  id: number;
+  list: ListName;
+  text: string;
+  is_done: boolean;
+}
+
 /** How a work item is linked to another, read from its own side. */
 export type LinkKind = "waits_for" | "blocks" | "relates_to" | "duplicates" | "duplicated_by" | "caused_by" | "causes";
 
@@ -136,6 +146,7 @@ export interface Dependency {
 export interface ProjectSummary extends Named {
   key: string;
   description: string;
+  role: Role;
 }
 
 /** What new work starts with. Anything can be left out. */
@@ -148,6 +159,8 @@ export type Details = Partial<
   state_id?: number | null;
   team_id?: number | null;
   field_values?: Record<string, FieldValue | boolean>;
+  checklist?: string[];
+  criteria?: string[];
 };
 
 export interface Template extends Named {
@@ -192,7 +205,6 @@ export interface SavedView extends Named {
 }
 
 export interface Project extends ProjectSummary {
-  role: Role;
   /** Hours for each day of the week, Monday first. */
   working_hours: number[];
   states: State[];
@@ -229,6 +241,9 @@ export interface Item {
   assignee_id: number | null;
   skill_id: number | null;
   label_ids: number[];
+  /** How many lines its checklists have, and how many of those are ticked off. */
+  checks: number;
+  checks_done: number;
   /** What is in the project's own fields, by their ids. Empty ones are left out. */
   field_values: Record<string, FieldValue>;
   created_at: string;
@@ -261,6 +276,7 @@ export interface Attachment extends Named {
 }
 
 export interface FullItem extends Item {
+  checklist_lines: ChecklistLine[];
   interval_id: number | null;
   business_value: number | null;
   time_criticality: number | null;
@@ -278,7 +294,8 @@ export interface FullItem extends Item {
   /** How often it repeats, if repeating work created it. */
   repeat: Repetition | null;
   time: TimeEntry[];
-  pages: { id: number; title: string }[];
+  /** Wiki pages that mention it, which may be in another project. */
+  pages: { id: number; title: string; project_key: string }[];
   git: GitLink[];
   followers: Named[];
   /** Whether the person's inbox has something new about it. */

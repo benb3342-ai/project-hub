@@ -1,7 +1,8 @@
 // The part of a form that says what new work starts with, for templates and repeating work.
 
 import { useEffect, useState } from "react";
-import { type Details, type FullItem, type Named, type OwnField, type Project, api } from "./api";
+import { type Details, type FullItem, type ListName, type Named, type OwnField, type Project, api } from "./api";
+import { listLinesIn } from "./checklists";
 import { assignableTo, typeKey, typesIn } from "./choices";
 import { useProject } from "./project";
 import { TextBox } from "./text-box";
@@ -90,9 +91,15 @@ export function WorkDetails({ details, skills, isTitleNeeded }: { details: Detai
           aria-label="Description"
           rows={8}
           defaultValue={details.description}
-          placeholder={"## What happened\n\n## Steps to see it\n\n## Before closing\n- [ ] Tested\n- [ ] Customer told"}
+          placeholder={"## What happened\n\n## Steps to see it"}
         />
       </div>
+      <Field label="Acceptance criteria" hint="One on each line. They can be ticked off later.">
+        <textarea name="criteria" rows={3} defaultValue={details.criteria?.join("\n")} />
+      </Field>
+      <Field label="Checklist" hint="One thing to do on each line.">
+        <textarea name="checklist" rows={3} defaultValue={details.checklist?.join("\n")} placeholder={"Book parking\nTell the customer"} />
+      </Field>
     </>
   );
 }
@@ -158,6 +165,8 @@ export function detailsFrom(data: FormData, project: Project): Details {
     hours: number("hours"),
     label_ids: data.getAll("label_ids").map(Number),
     field_values: Object.fromEntries(values),
+    checklist: listLinesIn(textFrom(data, "checklist")),
+    criteria: listLinesIn(textFrom(data, "criteria")),
   };
 }
 
@@ -167,5 +176,7 @@ export function detailsOf(item: FullItem): Details {
   const description = item.description
     .replace(/!\[[^\]]*\]\(\/api\/attachments\/\d+\/picture\)\n?/g, "")
     .replace(/^(\s*(?:[-*+]|\d+[.)]) )\[x\]/gim, "$1[ ]");
-  return { title, type, work_type_id, priority, team_id, assignee_id, skill_id, points, hours, label_ids, field_values, description };
+  const linesOf = (list: ListName) => item.checklist_lines.filter((line) => line.list === list).map((line) => line.text);
+  const lists = { checklist: linesOf("checklist"), criteria: linesOf("criteria") };
+  return { title, type, work_type_id, priority, team_id, assignee_id, skill_id, points, hours, label_ids, field_values, description, ...lists };
 }

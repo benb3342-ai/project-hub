@@ -1,4 +1,4 @@
-// Shows Markdown, turning WEB-12 into a link to that work item and [[Page title]] into a link to that page.
+// Shows Markdown, turning WEB-12 into a link to that work item, in any project, and [[Page title]] into a link to that page.
 // People mentioned with an @ stand out too, and pictures attached to work items and pages are shown.
 
 import ReactMarkdown from "react-markdown";
@@ -7,6 +7,7 @@ import type { Member } from "./api";
 import { mentionPattern } from "./mentions";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
+import { addressOf as addressOfItem } from "./ui";
 
 export interface PageSummary {
   id: number;
@@ -51,8 +52,8 @@ function linkPictures() {
 }
 
 /** Splits plain text wherever a link or a mention belongs. Text inside existing links and code is left alone. */
-function addLinks(projectKey: string, members: Member[], addressOf: (title: string) => string | null) {
-  const pattern = new RegExp(`\\[\\[([^\\]\\n]+)\\]\\]|(?<![\\p{L}\\p{N}-])${projectKey}-\\d+(?![\\p{L}\\p{N}])`, "gu");
+function addLinks(projectKey: string, allKeys: string[], members: Member[], addressOf: (title: string) => string | null) {
+  const pattern = new RegExp(`\\[\\[([^\\]\\n]+)\\]\\]|(?<![\\p{L}\\p{N}-])(?:${allKeys.join("|")})-\\d+(?![\\p{L}\\p{N}])`, "gu");
   const person = new RegExp(members.length ? mentionPattern(members) : "(?!)", "giu");
   const link = (url: string, value: string): Node => ({ type: "link", url, children: [{ type: "text", value }] });
 
@@ -61,7 +62,7 @@ function addLinks(projectKey: string, members: Member[], addressOf: (title: stri
     let end = 0;
     for (const match of text.matchAll(pattern)) {
       const title = match[1]?.trim();
-      const address = title === undefined ? withItem(match[0]) : addressOf(title);
+      const address = title !== undefined ? addressOf(title) : match[0].startsWith(`${projectKey}-`) ? withItem(match[0]) : addressOfItem(match[0]);
       if (!address) continue;
       if (match.index > end) parts.push({ type: "text", value: text.slice(end, match.index) });
       parts.push(link(address, title ?? match[0]));
@@ -93,7 +94,8 @@ function addLinks(projectKey: string, members: Member[], addressOf: (title: stri
 }
 
 export function Markdown({ text, pages }: { text: string; pages: PageSummary[] }) {
-  const { project } = useProject();
+  const { project, projects } = useProject();
+  const keys = [project.key, ...projects.map((other) => other.key)];
   const addressOf = (title: string) => {
     const page = pages.find((other) => other.title.toLowerCase() === title.toLowerCase());
     return page ? `/p/${project.key}/wiki/${page.id}` : null;
@@ -101,7 +103,7 @@ export function Markdown({ text, pages }: { text: string; pages: PageSummary[] }
   return (
     <div className="prose">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, addLinks(project.key, project.members, addressOf) as never, linkPictures as never, keepLineBreaks as never]}
+        remarkPlugins={[remarkGfm, addLinks(project.key, keys, project.members, addressOf) as never, linkPictures as never, keepLineBreaks as never]}
         components={{
           a: ({ href = "", children }) =>
             // The address is empty when it was unsafe, such as javascript:, and has been removed.

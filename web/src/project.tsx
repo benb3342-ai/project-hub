@@ -5,7 +5,7 @@ import { Backlog } from "./backlog";
 import { Bin } from "./bin";
 import { Board } from "./board";
 import { Estimates } from "./estimates";
-import { type Account, type Item, type ItemChanges, type Project, type SavedView, type State, api, messageOf } from "./api";
+import { type Account, type Item, type ItemChanges, type Project, type ProjectSummary, type SavedView, type State, api, messageOf } from "./api";
 import { typeOf } from "./choices";
 import { type Filters, NO_FILTERS, withoutDeletedFields } from "./filter-rules";
 import { ItemPanel } from "./item-panel";
@@ -37,6 +37,8 @@ const TABS = [
 interface ProjectContext {
   project: Project;
   items: Item[];
+  /** Every project the person can open. */
+  projects: ProjectSummary[];
   account: Account;
   /** False for viewers, who can look but not change anything. */
   canEdit: boolean;
@@ -99,9 +101,10 @@ export function ProjectPage(props: {
   /** What comes after that in the address, such as "print" for an estimate. */
   detail: string;
   account: Account;
+  projects: ProjectSummary[];
   onProjectChanged: () => Promise<void>;
 }) {
-  const { projectKey, tab, selected, detail, account } = props;
+  const { projectKey, tab, selected, detail, account, projects } = props;
   const { itemKey } = useLocation();
   const [project, setProject] = useState<Project | null>(null);
   const [items, setItems] = useState<Item[]>([]);
@@ -139,6 +142,7 @@ export function ProjectPage(props: {
     return {
       project,
       items,
+      projects,
       account,
       canEdit: project.role !== "viewer",
       isAdmin: project.role === "admin",
@@ -165,7 +169,7 @@ export function ProjectPage(props: {
       viewId: shown.viewId,
       chooseView: (view) => setShown({ filters: view.filters, viewId: view.id }),
     };
-  }, [project, items, account, refresh, shown, setShown]);
+  }, [project, items, projects, account, refresh, shown, setShown]);
 
   if (!value) return <Problem message={problem} />;
   return (

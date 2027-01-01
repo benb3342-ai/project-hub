@@ -12,7 +12,8 @@ use super::attachments::{self, Holder};
 use super::bin::{self, Kind};
 use super::notifications::has_unread;
 use super::{
-    check_date_order, fields as own_fields, links, optional_date, required_text, safe, sprints, templates, types,
+    check_date_order, checklists, fields as own_fields, links, optional_date, required_text, safe, sprints, templates,
+    types,
 };
 use crate::auth::{Role, User, require_role};
 use crate::error::{AppError, Result, forbidden, internal, invalid, not_found};
@@ -30,6 +31,8 @@ const SUMMARY: &str = "
            items.created_at, updated_at,
            (SELECT coalesce(sum(time_entries.hours), 0) FROM time_entries WHERE item_id = items.id) AS hours_spent,
            (SELECT group_concat(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids,
+           (SELECT count(*) FROM checklist_lines WHERE item_id = items.id) AS checks,
+           (SELECT count(*) FROM checklist_lines WHERE item_id = items.id AND is_done) AS checks_done,
            (SELECT json_group_object(CAST(field_id AS TEXT), value) FROM field_values WHERE item_id = items.id)
                AS field_values
     FROM live_items AS items JOIN projects ON projects.id = items.project_id";
@@ -49,6 +52,30 @@ pub fn key_and_title(db: &Connection, item_id: i64) -> Result<Option<String>> {
     )?)
 }
 
+/// A work item and everything inside it, with each parent before its children.
+pub fn family(db: &Connection, id: i64) -> Result<Vec<i64>> {
+    let sql = "WITH RECURSIVE family(id, depth, rank) AS (
+                   SELECT ?, 0, 0
+                   UNION ALL
+                   SELECT children.id, depth + 1, children.rank
+                   FROM live_items AS children JOIN family ON children.parent_id = family.id)
+               SELECT id FROM family ORDER BY depth, rank, id";
+    Ok(db.prepare(sql)?.query_map([id], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Gives out a project's next number.
+pub fn take_number(db: &Connection, project_id: i64) -> Result<i64> {
+    let sql = "UPDATE projects SET next_number = next_number + 1 WHERE id = ? RETURNING next_number - 1";
+    Ok(db.query_row(sql, [project_id], |row| row.get(0))?)
+}
+
+/// The column that new work starts in.
+pub fn first_state(db: &Connection, project_id: i64) -> Result<i64> {
+    let sql = "SELECT id FROM states WHERE project_id = ? AND category NOT IN ('done', 'cancelled')
+               ORDER BY position LIMIT 1";
+    db::value(db, sql, [project_id])?.ok_or_else(|| internal("the project has no column for new work"))
+}
+
 /// Adds a line to a work item's history, and tells its followers.
 pub fn record(
     db: &Connection,
@@ -58,13 +85,26 @@ pub fn record(
     old: Option<&str>,
     new: Option<&str>,
 ) -> Result<()> {
+    let activity_id = record_quietly(db, item_id, user_id, field, old, new)?;
+    notifications::item_changed(db, item_id, user_id, activity_id, field)
+}
+
+/// Adds a line to a work item's history without telling anyone, and returns its id.
+pub fn record_quietly(
+    db: &Connection,
+    item_id: i64,
+    user_id: i64,
+    field: &str,
+    old: Option<&str>,
+    new: Option<&str>,
+) -> Result<i64> {
     db.prepare_cached(&format!(
         "INSERT INTO activity (item_id, user_id, field, old_value, new_value, created_at)
          VALUES (?, ?, ?, ?, ?, {})",
         db::NOW
     ))?
     .execute(params![item_id, user_id, field, old, new])?;
-    notifications::item_changed(db, item_id, user_id, db.last_insert_rowid(), field)
+    Ok(db.last_insert_rowid())
 }
 
 /// Turns the text that SQLite gives us for labels ("1,2,3") and a project's own fields into proper lists.
@@ -98,7 +138,8 @@ pub async fn list(
            AND (?2 = '' OR instr(lower(title), lower(?2)) OR instr(lower(items.description), lower(?2))
                 OR projects.key || '-' || number = upper(?2)
                 OR EXISTS (SELECT 1 FROM field_texts WHERE item_id = items.id AND kind <> 'checkbox'
-                           AND instr(lower(text), lower(?2))))
+                           AND instr(lower(text), lower(?2)))
+                OR EXISTS (SELECT 1 FROM checklist_lines WHERE item_id = items.id AND instr(lower(text), lower(?2))))
          ORDER BY rank, items.id"
     );
     let mut items = db::rows(&db, &sql, params![project_id, text])?;
@@ -106,6 +147,7 @@ pub async fn list(
     Ok(Json(items))
 }
 
+/// Finds a work item by its key. An old key finds work that has since moved to another project.
 pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<String>) -> Result<Json<Value>> {
     let missing = || not_found("That work item");
     let (project_key, number) = key.rsplit_once('-').ok_or_else(missing)?;
@@ -113,21 +155,23 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     let db = app.read();
     let (id, project_id): (i64, i64) = db
         .query_row(
-            "SELECT items.id, project_id FROM live_items AS items JOIN projects ON projects.id = project_id
-             WHERE key = ? AND number = ?",
+            "SELECT items.id, items.project_id
+             FROM projects JOIN every_number ON every_number.project_id = projects.id
+             JOIN live_items AS items ON items.id = item_id WHERE key = ? AND every_number.number = ?",
             params![project_key.to_uppercase(), number],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?
         .ok_or_else(missing)?;
     require_role(&db, &user, project_id, Role::Viewer)?;
-    let mut item = full_item(&db, id)?;
+    let mut item = full_item(&db, &user, id)?;
     item["is_unread"] = json!(has_unread(&db, &user, Subject::Item(id))?);
     Ok(Json(item))
 }
 
-/// A work item with everything its side panel shows.
-fn full_item(db: &Connection, id: i64) -> Result<Value> {
+/// A work item with everything its side panel shows. It may be connected to things in other projects,
+/// so those the person can't open are left out.
+pub fn full_item(db: &Connection, user: &User, id: i64) -> Result<Value> {
     let mut found = db::rows(db, &format!("{SUMMARY} WHERE items.id = ?"), [id])?;
     read_lists(&mut found);
     let mut item = found.pop().ok_or_else(|| not_found("That work item"))?;
@@ -162,7 +206,8 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
     let blocks = linked.replace("LINKED", "item_id").replace("OWN", "waits_for_id");
     item["waits_for"] = json!(db::rows(db, &waits_for, [id])?);
     item["blocks"] = json!(db::rows(db, &blocks, [id])?);
-    item["links"] = json!(links::links_of(db, id)?);
+    item["links"] = json!(links::links_of(db, user, id)?);
+    item["checklist_lines"] = json!(checklists::lines_of(db, id)?);
     item["repeat"] = json!(db::row(
         db,
         "SELECT every, unit, repeats.start_date FROM repeats JOIN items ON repeat_id = repeats.id WHERE items.id = ?",
@@ -176,8 +221,11 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
     )?);
     item["pages"] = json!(db::rows(
         db,
-        "SELECT id, title FROM live_pages JOIN page_items ON page_id = id WHERE item_id = ? ORDER BY title COLLATE NOCASE",
-        [id],
+        "SELECT pages.id, title, key AS project_key FROM live_pages AS pages JOIN page_items ON page_id = pages.id
+         JOIN projects ON projects.id = project_id
+         WHERE item_id = ?1 AND (?2 OR project_id IN (SELECT project_id FROM memberships WHERE user_id = ?3))
+         ORDER BY title COLLATE NOCASE",
+        params![id, user.is_admin, user.id],
     )?);
     item["followers"] = json!(notifications::followers(db, Subject::Item(id))?);
     item["git"] = json!(super::git::links_for(db, id)?);
@@ -201,7 +249,7 @@ pub async fn create(
     }
     let title = fields.remove("title").unwrap_or_default();
     let id = insert(&tx, &user, project_id, title.as_str().unwrap_or_default(), fields)?;
-    let item = full_item(&tx, id)?;
+    let item = full_item(&tx, &user, id)?;
     tx.commit()?;
     Ok(Json(item))
 }
@@ -263,19 +311,13 @@ fn insert_untold(db: &Connection, user: &User, project_id: i64, title: &str) -> 
     db.execute(
         &format!(
             "INSERT INTO items (project_id, number, title, rank, state_id, team_id, created_by, created_at, updated_at)
-             SELECT id, next_number, ?2,
-                    (SELECT coalesce(max(rank), 0) + 1 FROM items WHERE project_id = ?1),
-                    (SELECT id FROM states WHERE project_id = ?1 AND category NOT IN ('done', 'cancelled')
-                     ORDER BY position LIMIT 1),
-                    (SELECT min(id) FROM teams WHERE project_id = ?1),
-                    ?3, {now}, {now}
-             FROM projects WHERE id = ?1",
+             VALUES (?1, ?4, ?2, (SELECT coalesce(max(rank), 0) + 1 FROM items WHERE project_id = ?1), ?5,
+                     (SELECT min(id) FROM teams WHERE project_id = ?1), ?3, {now}, {now})",
             now = db::NOW
         ),
-        params![project_id, title, user.id],
+        params![project_id, title, user.id, take_number(db, project_id)?, first_state(db, project_id)?],
     )?;
     let id = db.last_insert_rowid();
-    db.execute("UPDATE projects SET next_number = next_number + 1 WHERE id = ?", [project_id])?;
     record(db, id, user.id, "created", None, None)?;
     Ok(id)
 }
@@ -291,7 +333,7 @@ pub async fn update(
     let tx = db.transaction()?;
     require_role(&tx, &user, project_of_item(&tx, id)?, Role::Member)?;
     apply_changes(&tx, &user, id, fields, History::Record)?;
-    let item = full_item(&tx, id)?;
+    let item = full_item(&tx, &user, id)?;
     tx.commit()?;
     Ok(Json(item))
 }
@@ -435,6 +477,11 @@ pub fn change_fields(
     for (field, given) in &fields {
         if field == "label_ids" {
             changed |= change_labels(db, user, id, project_id, given, history)?;
+            continue;
+        }
+        // Lines are added to a list here, and changed one by one in `checklists`.
+        if checklists::LISTS.contains(&field.as_str()) {
+            changed |= checklists::add_lines(db, user, id, field, given, history)?;
             continue;
         }
         if field == "field_values" {

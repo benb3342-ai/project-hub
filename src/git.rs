@@ -394,7 +394,7 @@ struct Link<'a> {
     date: Option<&'a str>,
 }
 
-/// Links the work items with these numbers. Numbers that don't exist are ignored.
+/// Links the work items with these numbers, including any that have moved to another project. Numbers that don't exist are ignored.
 fn link(
     db: &Connection,
     repository_id: i64,
@@ -404,7 +404,7 @@ fn link(
 ) -> rusqlite::Result<()> {
     let mut insert = db.prepare_cached(
         "INSERT INTO git_links (item_id, repository_id, kind, ref, title, author, status, happened_at)
-         SELECT id, ?1, ?2, ?3, ?4, ?5, ?6, ?7 FROM items WHERE project_id = ?8 AND number = ?9
+         SELECT item_id, ?1, ?2, ?3, ?4, ?5, ?6, ?7 FROM every_number WHERE project_id = ?8 AND number = ?9
          ON CONFLICT DO NOTHING",
     )?;
     for number in numbers {
@@ -478,6 +478,7 @@ fn save(db: &mut Connection, id: i64, news: &News) -> crate::error::Result<()> {
         let is_new_merge = pull.merged_at.as_ref().is_some_and(|merged| *merged >= linked_at);
         if let Some(state) = merged_state.filter(|_| is_new_merge) {
             for item_number in main_items {
+                // Work that has moved to another project stays where it is there.
                 let item: Option<i64> = db::value(
                     &tx,
                     "SELECT items.id FROM live_items AS items JOIN states ON states.id = state_id

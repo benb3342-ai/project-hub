@@ -3,6 +3,7 @@
 import { type FocusEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { FieldValue, Item, ItemChanges, Named, OwnField, Priority, Project } from "./api";
 import { assignableTo, parentsFor, sprintsFor, typeChanges, typeKey, typeOf, typesIn } from "./choices";
+import { TickedOff } from "./checklists";
 import { Tick, useChosen } from "./choosing";
 import { ExportMenu } from "./export";
 import { useFilters } from "./filters";
@@ -152,6 +153,12 @@ const COLUMNS = {
     isNumber: true,
     order: (item) => item.hours_spent || null,
     show: (item) => item.hours_spent || null,
+  },
+  checks: {
+    name: "Ticked off",
+    isNumber: true,
+    order: (item) => (item.checks ? item.checks_done / item.checks : null),
+    show: (item) => <TickedOff item={item} />,
   },
   skill: {
     name: "Skill needed",

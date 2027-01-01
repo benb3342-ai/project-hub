@@ -6,14 +6,14 @@ use axum::http::StatusCode;
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 
-use super::{fields, items, types};
+use super::{checklists, fields, items, types};
 use crate::db;
 use crate::error::{AppError, Result, internal, invalid};
 
 pub type Details = Map<String, Value>;
 
 /// What can be kept. Dates, sprints and parents are left out, because they only suit one piece of work.
-const KEPT: [&str; 13] = [
+const KEPT: [&str; 15] = [
     "type",
     "work_type_id",
     "title",
@@ -27,6 +27,8 @@ const KEPT: [&str; 13] = [
     "hours",
     "label_ids",
     "field_values",
+    "checklist",
+    "criteria",
 ];
 
 /// Checks details that someone entered, and returns them without the empty ones.
@@ -63,6 +65,11 @@ fn check(
                 let given = value.as_array().ok_or_else(|| invalid("Labels must be a list of numbers."))?;
                 let labels = given.iter().map(|id| keep(check_label(db, project_id, id)));
                 checked.insert(name.clone(), labels.filter_map(Result::transpose).collect::<Result<_>>()?);
+            }
+            list if checklists::LISTS.contains(&list) => {
+                if let Some(lines) = keep(checklists::checked_lines(value).map(Value::from))? {
+                    checked.insert(name.clone(), lines);
+                }
             }
             "field_values" => {
                 let given = value.as_object().ok_or_else(|| invalid("Say which fields to fill in, by their ids."))?;
@@ -116,7 +123,7 @@ fn check_label(db: &Connection, project_id: i64, id: &Value) -> Result<Value> {
     }
 }
 
-/// Adds what someone chose to the details from a template. Their choices win, and labels are put together.
+/// Adds what someone chose to the details from a template. Their choices win, and lists are put together.
 pub fn combine(mut details: Details, chosen: Details) -> Details {
     if chosen.contains_key("type") || chosen.contains_key("work_type_id") {
         details.remove("type");
@@ -124,7 +131,7 @@ pub fn combine(mut details: Details, chosen: Details) -> Details {
     }
     for (name, value) in chosen {
         match (details.get_mut(&name), value) {
-            (Some(Value::Array(labels)), Value::Array(more)) => labels.extend(more),
+            (Some(Value::Array(list)), Value::Array(more)) => list.extend(more),
             (Some(Value::Object(values)), Value::Object(more)) => values.extend(more),
             (_, value) => {
                 details.insert(name, value);

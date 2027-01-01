@@ -185,8 +185,8 @@ fn save(db: &Connection, user: &User, id: i64, version: i64, title: &str, old_bo
     db.execute("DELETE FROM page_items WHERE page_id = ?", [id])?;
     for number in mentioned_numbers(body, &key) {
         db.execute(
-            "INSERT INTO page_items (page_id, item_id)
-             SELECT pages.id, items.id FROM pages JOIN items ON items.project_id = pages.project_id
+            "INSERT OR IGNORE INTO page_items (page_id, item_id)
+             SELECT pages.id, item_id FROM pages JOIN every_number ON every_number.project_id = pages.project_id
              WHERE pages.id = ? AND number = ?",
             [id, number],
         )?;
