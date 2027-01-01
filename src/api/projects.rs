@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::required_text;
 use super::types::{COLOURS, check_word};
 use crate::auth::{Role, User, require_role};
-use crate::calendar::WorkingWeek;
+use crate::calendar::WorkingDays;
 use crate::error::{Result, conflict, internal, invalid, not_found};
 use crate::{App, db};
 
@@ -198,6 +198,7 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
          FROM sprints WHERE project_id = ? ORDER BY id",
         [id],
     )?);
+    project["holidays"] = json!(super::holidays::all(&db)?);
     project["intervals"] = json!(super::safe::intervals_of(&db, id)?);
     project["types"] = json!(super::types::types_of(&db, id)?);
     project["fields"] = json!(super::fields::fields_of(&db, id)?);
@@ -217,7 +218,7 @@ pub async fn update(
     require_role(&db, &user, id, Role::Admin)?;
     let name = changes.name.map(|name| required_text(&name, "The project name", 100)).transpose()?;
     if let Some(hours) = changes.working_hours {
-        WorkingWeek::new(hours)?;
+        WorkingDays::new(hours)?;
         db.execute("UPDATE projects SET working_hours = ? WHERE id = ?", params![json!(hours).to_string(), id])?;
     }
     for (concern, colour) in &changes.card_colours {

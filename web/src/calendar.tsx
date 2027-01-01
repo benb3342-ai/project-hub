@@ -8,6 +8,7 @@ import { MilestoneForm } from "./milestone-form";
 import { ItemIcon, useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
 import { Problem, formatDate, formatShortDate, today } from "./ui";
+import { holidayOn, hoursOn } from "./working-days";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 /** How many lines a week shows before it offers the rest. */
@@ -194,16 +195,22 @@ function Week(props: {
     >
       {DAYS.map((name, index) => {
         const day = fromNumber(monday + index);
+        const holiday = holidayOn(project, monday + index);
         const classes = [
           "calendar-day",
           !day.startsWith(props.month) && "other-month",
-          project.working_hours[index] === 0 && "not-worked",
+          hoursOn(project, monday + index) === 0 && "not-worked",
           day === today() && "is-today",
           target === monday + index && "drop-here",
         ];
         return (
           <div key={name} className={classes.filter(Boolean).join(" ")} style={{ gridColumn: index + 1, gridRow: `1 / ${rows + 1}` }}>
             <span>{day.endsWith("-01") ? formatShortDate(day) : Number(day.slice(8))}</span>
+            {holiday && (
+              <span className="holiday" title={holiday.name}>
+                {holiday.name}
+              </span>
+            )}
           </div>
         );
       })}

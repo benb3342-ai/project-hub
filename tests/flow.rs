@@ -191,9 +191,9 @@ async fn upgrading_works_out_the_past() {
     let file = elsewhere.0.join("data.db");
     server.app.db().execute("VACUUM INTO ?", [file.to_str().unwrap()]).unwrap();
     // Take the copy back to how version 15 kept it.
-    rusqlite::Connection::open(&file)
-        .unwrap()
-        .execute_batch(
+    let old = rusqlite::Connection::open(&file).unwrap();
+    old.execute_batch(common::BACK_TO_16).unwrap();
+    old.execute_batch(
             "DROP TABLE panels;
              DROP TRIGGER item_created;
              DROP TRIGGER item_moved;

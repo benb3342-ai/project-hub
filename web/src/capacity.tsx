@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { type Capacity, type DaysOff, type Item, type Member, type Project, type Sprint, api, messageOf } from "./api";
 import { assignableTo, isLarge } from "./choices";
-import { dayNumber, weekday } from "./days";
+import { dayNumber } from "./days";
 import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
 import { SprintChoice, sprintDates } from "./sprints";
 import { Avatar, ConfirmButton, Dialog, Field, Form, Problem, formatShortDate, textFrom, today } from "./ui";
+import { hoursOn } from "./working-days";
 
 const hours = (value: number) => `${Math.round(value * 10) / 10} h`;
 const count = (number: number, word: string) => `${number} ${word}${number === 1 ? "" : "s"}`;
@@ -26,12 +27,12 @@ interface Row {
   work: Item[];
 }
 
-/** The hours someone can work between two days, which both count. */
-function hoursAvailable(week: number[], share: number, daysOff: DaysOff[], from: string, to: string): number {
+/** The hours someone can work, leaving out holidays, between two days, which both count. */
+function hoursAvailable(project: Project, share: number, daysOff: DaysOff[], from: string, to: string): number {
   let total = 0;
   for (let day = dayNumber(from); day <= dayNumber(to); day++) {
     const off = daysOff.find((entry) => dayNumber(entry.start_date) <= day && dayNumber(entry.end_date) >= day);
-    total += (week[weekday(day)] ?? 0) * (off ? (off.is_half ? 0.5 : 0) : 1);
+    total += hoursOn(project, day) * (off ? (off.is_half ? 0.5 : 0) : 1);
   }
   return (total * share) / 100;
 }
@@ -47,7 +48,7 @@ function rowsFor(project: Project, sprint: Sprint, work: Item[], capacity: Capac
       person,
       share,
       daysOff,
-      available: hoursAvailable(project.working_hours, share ?? 0, daysOff, from, to),
+      available: hoursAvailable(project, share ?? 0, daysOff, from, to),
       work: work.filter((item) => item.assignee_id === person.id),
     };
   });

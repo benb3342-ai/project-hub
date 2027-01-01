@@ -140,6 +140,44 @@ export interface Milestone extends Named {
   is_reached: boolean;
 }
 
+/** Days when nobody works. Every project has the same ones. */
+export interface Holiday extends Named {
+  start_date: string;
+  end_date: string;
+}
+
+/** The dates a plan had when someone saved them. */
+export interface Baseline extends Named {
+  created_by: number;
+  created_by_name: string;
+  created_at: string;
+}
+
+/** How a plan differs from a baseline. Each `slip` is in working days, below zero if it is now earlier. */
+export interface Comparison {
+  id: number;
+  /** What has no id has been deleted, or moved to another project. */
+  items: {
+    item_id: number | null;
+    key: string | null;
+    title: string;
+    start_date: string;
+    due_date: string;
+    start_now: string | null;
+    due_now: string | null;
+    slip: number | null;
+  }[];
+  milestones: { milestone_id: number | null; name: string; date: string; date_now: string | null; slip: number | null }[];
+  added: { item_id: number; key: string; title: string }[];
+  end: { date: string | null; date_now: string | null; slip: number | null };
+}
+
+/** When the plan ends, and how many working days each piece of unfinished work can slip before that moves. */
+export interface CriticalPath {
+  end: string | null;
+  spare: Record<string, number>;
+}
+
 export interface Dependency {
   item_id: number;
   waits_for_id: number;
@@ -248,6 +286,7 @@ export interface Project extends ProjectSummary {
   /** The names of colours in type-icons.tsx. Null leaves those cards plain. */
   card_colours: Record<Concern, string | null>;
   intervals: Interval[];
+  holidays: Holiday[];
   views: SavedView[];
   /** The dashboard, in order. */
   panels: Panel[];

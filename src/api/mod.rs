@@ -4,16 +4,19 @@ mod accounts;
 mod admin;
 mod attachments;
 mod backups;
+mod baselines;
 pub mod bin;
 mod capacity;
 mod checklists;
 mod copy;
+mod critical_path;
 mod details;
 mod estimates;
 mod export;
 mod fields;
 mod flow;
 mod git;
+mod holidays;
 mod home;
 mod import;
 mod items;
@@ -63,6 +66,9 @@ pub fn router(app: App) -> Router {
         .route("/skills", get(admin::list_skills).post(admin::create_skill))
         .route("/skills/{id}", patch(admin::update_skill).delete(admin::delete_skill))
         .route("/settings", get(admin::settings).patch(admin::update_settings))
+        .route("/holidays", get(holidays::list).post(holidays::create))
+        .route("/holidays/bank", post(holidays::add_bank_holidays))
+        .route("/holidays/{id}", delete(holidays::delete))
         .route("/library", get(estimates::list_library).post(estimates::add_to_library))
         .route("/library/{id}", patch(estimates::update_library).delete(estimates::delete_from_library))
         .route("/admin/backup", get(backups::download_new))
@@ -154,6 +160,8 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/schedule", post(timeline::schedule))
         .route("/projects/{id}/milestones", post(timeline::create_milestone))
         .route("/milestones/{id}", patch(timeline::update_milestone).delete(timeline::delete_milestone))
+        .route("/projects/{id}/baselines", post(baselines::create))
+        .route("/baselines/{id}", get(baselines::compare).delete(baselines::delete))
         .route("/items/{id}/waits-for/{other}", put(timeline::add_dependency).delete(timeline::remove_dependency))
         // SAFe planning
         .route("/projects/{id}/planning", get(safe::get))

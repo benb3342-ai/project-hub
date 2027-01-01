@@ -89,6 +89,7 @@ function WorkingHours() {
       <h2>Working hours</h2>
       <p className="muted">
         The timeline uses these to turn hours into dates, and estimates use them for day rates. They add up to {total} hours a week.
+        An administrator can add bank holidays on the Admin page.
       </p>
       <Form
         submit="Save working hours"

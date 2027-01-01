@@ -128,6 +128,7 @@ async fn upgrading_works_out_how_long_work_has_been_in_its_column() {
 
     // Take the copy back to how version 12 kept it.
     let old = rusqlite::Connection::open(elsewhere.0.join("data.db")).unwrap();
+    old.execute_batch(common::BACK_TO_16).unwrap();
     old.execute_batch(
         "DROP TABLE panels;
          DROP TRIGGER item_created;
