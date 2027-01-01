@@ -109,7 +109,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         {isAdmin && (
           <ConfirmButton
             label="Delete"
-            question={`Delete ${item.key}, with its comments and files? This can't be undone.`}
+            question={`Delete ${item.key}, with its comments and files? It goes to the bin for 30 days.`}
             onConfirm={async () => {
               await api("DELETE", `/items/${item.id}`);
               onClose();
@@ -482,7 +482,7 @@ function CommentView(props: {
         {props.canDelete && !editing && (
           <ConfirmButton
             label="Delete comment"
-            question="Delete this comment? This can't be undone."
+            question="Delete this comment? It goes to the bin for 30 days."
             onConfirm={props.onDelete}
           />
         )}

@@ -480,7 +480,7 @@ fn save(db: &mut Connection, id: i64, news: &News) -> crate::error::Result<()> {
             for item_number in main_items {
                 let item: Option<i64> = db::value(
                     &tx,
-                    "SELECT items.id FROM items JOIN states ON states.id = state_id
+                    "SELECT items.id FROM live_items AS items JOIN states ON states.id = state_id
                      WHERE items.project_id = ? AND number = ? AND category NOT IN ('done', 'cancelled')",
                     [project_id, item_number],
                 )?;

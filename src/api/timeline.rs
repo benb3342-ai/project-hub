@@ -33,7 +33,8 @@ pub async fn get(State(app): State<App>, user: User, Path(project_id): Path<i64>
 pub fn dependencies(db: &Connection, project_id: i64) -> Result<Vec<Value>> {
     Ok(db::rows(
         db,
-        "SELECT item_id, waits_for_id FROM dependencies JOIN items ON items.id = item_id WHERE project_id = ?",
+        "SELECT item_id, waits_for_id FROM dependencies JOIN live_items AS items ON items.id = item_id
+         WHERE project_id = ? AND waits_for_id IN (SELECT id FROM live_items)",
         [project_id],
     )?)
 }
@@ -67,7 +68,7 @@ pub async fn add_dependency(
     let tx = db.transaction()?;
     let project_id = project_of_item(&tx, id)?;
     require_role(&tx, &user, project_id, Role::Member)?;
-    if !db::exists(&tx, "SELECT 1 FROM items WHERE id = ? AND project_id = ?", [waits_for, project_id])? {
+    if !db::exists(&tx, "SELECT 1 FROM live_items WHERE id = ? AND project_id = ?", [waits_for, project_id])? {
         return Err(invalid("Choose a work item in the same project."));
     }
     // Follow the chain from the other item. If it leads back here, neither could ever start.
@@ -247,7 +248,7 @@ pub fn working_week(db: &Connection, project_id: i64) -> Result<WorkingWeek> {
 fn load_plan(db: &Connection, project_id: i64) -> Result<HashMap<i64, Planned>> {
     let mut statement = db.prepare(
         "SELECT items.id, category IN ('done', 'cancelled'), hours, start_date, due_date
-         FROM items JOIN states ON states.id = state_id WHERE items.project_id = ?",
+         FROM live_items AS items JOIN states ON states.id = state_id WHERE items.project_id = ?",
     )?;
     let date = |text: Option<String>| text.as_deref().and_then(parse_date);
     let rows = statement.query_map([project_id], |row| {
@@ -261,7 +262,8 @@ fn load_plan(db: &Connection, project_id: i64) -> Result<HashMap<i64, Planned>> 
 /// For each work item, the ones it waits for.
 fn load_dependencies(db: &Connection, project_id: i64) -> Result<HashMap<i64, Vec<i64>>> {
     let mut statement = db.prepare(
-        "SELECT item_id, waits_for_id FROM dependencies JOIN items ON items.id = item_id WHERE project_id = ?",
+        "SELECT item_id, waits_for_id FROM dependencies JOIN live_items AS items ON items.id = item_id
+         WHERE project_id = ? AND waits_for_id IN (SELECT id FROM live_items)",
     )?;
     let mut waits_for: HashMap<i64, Vec<i64>> = HashMap::new();
     for pair in statement.query_map([project_id], |row| Ok((row.get(0)?, row.get(1)?)))? {

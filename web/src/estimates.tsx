@@ -2,6 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type Named, api, messageOf } from "./api";
+import { EstimateDocument } from "./estimate-document";
 import { useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
 import { ConfirmButton, Dialog, Field, Form, Problem, formatDate, textFrom, useMoney } from "./ui";
@@ -11,7 +12,7 @@ interface Summary extends Named {
   hours: number;
 }
 
-interface Line {
+export interface Line {
   id: number;
   phase: string;
   task: string;
@@ -35,7 +36,7 @@ interface Total {
   cost: number;
 }
 
-interface Estimate extends Named {
+export interface Estimate extends Named {
   assumptions: string;
   approved_at: string | null;
   approved_by_name: string | null;
@@ -62,7 +63,7 @@ interface LibraryTask {
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 
-export function Estimates({ selected }: { selected: string }) {
+export function Estimates({ selected, isPrinting }: { selected: string; isPrinting: boolean }) {
   const { project } = useProject();
   const [estimates, setEstimates] = useState<Summary[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -72,6 +73,7 @@ export function Estimates({ selected }: { selected: string }) {
   const reload = useCallback(async () => setEstimates(await api("GET", `/projects/${project.id}/estimates`)), [project.id]);
   useEffect(() => void reload().catch((cause) => setProblem(messageOf(cause))), [reload, selected]);
 
+  if (selected && isPrinting) return <EstimateDocument key={selected} id={Number(selected)} />;
   if (selected) return <EstimateView key={selected} id={Number(selected)} />;
   if (!estimates) return <Problem message={problem} />;
   return (
@@ -160,9 +162,14 @@ function EstimateView({ id }: { id: number }) {
         <span className="tag">{isDraft ? "Draft" : "Approved"}</span>
         <span className="space" />
         {estimate.lines.length > 0 && (
-          <a className="button" href={`/api/estimates/${id}/export`} download>
-            Export
-          </a>
+          <>
+            <Link className="button" href={`/p/${project.key}/estimates/${id}/print`}>
+              Print or PDF
+            </Link>
+            <a className="button" href={`/api/estimates/${id}/export`} download>
+              Export
+            </a>
+          </>
         )}
         {isDraft && <button onClick={() => setDialog("details")}>Edit details</button>}
         {isDraft && estimate.lines.length > 0 && (
@@ -191,7 +198,7 @@ function EstimateView({ id }: { id: number }) {
         {isAdmin && (
           <ConfirmButton
             label="Delete"
-            question={`Delete the estimate ${estimate.name}? Work items made from it stay. This can't be undone.`}
+            question={`Delete the estimate ${estimate.name}? Work items made from it stay. It goes to the bin for 30 days.`}
             onConfirm={async () => {
               await api("DELETE", `/estimates/${id}`);
               navigate(`/p/${project.key}/estimates`);

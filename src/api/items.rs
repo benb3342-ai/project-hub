@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::attachments::{self, Holder};
+use super::bin::{self, Kind};
 use super::notifications::has_unread;
 use super::{check_date_order, optional_date, required_text, safe, sprints};
 use crate::auth::{Role, User, require_role};
@@ -22,14 +23,16 @@ const MOST_AT_ONCE: usize = 1000;
 /// What lists and boards show for each work item.
 const SUMMARY: &str = "
     SELECT items.id, projects.key || '-' || number AS key, type, title, priority, points, hours,
-           start_date, due_date, state_id, team_id, sprint_id, parent_id, assignee_id, skill_id,
+           start_date, due_date, state_id, team_id, sprint_id, assignee_id, skill_id,
+           (SELECT id FROM live_items AS parents WHERE parents.id = items.parent_id) AS parent_id,
            items.created_at, updated_at,
            (SELECT coalesce(sum(time_entries.hours), 0) FROM time_entries WHERE item_id = items.id) AS hours_spent,
            (SELECT group_concat(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids
-    FROM items JOIN projects ON projects.id = items.project_id";
+    FROM live_items AS items JOIN projects ON projects.id = items.project_id";
 
 pub fn project_of_item(db: &Connection, item_id: i64) -> Result<i64> {
-    db::value(db, "SELECT project_id FROM items WHERE id = ?", [item_id])?.ok_or_else(|| not_found("That work item"))
+    db::value(db, "SELECT project_id FROM live_items WHERE id = ?", [item_id])?
+        .ok_or_else(|| not_found("That work item"))
 }
 
 /// Adds a line to a work item's history, and tells its followers.
@@ -93,7 +96,7 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     let db = app.read();
     let (id, project_id): (i64, i64) = db
         .query_row(
-            "SELECT items.id, project_id FROM items JOIN projects ON projects.id = project_id
+            "SELECT items.id, project_id FROM live_items AS items JOIN projects ON projects.id = project_id
              WHERE key = ? AND number = ?",
             params![project_key.to_uppercase(), number],
             |row| Ok((row.get(0)?, row.get(1)?)),
@@ -125,7 +128,7 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
     item["comments"] = json!(db::rows(
         db,
         "SELECT comments.id, user_id, name AS user_name, body, comments.created_at, edited_at
-         FROM comments JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY comments.id",
+         FROM live_comments AS comments JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY comments.id",
         [id],
     )?);
     item["attachments"] = json!(attachments::list(db, Holder::Item(id))?);
@@ -136,7 +139,7 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
         [id],
     )?);
     let linked = "SELECT items.id, projects.key || '-' || number AS key, title, type, start_date, due_date, states.name AS state_name
-         FROM dependencies JOIN items ON items.id = LINKED JOIN projects ON projects.id = items.project_id
+         FROM dependencies JOIN live_items AS items ON items.id = LINKED JOIN projects ON projects.id = items.project_id
          JOIN states ON states.id = state_id WHERE OWN = ? ORDER BY items.id";
     let waits_for = linked.replace("LINKED", "waits_for_id").replace("OWN", "item_id");
     let blocks = linked.replace("LINKED", "item_id").replace("OWN", "waits_for_id");
@@ -150,7 +153,7 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
     )?);
     item["pages"] = json!(db::rows(
         db,
-        "SELECT id, title FROM pages JOIN page_items ON page_id = id WHERE item_id = ? ORDER BY title COLLATE NOCASE",
+        "SELECT id, title FROM live_pages JOIN page_items ON page_id = id WHERE item_id = ? ORDER BY title COLLATE NOCASE",
         [id],
     )?);
     item["followers"] = json!(notifications::followers(db, Subject::Item(id))?);
@@ -271,7 +274,7 @@ pub async fn update_many(
     for &id in &change.item_ids {
         let key: String = db::value(
             &tx,
-            "SELECT key || '-' || number FROM items JOIN projects ON projects.id = project_id
+            "SELECT key || '-' || number FROM live_items AS items JOIN projects ON projects.id = project_id
              WHERE items.id = ? AND project_id = ?",
             [id, project_id],
         )?
@@ -295,19 +298,15 @@ pub async fn update_many(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Moves a work item to the bin. What was inside it stays, without a parent unless it is restored.
 pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let stored_names = {
-        let mut db = app.db();
-        let tx = db.transaction()?;
-        let project_id = project_of_item(&tx, id)?;
-        require_role(&tx, &user, project_id, Role::Admin)?;
-        let names = attachments::stored_names(&tx, Holder::Item(id))?;
-        tx.execute("DELETE FROM items WHERE id = ?", [id])?;
-        sprints::snapshot_active(&tx, project_id)?;
-        tx.commit()?;
-        names
-    };
-    attachments::remove_files(&app, &stored_names);
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let project_id = project_of_item(&tx, id)?;
+    require_role(&tx, &user, project_id, Role::Admin)?;
+    bin::put(&tx, &user, Kind::Item, id)?;
+    sprints::snapshot_active(&tx, project_id)?;
+    tx.commit()?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -452,7 +451,7 @@ fn checked_value(db: &Connection, project_id: i64, field: &str, value: &Value) -
         "state_id" => required(reference("SELECT 1 FROM states WHERE id = ? AND project_id = ?", "column")?),
         "team_id" => required(reference("SELECT 1 FROM teams WHERE id = ? AND project_id = ?", "team")?),
         "sprint_id" => reference("SELECT 1 FROM sprints WHERE id = ? AND project_id = ?", "sprint"),
-        "parent_id" => reference("SELECT 1 FROM items WHERE id = ? AND project_id = ?", "parent"),
+        "parent_id" => reference("SELECT 1 FROM live_items WHERE id = ? AND project_id = ?", "parent"),
         "assignee_id" => {
             reference("SELECT 1 FROM memberships WHERE user_id = ? AND project_id = ? AND role <> 'viewer'", "person")
         }
@@ -467,7 +466,7 @@ fn checked_value(db: &Connection, project_id: i64, field: &str, value: &Value) -
 fn check_dates_and_family(db: &Connection, id: i64) -> Result<()> {
     let (item_type, start, due, parent_type): (String, Option<String>, Option<String>, Option<String>) = db.query_row(
         "SELECT items.type, items.start_date, items.due_date, parents.type
-         FROM items LEFT JOIN items AS parents ON parents.id = items.parent_id WHERE items.id = ?",
+         FROM items LEFT JOIN live_items AS parents ON parents.id = items.parent_id WHERE items.id = ?",
         [id],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
@@ -478,7 +477,7 @@ fn check_dates_and_family(db: &Connection, id: i64) -> Result<()> {
     {
         return Err(invalid(format!("A {item_type} can't go inside a {parent_type}.")));
     }
-    let mut children = db.prepare_cached("SELECT DISTINCT type FROM items WHERE parent_id = ?")?;
+    let mut children = db.prepare_cached("SELECT DISTINCT type FROM live_items WHERE parent_id = ?")?;
     for child_type in children.query_map([id], |row| row.get::<_, String>(0))? {
         let child_type = child_type?;
         if level(&item_type) >= level(&child_type) {
@@ -661,7 +660,9 @@ pub async fn add_comment(
 /// Finds a comment and checks the person can still work in its project.
 fn comment_access(db: &Connection, user: &User, id: i64) -> Result<(i64, Role)> {
     let (item_id, author): (i64, i64) = db
-        .query_row("SELECT item_id, user_id FROM comments WHERE id = ?", [id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .query_row("SELECT item_id, user_id FROM live_comments WHERE id = ?", [id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
         .optional()?
         .ok_or_else(|| not_found("That comment"))?;
     let role = require_role(db, user, project_of_item(db, item_id)?, Role::Member)?;
@@ -695,6 +696,6 @@ pub async fn delete_comment(State(app): State<App>, user: User, Path(id): Path<i
     if author != user.id && role < Role::Admin {
         return Err(forbidden("Only the person who wrote a comment, or a project admin, can delete it."));
     }
-    db.execute("DELETE FROM comments WHERE id = ?", [id])?;
+    bin::put(&db, &user, Kind::Comment, id)?;
     Ok(Json(json!({ "ok": true })))
 }

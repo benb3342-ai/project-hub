@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Backlog } from "./backlog";
+import { Bin } from "./bin";
 import { Board } from "./board";
 import { Estimates } from "./estimates";
 import { type Account, type Item, type ItemChanges, type Project, type SavedView, type State, api, messageOf } from "./api";
@@ -82,10 +83,12 @@ export function ProjectPage(props: {
   tab: string;
   /** The page or estimate that is open, when the address names one. */
   selected: string;
+  /** What comes after that in the address, such as "print" for an estimate. */
+  detail: string;
   account: Account;
   onProjectChanged: () => Promise<void>;
 }) {
-  const { projectKey, tab, selected, account } = props;
+  const { projectKey, tab, selected, detail, account } = props;
   const { itemKey } = useLocation();
   const [project, setProject] = useState<Project | null>(null);
   const [items, setItems] = useState<Item[]>([]);
@@ -174,9 +177,9 @@ export function ProjectPage(props: {
       {tab === "sprints" && <Sprints />}
       {tab === "planning" && <Planning screen={selected} />}
       {tab === "timeline" && <Timeline />}
-      {tab === "estimates" && value.canEdit && <Estimates selected={selected} />}
+      {tab === "estimates" && value.canEdit && <Estimates selected={selected} isPrinting={detail === "print"} />}
       {tab === "wiki" && <Wiki selected={selected} />}
-      {tab === "settings" && <Settings onChanged={props.onProjectChanged} />}
+      {tab === "settings" && (selected === "bin" && value.canEdit ? <Bin /> : <Settings onChanged={props.onProjectChanged} />)}
       {itemKey && <ItemPanel key={itemKey} itemKey={itemKey} onClose={() => navigate(withItem(null))} />}
     </Context>
   );

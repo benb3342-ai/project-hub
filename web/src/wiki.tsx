@@ -222,7 +222,7 @@ function PageView({ id, pages, onChanged }: { id: number; pages: PageSummary[]; 
         {isAdmin && (
           <ConfirmButton
             label="Delete"
-            question={`Delete "${page.title}" with its files and all its versions? Pages under it move to the top level. This can't be undone.`}
+            question={`Delete "${page.title}" with its files and all its versions? It goes to the bin for 30 days. Pages under it show at the top level unless it is restored.`}
             onConfirm={async () => {
               await api("DELETE", `/pages/${id}`);
               await onChanged();

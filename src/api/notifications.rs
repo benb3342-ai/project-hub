@@ -16,13 +16,15 @@ use crate::{App, db};
 /// The most the inbox shows at once.
 const MAX_SHOWN: i64 = 300;
 
-/// A person's notifications (?1), leaving out projects they have since been removed from (?2 is whether they're an admin).
+/// A person's notifications (?1), leaving out anything in the bin, and projects they have since been removed from
+/// (?2 is whether they're an admin).
 const VISIBLE: &str = "
     FROM notifications
-    LEFT JOIN items ON items.id = notifications.item_id
-    LEFT JOIN pages ON pages.id = notifications.page_id
+    LEFT JOIN live_items AS items ON items.id = notifications.item_id
+    LEFT JOIN live_pages AS pages ON pages.id = notifications.page_id
     JOIN projects ON projects.id = coalesce(items.project_id, pages.project_id)
     WHERE notifications.user_id = ?1
+      AND (comment_id IS NULL OR comment_id IN (SELECT id FROM live_comments))
       AND (?2 OR projects.id IN (SELECT project_id FROM memberships WHERE memberships.user_id = ?1))";
 
 #[derive(Deserialize)]

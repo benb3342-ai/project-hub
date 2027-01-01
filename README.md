@@ -10,14 +10,15 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Table:** see work as a spreadsheet, choose and sort the columns, and edit in place. Tick several items here or in the backlog to change them together.
 - **Boards:** Kanban columns you can rename and reorder, grouped by person or epic. Type a title at the bottom of a column to add work there, and set limits to see when a column holds too much.
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week.
-- **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Turn an approved estimate into work items and compare it with the time recorded.
+- **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Print one or save it as a PDF, choosing whether the reader sees your rates. Turn an approved estimate into work items and compare it with the time recorded.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
 - **Wiki:** pages with pictures, files, version history and links to work items. The editor has formatting buttons and a live preview, so nobody needs to know Markdown.
 - **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
 - **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look.
 - **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
-- **Backups:** everything in one file, restored with one command.
+- **Backups:** everything in one file, made every night and restored with one command.
+- **Bin:** deleted work items, pages, comments and estimates can be restored for 30 days.
 
 ## Install
 
@@ -51,7 +52,9 @@ Open <http://localhost:8080> and create the first administrator. Do this straigh
 
 ## Back up and restore
 
-An administrator can download a backup from the Admin page. You can also make one from the command line while Project Hub is running:
+Project Hub makes a backup every night, in the `backups` folder of its data, and keeps the last seven. [The install guide](release/INSTALL.md#backups) covers keeping them on another disk.
+
+An administrator can change that, or download a backup, on the Admin page. You can also make one from the command line while Project Hub is running:
 
 ```sh
 project-hub backup project-hub-backup.tar --data /var/lib/project-hub
@@ -103,6 +106,7 @@ node tests/browser/table.mjs target/release/project-hub
 node tests/browser/board.mjs target/release/project-hub
 node tests/browser/wiki.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
+node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once
 ```
 

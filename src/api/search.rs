@@ -37,14 +37,14 @@ pub async fn search(State(app): State<App>, user: User, Query(search): Query<Sea
         "items.title",
         "SELECT projects.key || '-' || number AS key, items.title, type, items.description AS text,
                 states.name AS state_name, projects.name AS project_name
-         FROM items JOIN projects ON projects.id = items.project_id JOIN states ON states.id = state_id",
+         FROM live_items AS items JOIN projects ON projects.id = items.project_id JOIN states ON states.id = state_id",
         "projects.key || '-' || number = upper(?3) DESC, TITLE_MATCHES DESC, items.updated_at DESC",
     )?;
     let mut pages = find.rows(
         "pages.title || ' ' || pages.body",
         "pages.title",
         "SELECT pages.id, pages.title, pages.body AS text, projects.key AS project_key, projects.name AS project_name
-         FROM pages JOIN projects ON projects.id = pages.project_id",
+         FROM live_pages AS pages JOIN projects ON projects.id = pages.project_id",
         "TITLE_MATCHES DESC, pages.updated_at DESC",
     )?;
     let mut comments = find.rows(
@@ -52,8 +52,8 @@ pub async fn search(State(app): State<App>, user: User, Query(search): Query<Sea
         "comments.body",
         "SELECT comments.id, comments.body AS text, comments.created_at, users.name AS user_name,
                 projects.key || '-' || number AS key, items.title, type, projects.name AS project_name
-         FROM comments JOIN users ON users.id = comments.user_id
-         JOIN items ON items.id = comments.item_id JOIN projects ON projects.id = items.project_id",
+         FROM live_comments AS comments JOIN users ON users.id = comments.user_id
+         JOIN live_items AS items ON items.id = comments.item_id JOIN projects ON projects.id = items.project_id",
         "comments.id DESC",
     )?;
 

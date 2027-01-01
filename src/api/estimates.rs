@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::bin::{self, Kind};
 use super::timeline::working_week;
 use super::{amount, items, required_text};
 use crate::auth::{Role, User, require_role};
@@ -23,7 +24,7 @@ fn done() -> Result<Json<Value>> {
 /// Finds an estimate's project, checks the person's role, and says whether it's approved.
 pub fn open(db: &Connection, user: &User, id: i64, needed: Role) -> Result<(i64, bool)> {
     let (project_id, approved) = db
-        .query_row("SELECT project_id, approved_at IS NOT NULL FROM estimates WHERE id = ?", [id], |row| {
+        .query_row("SELECT project_id, approved_at IS NOT NULL FROM live_estimates WHERE id = ?", [id], |row| {
             Ok((row.get(0)?, row.get(1)?))
         })
         .optional()?
@@ -47,7 +48,7 @@ pub async fn list(State(app): State<App>, user: User, Path(project_id): Path<i64
         &db,
         "SELECT id, name, approved_at,
                 (SELECT coalesce(sum(quantity * hours_each), 0) FROM estimate_lines WHERE estimate_id = estimates.id) AS hours
-         FROM estimates WHERE project_id = ? ORDER BY id DESC",
+         FROM live_estimates AS estimates WHERE project_id = ? ORDER BY id DESC",
         [project_id],
     )?))
 }
@@ -99,12 +100,12 @@ pub fn lines(db: &Connection, id: i64, average_day: f64) -> Result<Vec<Value>> {
     let mut lines = db::rows(
         db,
         "SELECT estimate_lines.id, phase, task, basis, quantity, hours_each, estimate_lines.skill_id,
-                skills.name AS skill_name, rate_type, rate, item_id, key || '-' || number AS item_key,
+                skills.name AS skill_name, rate_type, rate, items.id AS item_id, key || '-' || number AS item_key,
                 quantity * hours_each AS hours,
-                (SELECT sum(hours) FROM time_entries WHERE time_entries.item_id = estimate_lines.item_id) AS hours_spent
+                (SELECT sum(hours) FROM time_entries WHERE time_entries.item_id = items.id) AS hours_spent
          FROM estimate_lines
          LEFT JOIN skills ON skills.id = estimate_lines.skill_id
-         LEFT JOIN items ON items.id = item_id
+         LEFT JOIN live_items AS items ON items.id = item_id
          LEFT JOIN projects ON projects.id = project_id
          WHERE estimate_id = ? ORDER BY estimate_lines.id",
         [id],
@@ -173,10 +174,11 @@ pub async fn update(
     done()
 }
 
+/// Moves an estimate to the bin.
 pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
     let db = app.db();
     open(&db, &user, id, Role::Admin)?;
-    db.execute("DELETE FROM estimates WHERE id = ?", [id])?;
+    bin::put(&db, &user, Kind::Estimate, id)?;
     done()
 }
 
@@ -357,7 +359,7 @@ pub async fn create_items(State(app): State<App>, user: User, Path(id): Path<i64
     let lines = db::rows(
         &tx,
         "SELECT id, phase, task, basis, quantity, quantity * hours_each AS hours, skill_id
-         FROM estimate_lines WHERE estimate_id = ? AND item_id IS NULL ORDER BY id",
+         FROM estimate_lines WHERE estimate_id = ? AND (item_id IS NULL OR item_id NOT IN (SELECT id FROM live_items)) ORDER BY id",
         [id],
     )?;
     if lines.is_empty() {

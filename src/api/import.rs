@@ -253,7 +253,7 @@ impl Project {
         for item in db::rows(
             db,
             "SELECT items.id, type, title, key || '-' || number AS key
-             FROM items JOIN projects ON projects.id = project_id WHERE project_id = ? ORDER BY items.id DESC",
+             FROM live_items AS items JOIN projects ON projects.id = project_id WHERE project_id = ? ORDER BY items.id DESC",
             [id],
         )? {
             let text = |name: &str| item[name].as_str().unwrap_or_default().to_lowercase();

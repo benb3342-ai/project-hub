@@ -7,7 +7,7 @@
 //! - `git` reads news from GitHub and Forgejo, and `mentions` spots work item keys and people's names in text.
 //! - `notifications` decides who hears about what.
 //! - `spreadsheet` reads and writes CSV files.
-//! - `backup` saves and restores everything as a single file.
+//! - `backup` saves and restores everything as a single file, and `nightly` does so every night.
 //! - `web` serves the web interface, which is built into the program.
 
 pub mod api;
@@ -18,6 +18,7 @@ pub mod db;
 pub mod error;
 pub mod git;
 pub mod mentions;
+pub mod nightly;
 pub mod notifications;
 pub mod spreadsheet;
 pub mod web;
@@ -43,6 +44,8 @@ pub struct AppState {
     pub secure_cookies: bool,
     /// Recent failed sign-ins for each email address.
     pub failed_logins: Mutex<HashMap<String, Vec<Instant>>>,
+    /// Held while a backup is made, so there is only ever one at a time.
+    pub backing_up: Mutex<()>,
 }
 
 impl AppState {
@@ -55,6 +58,7 @@ impl AppState {
             data_dir,
             secure_cookies,
             failed_logins: Mutex::default(),
+            backing_up: Mutex::default(),
         }))
     }
 

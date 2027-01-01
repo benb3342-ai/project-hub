@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { type Account, type Skill, api, messageOf } from "./api";
+import { BackupSettings } from "./backups";
 import { GitServers } from "./git";
 import { ConfirmButton, Dialog, Field, Form, type InstallationSettings, Problem, textFrom, useMoney } from "./ui";
 
@@ -82,16 +83,7 @@ export function Admin({ account }: { account: Account }) {
 
       <GitServers />
 
-      <section>
-        <h2>Backup</h2>
-        <p>
-          A backup holds everything: projects, accounts and attached files. Keep it somewhere safe and private. To load it on another server, run{" "}
-          <code>project-hub restore</code>.
-        </p>
-        <a className="button" href="/api/admin/backup" download>
-          Download a backup
-        </a>
-      </section>
+      <BackupSettings />
       <p className="muted">{version && `Project Hub ${version}, free software under the GNU AGPL version 3.`}</p>
 
       {editing && (

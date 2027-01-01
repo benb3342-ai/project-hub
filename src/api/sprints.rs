@@ -45,7 +45,7 @@ pub fn snapshot_active(db: &Connection, project_id: i64) -> Result<()> {
                 count(work.id), count(work.id) FILTER (WHERE category = 'done'),
                 coalesce(sum(points), 0), coalesce(sum(points) FILTER (WHERE category = 'done'), 0)
          FROM sprints
-         LEFT JOIN (SELECT items.id, sprint_id, points, category FROM items JOIN states ON states.id = state_id
+         LEFT JOIN (SELECT items.id, sprint_id, points, category FROM live_items AS items JOIN states ON states.id = state_id
                     WHERE type NOT IN ('epic', 'feature') AND category <> 'cancelled') AS work
                 ON work.sprint_id = sprints.id
          WHERE sprints.project_id = ? AND status = 'active'
@@ -191,7 +191,7 @@ pub async fn complete(
     tx.execute("UPDATE sprints SET status = 'completed' WHERE id = ?", [id])?;
     let unfinished: Vec<i64> = tx
         .prepare(
-            "SELECT items.id FROM items JOIN states ON states.id = state_id
+            "SELECT items.id FROM live_items AS items JOIN states ON states.id = state_id
              WHERE sprint_id = ? AND category NOT IN ('done', 'cancelled')",
         )?
         .query_map([id], |row| row.get(0))?

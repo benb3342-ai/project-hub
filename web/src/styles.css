@@ -578,3 +578,40 @@ legend { font-weight: 600; padding: 0; }
 .standing.finished, .standing.in-time { color: var(--green); }
 .ranking td { vertical-align: middle; }
 .ranking th { max-width: 110px; }
+
+/* Bin */
+
+.bin > li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 12px; }
+.bin-title { overflow-wrap: anywhere; }
+
+/* An estimate as a document */
+
+.document .plain-text { margin-left: 0; }
+.document-choices { max-width: 800px; display: flex; flex-direction: column; gap: 14px; margin-bottom: 24px; }
+.document-choices > p { margin: 0; }
+.document { max-width: 800px; padding: 32px; border: 1px solid var(--line); border-radius: 8px; }
+.document h1 { font-size: 24px; overflow-wrap: anywhere; }
+.document .muted { overflow-wrap: anywhere; }
+.document-details { display: flex; gap: 8px 32px; flex-wrap: wrap; margin: 16px 0 0; }
+.document-details dt { color: var(--muted); font-size: 12px; }
+.document-details dd { margin: 0; overflow-wrap: anywhere; }
+.document .task { min-width: 160px; overflow-wrap: anywhere; }
+.document .phase td { padding-top: 18px; font-weight: 600; }
+.document .total :is(th, td) { font-size: 14px; font-weight: 600; color: var(--ink); border-top: 2px solid var(--ink); }
+.document .lines :is(th, td):last-child { padding-right: 0; }
+
+@media print {
+  @page {
+    margin: 16mm;
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 10px sans-serif; }
+  }
+  :root { color-scheme: light; }
+  .sidebar, .project-header, .document-choices { display: none; }
+  .frame, main { display: block; height: auto; padding: 0; overflow: visible; }
+  .page { max-width: none; }
+  .document { max-width: none; padding: 0; border: 0; font-size: 12px; }
+  /* Keep each task whole, and each heading with what follows it. */
+  tr, .document section > p { break-inside: avoid; }
+  .phase, h2 { break-after: avoid; }
+  .document .total { break-before: avoid; }
+}
