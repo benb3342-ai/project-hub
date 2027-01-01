@@ -20,7 +20,7 @@ const ICONS: [&str; 20] = [
     "warning", "swap", "pin", "wrench", "shield", "question", "bulb", "phone", "clock", "calendar", "document", "box",
     "truck", "person", "flask", "flag", "ring", "key", "server", "lock",
 ];
-const COLOURS: [&str; 8] = ["red", "amber", "green", "teal", "blue", "purple", "pink", "grey"];
+pub const COLOURS: [&str; 8] = ["red", "amber", "green", "teal", "blue", "purple", "pink", "grey"];
 const MOST_TYPES: i64 = 50;
 
 /// Columns that say how to draw a work item's type, for lists that cover several projects.
@@ -55,7 +55,7 @@ fn checked_name(name: &str) -> Result<String> {
 }
 
 /// Checks a word is one of ours.
-fn check_word(word: &str, allowed: &[&str], what: &str) -> Result<()> {
+pub fn check_word(word: &str, allowed: &[&str], what: &str) -> Result<()> {
     if allowed.contains(&word) { Ok(()) } else { Err(invalid(format!("That isn't {what} we recognise."))) }
 }
 

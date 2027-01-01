@@ -1,14 +1,16 @@
 // Project settings: details, members, board columns, labels and teams.
 
 import { useEffect, useState } from "react";
-import { type Category, type Named, type Role, api } from "./api";
+import { type Category, type Concern, type Named, type Role, api } from "./api";
+import { CONCERN_NAMES } from "./cards";
 import { OwnFields, WorkTypes } from "./customise";
 import { Repositories } from "./git";
 import { useProject } from "./project";
 import { Repeats } from "./repeats";
 import { Link } from "./router";
 import { Templates } from "./templates";
-import { ConfirmButton, Field, Form, Rename, textFrom } from "./ui";
+import { COLOURS } from "./type-icons";
+import { ConfirmButton, Field, Form, Rename, linesIn, textFrom } from "./ui";
 
 const CATEGORY_NAMES: Record<Category, string> = {
   backlog: "Backlog",
@@ -61,6 +63,7 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
         <WorkingHours />
         <Members />
         <Columns />
+        <CardColours />
         <WorkTypes />
         <OwnFields />
         <Teams />
@@ -170,6 +173,7 @@ function Columns() {
       <p className="muted">
         The category tells charts what a column means, so you can name columns however you like. Set a limit to be
         warned on the board when a column holds too much at once. Limits leave out epics and features, and never stop anyone moving work.
+        A definition of done reminds people what must be true before work leaves a column.
       </p>
       <ul className="settings-list">
         {project.states.map((state, index) => (
@@ -208,6 +212,21 @@ function Columns() {
               question={`Delete the ${state.name} column? It must be empty.`}
               onConfirm={() => attempt(() => api("DELETE", `/states/${state.id}`))}
             />
+            <details>
+              <summary>Definition of done{state.definition_of_done && ` (${linesIn(state.definition_of_done).length})`}</summary>
+              <textarea
+                key={state.definition_of_done}
+                aria-label={`Definition of done for ${state.name}`}
+                placeholder="One thing on each line, such as: Tested by someone else"
+                rows={4}
+                maxLength={2000}
+                defaultValue={state.definition_of_done}
+                onBlur={(event) => {
+                  const definition_of_done = linesIn(event.target.value).join("\n");
+                  if (definition_of_done !== state.definition_of_done) change(state.id, { definition_of_done });
+                }}
+              />
+            </details>
           </li>
         ))}
       </ul>
@@ -225,6 +244,45 @@ function Columns() {
           <Options names={CATEGORY_NAMES} />
         </select>
       </Form>
+    </section>
+  );
+}
+
+function CardColours() {
+  const { project, attempt } = useProject();
+  const { card_colours } = project;
+  return (
+    <section>
+      <h2>Card colours</h2>
+      <p className="muted">
+        Pick out unfinished cards on the board that need attention. Blocked means waiting for other work that isn't finished. A card with
+        more than one reason takes the first colour in this list.
+      </p>
+      <div className="card-colours">
+        {(Object.keys(CONCERN_NAMES) as Concern[]).map((concern) => (
+          <Field key={concern} label={CONCERN_NAMES[concern]}>
+            <span className="pair">
+              <span className={`swatch ${card_colours[concern] ? `colour-${card_colours[concern]}` : "no-colour"}`} />
+              <select
+                className="grow"
+                value={card_colours[concern] ?? ""}
+                onChange={(event) =>
+                  attempt(() =>
+                    api("PATCH", `/projects/${project.id}`, { card_colours: { [concern]: event.target.value || null } }),
+                  )
+                }
+              >
+                <option value="">No colour</option>
+                {COLOURS.map((colour) => (
+                  <option key={colour} value={colour}>
+                    {colour[0]!.toUpperCase() + colour.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </Field>
+        ))}
+      </div>
     </section>
   );
 }

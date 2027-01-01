@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { QuickAdd } from "./backlog";
 import { type Comment, type FieldValue, type FullItem, type ItemChanges, type OwnField, type Named, type Priority, api, messageOf } from "./api";
 import { type Start, assignableTo, fieldsFor, parentsFor, sprintsFor, startChanges, startsIn, typeChanges, typeOf, typesIn } from "./choices";
+import { Definition } from "./cards";
 import { Checklists } from "./checklists";
 import { CopyItem, MoveItem } from "./copy-and-move";
 import { FileList, attachTo } from "./files";
@@ -16,7 +17,7 @@ import { RepeatForm, describeRepetition } from "./repeats";
 import { Link, navigate, withItem } from "./router";
 import { TemplateForm } from "./templates";
 import { TextBox } from "./text-box";
-import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Popover, Problem, addressOf, describe, formatDate, formatTime, textFrom, today } from "./ui";
+import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Popover, Problem, addressOf, describe, formatDate, formatTime, linesIn, textFrom, today } from "./ui";
 import { detailsOf } from "./work-details";
 
 /** Descriptions people were part-way through when they closed the panel, by work item. */
@@ -103,6 +104,8 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
     );
   };
 
+  const state = project.states.find((option) => option.id === item.state_id);
+  const definition = linesIn(state?.definition_of_done ?? "");
   const children = items.filter((other) => other.parent_id === item.id);
   const types = typesIn(project);
   const type = typeOf(item, project);
@@ -233,6 +236,12 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
             </Property>
           ))}
         </div>
+        {definition.length > 0 && (
+          <div className="definition">
+            <strong>Before this leaves {state?.name}</strong>
+            <Definition lines={definition} />
+          </div>
+        )}
         {project.labels.length > 0 && (
           <div className="label-choices" role="group" aria-label="Labels">
             {project.labels.map((label) => {

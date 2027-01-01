@@ -16,7 +16,7 @@ import { PRIORITY_NAMES, Popover, PriorityIcon, formatDate, today } from "./ui";
 /** How many rows to draw at first, and to add each time, so that big projects stay quick. */
 const ROWS_AT_ONCE = 200;
 
-interface Surroundings {
+export interface Surroundings {
   project: Project;
   items: Item[];
   byId: Map<number, Item>;
@@ -25,7 +25,7 @@ interface Surroundings {
 
 type Save = (changes: ItemChanges) => void;
 
-interface Column {
+export interface Column {
   name: string;
   isNumber?: boolean;
   /** What to sort by. Rows with nothing here always go last. */
@@ -243,7 +243,7 @@ function ownColumn(field: OwnField): Column {
 }
 
 /** Every column a project can have, by the name that layouts remember it by. */
-const columnsOf = (project: Project): Record<string, Column> => ({
+export const columnsOf = (project: Project): Record<string, Column> => ({
   ...COLUMNS,
   ...Object.fromEntries(project.fields.map((field) => [`field:${field.id}`, ownColumn(field)])),
 });

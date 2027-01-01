@@ -190,7 +190,9 @@ impl Mover<'_> {
             params![to, before.category, before.state],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
+        // Work that stays in a column of the same name has been there as long as it was.
         if state.to_lowercase() != before.state.to_lowercase() {
+            db.execute(&format!("UPDATE items SET state_since = {} WHERE id = ?", db::NOW), [id])?;
             self.note(id, "state_id", Some(&before.state), Some(&state))?;
             self.say(format!("The status {} becomes {state}.", before.state));
         }

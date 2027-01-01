@@ -1,5 +1,7 @@
 //! Projects and their settings: members, board columns, labels and teams.
 
+use std::collections::BTreeMap;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use rusqlite::{Connection, params};
@@ -7,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::required_text;
+use super::types::{COLOURS, check_word};
 use crate::auth::{Role, User, require_role};
 use crate::calendar::WorkingWeek;
 use crate::error::{Result, conflict, internal, invalid, not_found};
@@ -21,6 +24,10 @@ const FIRST_STATES: [(&str, &str); 5] = [
     ("Cancelled", "cancelled"),
 ];
 const CATEGORIES: [&str; 5] = ["backlog", "todo", "in_progress", "done", "cancelled"];
+/// Why a card can have a colour.
+const CONCERNS: [&str; 3] = ["blocked", "overdue", "urgent"];
+/// How long a column's definition of done can be, in characters.
+const LONGEST_DEFINITION: usize = 2000;
 /// The highest limit a column can have.
 const MOST_WIP: i64 = 999;
 
@@ -39,6 +46,9 @@ pub struct ProjectChanges {
     /// Hours for each day of the week, Monday first.
     working_hours: Option<[f64; 7]>,
     is_safe_on: Option<bool>,
+    /// Colours to change, by the reason for them. Null leaves those cards plain.
+    #[serde(default)]
+    card_colours: BTreeMap<String, Option<String>>,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +70,8 @@ pub struct StateChanges {
     position: Option<usize>,
     /// How much work the column should hold, or 0 for no limit.
     wip_limit: Option<i64>,
+    /// What must be true before work leaves the column, one thing on each line.
+    definition_of_done: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -140,7 +152,7 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     let db = app.read();
     let mut project = db::row(
         &db,
-        "SELECT id, name, key, description, working_hours, is_safe_on FROM projects WHERE key = ?",
+        "SELECT id, name, key, description, working_hours, is_safe_on, card_colours FROM projects WHERE key = ?",
         [key.to_uppercase()],
     )?
     .ok_or_else(|| not_found("That project"))?;
@@ -154,6 +166,8 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     }
     let hours = project["working_hours"].as_str().unwrap_or_default();
     project["working_hours"] = serde_json::from_str(hours).map_err(internal)?;
+    let colours = project["card_colours"].as_str().unwrap_or_default();
+    project["card_colours"] = serde_json::from_str(colours).map_err(internal)?;
     project["role"] = json!(role.name());
     project["teams"] = json!(teams);
     let mut members = db::rows(
@@ -169,7 +183,7 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     project["members"] = json!(members);
     project["states"] = json!(db::rows(
         &db,
-        "SELECT id, name, category, wip_limit FROM states WHERE project_id = ? ORDER BY position",
+        "SELECT id, name, category, wip_limit, definition_of_done FROM states WHERE project_id = ? ORDER BY position",
         [id],
     )?);
     project["labels"] = json!(db::rows(
@@ -203,6 +217,18 @@ pub async fn update(
     if let Some(hours) = changes.working_hours {
         WorkingWeek::new(hours)?;
         db.execute("UPDATE projects SET working_hours = ? WHERE id = ?", params![json!(hours).to_string(), id])?;
+    }
+    for (concern, colour) in &changes.card_colours {
+        check_word(concern, &CONCERNS, "a reason to colour cards")?;
+        if let Some(colour) = colour {
+            check_word(colour, &COLOURS, "a colour")?;
+        }
+    }
+    for (concern, colour) in &changes.card_colours {
+        db.execute(
+            "UPDATE projects SET card_colours = json_set(card_colours, '$.' || ?, ?) WHERE id = ?",
+            params![concern, colour, id],
+        )?;
     }
     db.execute(
         "UPDATE projects SET name = coalesce(?, name), description = coalesce(?, description),
@@ -339,6 +365,13 @@ pub async fn update_state(
             return Err(invalid(format!("The limit must be from 1 to {MOST_WIP}, or 0 for no limit.")));
         }
         tx.execute("UPDATE states SET wip_limit = nullif(?, 0) WHERE id = ?", [limit, id])?;
+    }
+    if let Some(definition) = changes.definition_of_done {
+        let definition = definition.trim();
+        if definition.chars().count() > LONGEST_DEFINITION {
+            return Err(invalid(format!("Keep the definition of done under {LONGEST_DEFINITION} characters.")));
+        }
+        tx.execute("UPDATE states SET definition_of_done = ? WHERE id = ?", params![definition, id])?;
     }
     if let Some(position) = changes.position {
         let mut order = state_ids(&tx, project_id)?;
