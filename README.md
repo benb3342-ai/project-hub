@@ -20,13 +20,14 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Dashboard:** put the charts and lists that matter on one page for the whole project, such as key numbers, overdue work, a saved view, milestones or the running sprint's burndown.
 - **Flow:** a cumulative flow chart shows which column work is piling up in, and a chart of cycle and lead times shows how long work takes once started, and once asked for.
 - **Calendar:** see dated work and milestones a month at a time, and drag work to another day.
-- **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week, leaving out holidays and people's days off. Show the critical path, which is the work that decides when the plan ends. Save a baseline of the plan you agreed, and see what has slipped since.
+- **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week, leaving out holidays and people's days off. Show the critical path, which is the work that decides when the plan ends. Save a baseline of the plan you agreed, and see what has slipped since. Link work to a milestone to see what is left before it.
+- **Workload:** see who has too much or too little to do, week by week, counting holidays, days off and their work in other projects.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Add materials, travel and other costs, a contingency and a margin, and give tasks a best and worst case to see a range. Print an estimate or save it as a PDF, choosing whether the reader sees your rates and margin. Turn an approved estimate into work items and compare it with the time recorded.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
 - **Wiki:** pages with pictures, files, version history and links to work items. The editor has formatting buttons and a live preview, so nobody needs to know Markdown.
 - **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
-- **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity and retrospectives.
+- **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity, workload and retrospectives.
 - **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
 - **Backups:** everything in one file, made every night and restored with one command.
 - **Bin:** deleted work items, pages, comments and estimates can be restored for 30 days.
@@ -110,6 +111,7 @@ node tests/browser/sprint.mjs target/release/project-hub     # browser walkthrou
 node tests/browser/planning.mjs target/release/project-hub
 node tests/browser/tracking.mjs target/release/project-hub
 node tests/browser/costs.mjs target/release/project-hub
+node tests/browser/milestones.mjs target/release/project-hub
 node tests/browser/git.mjs target/release/project-hub
 node tests/browser/safe.mjs target/release/project-hub
 node tests/browser/inbox.mjs target/release/project-hub

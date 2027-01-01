@@ -1,18 +1,18 @@
 // What each kind of dashboard panel shows.
 
-import { type ReactNode, useEffect, useState } from "react";
-import type { Category, Item, Milestone, Panel, PanelKind, PanelSettings, Project, SavedView } from "./api";
-import { api, messageOf } from "./api";
+import type { ReactNode } from "react";
+import type { Category, Item, Panel, PanelKind, PanelSettings, Project, SavedView } from "./api";
 import { BurndownChart } from "./burndown";
 import { isLarge, typeKey, typesIn } from "./choices";
 import { addDays } from "./days";
 import { type FilterField, withoutDeletedFields } from "./filter-rules";
 import { useMatching } from "./filters";
 import { FlowChart } from "./flow";
+import { progressWords, useProgress } from "./milestones";
 import { ItemIcon, useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
 import { MEASURES, TimesChart } from "./times";
-import { PRIORITY_NAMES, Problem, formatDate, formatShortDate, localDay, today } from "./ui";
+import { PRIORITY_NAMES, formatDate, formatShortDate, localDay, today } from "./ui";
 import { TeamVelocity } from "./velocity";
 
 /** How much of a list to show. */
@@ -238,21 +238,9 @@ function Rows({ items, more }: { items: Item[]; more?: ReactNode }) {
 }
 
 function Milestones() {
-  const { project, items } = useProject();
-  const [milestones, setMilestones] = useState<Milestone[] | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  // `items` changes whenever the project reloads, which keeps this up to date too.
-  useEffect(() => {
-    let current = true;
-    api<{ milestones: Milestone[] }>("GET", `/projects/${project.id}/timeline`).then(
-      (loaded) => current && setMilestones(loaded.milestones),
-      (cause) => current && setProblem(messageOf(cause)),
-    );
-    return () => void (current = false);
-  }, [project.id, items]);
-
-  if (!milestones) return <Problem message={problem} />;
-  const coming = milestones.filter((milestone) => !milestone.is_reached).sort((a, b) => a.date.localeCompare(b.date));
+  const { project } = useProject();
+  const progress = useProgress();
+  const coming = project.milestones.filter((milestone) => !milestone.is_reached).sort((a, b) => a.date.localeCompare(b.date));
   if (coming.length === 0) return <p className="muted">There are no milestones to reach. Add some on the timeline or calendar.</p>;
   return (
     <>
@@ -261,6 +249,7 @@ function Milestones() {
           <li key={milestone.id} className="row">
             <span className="diamond" />
             <span className="title">{milestone.name}</span>
+            <span className="muted">{progressWords(progress(milestone))}</span>
             <span className={milestone.date < today() ? "overdue" : "muted"}>{formatDate(milestone.date)}</span>
           </li>
         ))}

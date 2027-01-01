@@ -6,7 +6,7 @@ import { ConfirmButton, Dialog, Field, Form, textFrom } from "./ui";
 
 export function MilestoneForm(props: { milestone: Milestone | null; onClose: () => void; onSaved: () => Promise<void> }) {
   const { milestone, onClose } = props;
-  const { project } = useProject();
+  const { project, refresh } = useProject();
   return (
     <Dialog title={milestone ? "Edit milestone" : "Add milestone"} onClose={onClose}>
       <Form
@@ -17,7 +17,8 @@ export function MilestoneForm(props: { milestone: Milestone | null; onClose: () 
           await (milestone
             ? api("PATCH", `/milestones/${milestone.id}`, fields)
             : api("POST", `/projects/${project.id}/milestones`, fields));
-          await props.onSaved();
+          // The project has its milestones too, and so does the work linked to them.
+          await Promise.all([props.onSaved(), refresh()]);
           onClose();
         }}
       >
@@ -34,10 +35,10 @@ export function MilestoneForm(props: { milestone: Milestone | null; onClose: () 
       {milestone && (
         <ConfirmButton
           label="Delete milestone"
-          question={`Delete ${milestone.name}?`}
+          question={`Delete ${milestone.name}? Work that is linked to it stays.`}
           onConfirm={async () => {
             await api("DELETE", `/milestones/${milestone.id}`);
-            await props.onSaved();
+            await Promise.all([props.onSaved(), refresh()]);
             onClose();
           }}
         />

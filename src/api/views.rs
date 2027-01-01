@@ -29,13 +29,14 @@ struct Rule {
 }
 
 /// What a rule can look at. A project's own fields are named "field:" and their id.
-const FIELDS: [&str; 13] = [
+const FIELDS: [&str; 14] = [
     "state",
     "type",
     "assignee",
     "priority",
     "label",
     "sprint",
+    "milestone",
     "team",
     "parent",
     "skill",

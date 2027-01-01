@@ -286,6 +286,7 @@ export interface Project extends ProjectSummary {
   /** The names of colours in type-icons.tsx. Null leaves those cards plain. */
   card_colours: Record<Concern, string | null>;
   intervals: Interval[];
+  milestones: Milestone[];
   holidays: Holiday[];
   views: SavedView[];
   /** The dashboard, in order. */
@@ -315,6 +316,8 @@ export interface Item {
   is_blocked: boolean;
   team_id: number;
   sprint_id: number | null;
+  /** The milestone it is needed for. */
+  milestone_id: number | null;
   parent_id: number | null;
   assignee_id: number | null;
   skill_id: number | null;
@@ -448,6 +451,20 @@ export interface Capacity {
   /** The percentage of each person's working week that their team has. */
   time_shares: { team_id: number; user_id: number; time_share: number }[];
   days_off: DaysOff[];
+}
+
+/** Each person's hours for the coming weeks. Every list of hours has one number for each week. */
+export interface Workload {
+  /** The Monday that each week starts on. */
+  weeks: string[];
+  people: {
+    user_id: number;
+    available: number[];
+    /** What their work in other projects needs. */
+    elsewhere: number[];
+    /** Their work in this project. `weeks` is null if it has no hours or no dates. */
+    items: { id: number; weeks: number[] | null }[];
+  }[];
 }
 
 export type RetroList = "good" | "bad" | "action";

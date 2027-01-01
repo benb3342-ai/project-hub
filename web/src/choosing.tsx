@@ -3,6 +3,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { type Item, type ItemChanges, type Named, type OwnField, type Priority, api } from "./api";
 import { assignableTo, parentsFor, sprintsFor, typeChanges, typesIn } from "./choices";
+import { milestonesFor } from "./milestones";
 import { useProject } from "./project";
 import { Dialog, Field, Form, PRIORITY_NAMES, textFrom } from "./ui";
 
@@ -76,12 +77,12 @@ function ChangeForm({ items, skills, onClose, onChanged }: { items: Item[]; skil
 
   async function save(data: FormData) {
     const changes: ItemChanges = {};
-    const id = (name: "state_id" | "assignee_id" | "team_id" | "sprint_id" | "parent_id" | "skill_id") => {
+    const id = (name: "state_id" | "assignee_id" | "team_id" | "sprint_id" | "milestone_id" | "parent_id" | "skill_id") => {
       const choice = data.get(name);
       // A choice that isn't on the form, or is switched off, is left alone.
       if (choice !== null && choice !== KEEP) Object.assign(changes, { [name]: choice === NONE ? null : Number(choice) });
     };
-    for (const name of ["state_id", "assignee_id", "team_id", "sprint_id", "parent_id", "skill_id"] as const) id(name);
+    for (const name of ["state_id", "assignee_id", "team_id", "sprint_id", "milestone_id", "parent_id", "skill_id"] as const) id(name);
     const priority = textFrom(data, "priority");
     if (priority !== KEEP) changes.priority = priority as Priority;
     const type = types.find((option) => option.key === data.get("type"));
@@ -157,6 +158,7 @@ function ChangeForm({ items, skills, onClose, onChanged }: { items: Item[]; skil
             </select>
           </Field>
           <Pick label="Sprint" name="sprint_id" none="Backlog" options={sprintsFor(project)} onChoose={setSprint} />
+          {project.milestones.length > 0 && <Pick label="Milestone" name="milestone_id" none="None" options={milestonesFor(project.milestones)} />}
           {project.teams.length > 1 && (
             // A sprint belongs to one team, so choosing a sprint settles this.
             <Pick label="Team" name="team_id" options={project.teams} disabled={hasSprint} hint={hasSprint ? "Goes with the sprint" : undefined} />

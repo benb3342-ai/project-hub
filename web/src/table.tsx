@@ -10,6 +10,7 @@ import { useFilters } from "./filters";
 import { ImportButton } from "./import";
 import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
+import { milestonesFor } from "./milestones";
 import { sprintName } from "./sprints";
 import { PRIORITY_NAMES, Popover, PriorityIcon, formatDate, today } from "./ui";
 
@@ -107,6 +108,14 @@ const COLUMNS = {
     },
     edit: (item, { project }, save) => (
       <IdCell value={item.sprint_id} options={sprintsFor(project, item)} none="Backlog" onSave={(id) => save({ sprint_id: id })} />
+    ),
+  },
+  milestone: {
+    name: "Milestone",
+    order: (item, { project }) => placeIn(project.milestones, item.milestone_id),
+    show: (item, { project }) => nameIn(project.milestones, item.milestone_id),
+    edit: (item, { project }, save) => (
+      <IdCell value={item.milestone_id} options={milestonesFor(project.milestones, item)} none="None" onSave={(id) => save({ milestone_id: id })} />
     ),
   },
   team: {

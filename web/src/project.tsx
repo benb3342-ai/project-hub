@@ -201,7 +201,7 @@ export function ProjectPage(props: {
       {tab === "sprints" && <Sprints screen={selected} sprintId={Number(detail) || null} />}
       {tab === "planning" && <Planning screen={selected} />}
       {tab === "calendar" && <Calendar selected={selected} />}
-      {tab === "timeline" && <Timeline />}
+      {tab === "timeline" && <Timeline screen={selected} />}
       {tab === "estimates" && value.canEdit && <Estimates selected={selected} isPrinting={detail === "print"} />}
       {tab === "wiki" && <Wiki selected={selected} />}
       {tab === "settings" && (selected === "bin" && value.canEdit ? <Bin /> : <Settings onChanged={props.onProjectChanged} />)}

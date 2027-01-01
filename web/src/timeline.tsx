@@ -5,9 +5,11 @@ import { BaselineMenu, ComparisonSummary, useComparison } from "./baselines";
 import { type Baseline, type Comparison, type CriticalPath, type Dependency, type Item, type Milestone, api, messageOf } from "./api";
 import { MONTH, addDays, dayNumber, fromNumber, weekday } from "./days";
 import { MilestoneForm } from "./milestone-form";
+import { MilestoneList } from "./milestones";
 import { ItemIcon, useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
 import { Problem, count, formatDate, formatShortDate, today } from "./ui";
+import { WorkloadScreen } from "./workload";
 import { holidayOn, hoursOn } from "./working-days";
 
 interface TimelineData {
@@ -48,7 +50,28 @@ function buildRows(items: Item[]): Row[] {
   return (childrenOf.get(null) ?? []).flatMap((item) => visit(item, 0));
 }
 
-export function Timeline() {
+/** The timeline itself, or another screen about when the work happens. */
+export function Timeline({ screen }: { screen: string }) {
+  const { project, canEdit } = useProject();
+  // Viewers may be from outside the team, so they don't see who is away or how busy people are.
+  if (!canEdit) return <Plan />;
+  const isWorkload = screen === "workload";
+  return (
+    <>
+      <nav className="tabs sprint-screens" aria-label="Timeline">
+        <Link href={`/p/${project.key}/timeline`} aria-current={isWorkload ? undefined : "page"}>
+          Timeline
+        </Link>
+        <Link href={`/p/${project.key}/timeline/workload`} aria-current={isWorkload ? "page" : undefined}>
+          Workload
+        </Link>
+      </nav>
+      {isWorkload ? <WorkloadScreen /> : <Plan />}
+    </>
+  );
+}
+
+function Plan() {
   const { project, items, canEdit, stateOf, attempt } = useProject();
   const [data, setData] = useState<TimelineData | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -120,6 +143,7 @@ export function Timeline() {
         />
       )}
       {baseline && comparison && <ComparisonSummary baseline={baseline} comparison={comparison} />}
+      <MilestoneList onEdit={setMilestone} />
       {canEdit && undated.length > 0 && <Undated items={undated} />}
       {milestone && (
         <MilestoneForm milestone={milestone === "new" ? null : milestone} onClose={() => setMilestone(null)} onSaved={reload} />
