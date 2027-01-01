@@ -10,6 +10,8 @@ import { ProjectPage } from "./project";
 import { Link, navigate, useLocation } from "./router";
 import { SearchButton } from "./search";
 import { SignIn } from "./sign-in";
+import { TimeReport } from "./time-report";
+import { Timesheet } from "./timesheet";
 import { Avatar, Dialog, Field, Form, Problem, textFrom } from "./ui";
 
 export function App() {
@@ -68,6 +70,9 @@ function SignedIn({ account }: { account: Account }) {
         <Link href="/inbox" aria-current={here("/inbox")}>
           Inbox {unread > 0 && <span className="count" aria-label={`${unread} unread`}>{unread}</span>}
         </Link>
+        <Link href="/time" aria-current={page === "time" ? "page" : undefined}>
+          Time
+        </Link>
         <h2>Projects</h2>
         {projects.map((project) => (
           <Link
@@ -101,10 +106,31 @@ function SignedIn({ account }: { account: Account }) {
           <ProjectPage key={projectKey} projectKey={projectKey} tab={tab} selected={selected} detail={detail} account={account} projects={projects} onProjectChanged={loadProjects} />
         )}
         {page === "inbox" && <Inbox unread={unread} />}
+        {page === "time" && <Time screen={projectKey} projects={projects} />}
         {page === "admin" && account.is_admin && <Admin account={account} />}
         {page === "account" && <AccountPage account={account} />}
       </main>
       {creating && <NewProject onClose={() => setCreating(false)} onCreated={loadProjects} />}
+    </div>
+  );
+}
+
+function Time({ screen, projects }: { screen: string; projects: ProjectSummary[] }) {
+  const isReport = screen === "reports";
+  return (
+    <div className="page">
+      <div className="toolbar">
+        <h1>Time</h1>
+        <nav className="tabs" aria-label="Time">
+          <Link href="/time" aria-current={isReport ? undefined : "page"}>
+            Your week
+          </Link>
+          <Link href="/time/reports" aria-current={isReport ? "page" : undefined}>
+            Reports
+          </Link>
+        </nav>
+      </div>
+      {isReport ? <TimeReport projects={projects} /> : <Timesheet projects={projects} />}
     </div>
   );
 }

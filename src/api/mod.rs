@@ -35,7 +35,9 @@ mod search;
 mod sprints;
 mod status_reports;
 mod templates;
+mod time_reports;
 mod timeline;
+mod timesheet;
 mod transfer;
 mod types;
 mod views;
@@ -159,7 +161,14 @@ pub fn router(app: App) -> Router {
         .route("/attachments/{id}", get(attachments::download).delete(attachments::delete))
         .route("/attachments/{id}/picture", get(attachments::picture))
         .route("/items/{id}/time", post(timeline::record_time))
+        .route("/items/{id}/time/{day}", put(timesheet::set_hours))
         .route("/time/{id}", delete(timeline::delete_time))
+        // Each person's week, and time added up
+        .route("/timesheet", get(timesheet::get))
+        .route("/time-report", get(time_reports::get))
+        .route("/time-report/export", get(time_reports::export))
+        .route("/time-report/entries/export", get(time_reports::export_entries))
+        .route("/time-report/people", get(time_reports::people))
         // Timeline
         .route("/projects/{id}/timeline", get(timeline::get))
         .route("/projects/{id}/schedule", post(timeline::schedule))
