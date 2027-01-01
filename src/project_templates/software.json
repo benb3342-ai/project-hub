@@ -1,0 +1,37 @@
+{
+  "name": "Software team",
+  "description": "Columns with a review step, labels, a bug report, pages to start from, and rules that start and finish stories.",
+  "states": [
+    { "id": 1, "name": "Backlog", "category": "backlog" },
+    { "id": 2, "name": "To do", "category": "todo" },
+    { "id": 3, "name": "In progress", "category": "in_progress", "wip_limit": 5 },
+    { "id": 4, "name": "In review", "category": "in_progress", "definition_of_done": "Someone else has read the change\nIts tests pass" },
+    { "id": 5, "name": "Done", "category": "done" },
+    { "id": 6, "name": "Cancelled", "category": "cancelled" }
+  ],
+  "labels": [
+    { "id": 1, "name": "Security", "colour": "#c0392b" },
+    { "id": 2, "name": "Design", "colour": "#8e44ad" },
+    { "id": 3, "name": "Documentation", "colour": "#2980b9" },
+    { "id": 4, "name": "Tidying up", "colour": "#7f8c8d" }
+  ],
+  "templates": [
+    {
+      "name": "Bug report",
+      "details": {
+        "type": "bug",
+        "description": "## What happened\n\n\n## What should have happened\n\n\n## How to make it happen again\n\n1. \n",
+        "checklist": ["Make it happen again", "Write a test that fails", "Fix it"]
+      }
+    }
+  ],
+  "rules": [
+    { "name": "Start a story when work inside it starts", "event": "started_inside", "type": null, "changes": { "state_id": 3 } },
+    { "name": "Finish a story when everything inside it is finished", "event": "finished_inside", "type": "story", "changes": { "state_id": 5 } }
+  ],
+  "pages": [
+    { "id": 1, "title": "Start here", "body": "## What this project is for\n\nOne or two sentences for someone who is new.\n\n## Where things are\n\n- Code:\n- Test system:\n- Live system:\n\n## Who to ask\n\n" },
+    { "id": 2, "title": "How we work", "body": "## When work is ready to start\n\n- It says what is wanted, and why\n- It is small enough to finish in a few days\n\n## When work is done\n\n- Someone else has read the change\n- Its tests pass\n- The pages that describe it are up to date\n" },
+    { "id": 3, "title": "Decisions", "body": "Write down each decision that would be hard to change, so nobody has to work out the reasons again.\n\n| Date | Decision | Why |\n| --- | --- | --- |\n|  |  |  |\n" }
+  ]
+}

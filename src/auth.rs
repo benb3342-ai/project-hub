@@ -50,6 +50,17 @@ impl FromRequestParts<App> for User {
     }
 }
 
+/// Whoever is asking, for the few pages that also work without signing in.
+pub struct Visitor(pub Option<User>);
+
+impl FromRequestParts<App> for Visitor {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> std::result::Result<Self, Self::Rejection> {
+        Ok(Visitor(User::from_request_parts(parts, app).await.ok()))
+    }
+}
+
 /// What someone may do in a project. Each role includes the ones before it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Role {

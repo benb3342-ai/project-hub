@@ -107,6 +107,16 @@ pub fn change_values(
     Ok(is_changed)
 }
 
+/// A work item's own fields, in the form that `change_values` takes.
+pub fn values_of(db: &Connection, item_id: i64) -> Result<Map<String, Value>> {
+    let sql = "SELECT field_id, kind, value FROM field_values JOIN fields ON fields.id = field_id WHERE item_id = ?";
+    let values = db::rows(db, sql, [item_id])?.into_iter().map(|row| {
+        let value = if row["kind"] == "checkbox" { json!(true) } else { row["value"].clone() };
+        (row["field_id"].to_string(), value)
+    });
+    Ok(values.collect())
+}
+
 /// Checks a value that a template or repeating work will fill in later. It stays in the form it was given.
 pub fn check_value(db: &Connection, project_id: i64, id: &str, value: &Value) -> Result<Value> {
     let field = find(db, project_id, id)?;

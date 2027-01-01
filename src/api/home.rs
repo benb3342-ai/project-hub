@@ -39,8 +39,19 @@ pub async fn home(State(app): State<App>, user: User) -> Result<Json<Value>> {
          LIMIT 30",
         (user.id, user.is_admin),
     )?;
+    // Work that people have asked for, in projects where this person can accept it.
+    let requests = db::rows(
+        &db,
+        "SELECT projects.key, projects.name, count(*) AS waiting
+         FROM requests JOIN projects ON projects.id = project_id JOIN memberships USING (project_id)
+         WHERE status = 'waiting' AND memberships.user_id = ? AND role <> 'viewer'
+         GROUP BY projects.id ORDER BY projects.name COLLATE NOCASE",
+        [user.id],
+    )?;
     // Administrators need to know if backups have stopped working.
     let backup_problem = if user.is_admin { Some(nightly::settings(&db)?.problem) } else { None };
     let backup_problem = backup_problem.filter(|problem| !problem.is_empty());
-    Ok(Json(json!({ "assigned": assigned, "activity": activity, "backup_problem": backup_problem })))
+    Ok(Json(
+        json!({ "assigned": assigned, "activity": activity, "requests": requests, "backup_problem": backup_problem }),
+    ))
 }

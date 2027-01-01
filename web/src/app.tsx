@@ -4,17 +4,28 @@ import { useCallback, useEffect, useState } from "react";
 import { Account as AccountPage } from "./account";
 import { Admin } from "./admin";
 import { type Account, type ProjectSummary, api, messageOf } from "./api";
+import { AskForm, Asked } from "./ask";
 import { Home } from "./home";
 import { Inbox, useUnreadCount } from "./inbox";
+import { NewProject } from "./new-project";
 import { ProjectPage } from "./project";
-import { Link, navigate, useLocation } from "./router";
+import { Link, useLocation } from "./router";
 import { SearchButton } from "./search";
 import { SignIn } from "./sign-in";
 import { TimeReport } from "./time-report";
 import { Timesheet } from "./timesheet";
-import { Avatar, Dialog, Field, Form, Problem, textFrom } from "./ui";
+import { Avatar, Problem } from "./ui";
 
 export function App() {
+  const { path } = useLocation();
+  const [, page, token] = path.split("/");
+  // These two work without signing in.
+  if (page === "ask" && token) return <AskForm key={token} token={token} />;
+  if (page === "asked" && token) return <Asked key={token} token={token} />;
+  return <Everything />;
+}
+
+function Everything() {
   // undefined while we find out, null when nobody is signed in
   const [account, setAccount] = useState<Account | null | undefined>();
   const [problem, setProblem] = useState<string | null>(null);
@@ -132,53 +143,5 @@ function Time({ screen, projects }: { screen: string; projects: ProjectSummary[]
       </div>
       {isReport ? <TimeReport projects={projects} /> : <Timesheet projects={projects} />}
     </div>
-  );
-}
-
-function NewProject({ onClose, onCreated }: { onClose: () => void; onCreated: () => Promise<void> }) {
-  const [key, setKey] = useState("");
-  const [keyEdited, setKeyEdited] = useState(false);
-
-  /** Suggests initials for several words ("Office Move" gives OM), or the first letters of one. */
-  function suggestKey(name: string) {
-    if (keyEdited) return;
-    const words = name.toUpperCase().replace(/[^A-Z0-9 ]/g, "").split(" ").filter(Boolean);
-    setKey(words.length > 1 ? words.map((word) => word[0]).join("").slice(0, 10) : (words[0] ?? "").slice(0, 4));
-  }
-
-  async function create(data: FormData) {
-    const project = await api<{ key: string }>("POST", "/projects", {
-      name: textFrom(data, "name"),
-      key,
-      description: textFrom(data, "description"),
-    });
-    await onCreated();
-    onClose();
-    navigate(`/p/${project.key}/backlog`);
-  }
-
-  return (
-    <Dialog title="New project" onClose={onClose}>
-      <Form submit="Create project" onSubmit={create} onCancel={onClose}>
-        <Field label="Name">
-          <input name="name" required maxLength={100} autoFocus onChange={(event) => suggestKey(event.target.value)} />
-        </Field>
-        <Field label="Key" hint={`Starts every work item's number, such as ${key || "WEB"}-1. It can't be changed later.`}>
-          <input
-            required
-            minLength={2}
-            maxLength={10}
-            value={key}
-            onChange={(event) => {
-              setKey(event.target.value.toUpperCase());
-              setKeyEdited(true);
-            }}
-          />
-        </Field>
-        <Field label="Description (optional)">
-          <textarea name="description" rows={3} />
-        </Field>
-      </Form>
-    </Dialog>
   );
 }

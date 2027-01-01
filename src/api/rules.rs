@@ -19,6 +19,7 @@ const EVENTS: [&str; 4] = ["created", "moved", "started_inside", "finished_insid
 /// What a rule can change. `label_id` adds a label to the ones that are there.
 const CHANGES: [&str; 4] = ["state_id", "assignee_id", "priority", "label_id"];
 const MOST_RULES: i64 = 50;
+const ADD: &str = "INSERT INTO rules (project_id, name, event, state_id, type, changes) VALUES (?, ?, ?, ?, ?, ?)";
 
 #[derive(Deserialize)]
 pub struct Rule {
@@ -98,11 +99,22 @@ pub async fn create(
         return Err(invalid(format!("A project can have at most {MOST_RULES} rules.")));
     }
     let changes = checked(&db, project_id, &mut rule)?;
-    db.execute(
-        "INSERT INTO rules (project_id, name, event, state_id, type, changes) VALUES (?, ?, ?, ?, ?, ?)",
-        params![project_id, rule.name, rule.event, rule.state_id, rule.for_type, changes],
-    )?;
+    db.execute(ADD, params![project_id, rule.name, rule.event, rule.state_id, rule.for_type, changes])?;
     Ok(Json(json!({ "id": db.last_insert_rowid() })))
+}
+
+/// Adds a rule that is known to be right, from a template.
+pub fn insert(
+    db: &Connection,
+    project_id: i64,
+    name: Option<&str>,
+    event: Option<&str>,
+    state_id: Option<i64>,
+    for_type: Option<String>,
+    changes: &Value,
+) -> Result<()> {
+    db.execute(ADD, params![project_id, name, event, state_id, for_type, changes.to_string()])?;
+    Ok(())
 }
 
 /// Finds a rule, checks the person can change it, and returns its project.

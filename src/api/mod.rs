@@ -31,8 +31,10 @@ mod page_drafts;
 mod page_templates;
 mod pages;
 mod panels;
+mod project_templates;
 mod projects;
 pub mod repeats;
+mod requests;
 mod retrospectives;
 mod rules;
 mod safe;
@@ -101,6 +103,9 @@ pub fn router(app: App) -> Router {
         .route("/pages/{id}/follow", put(notifications::follow_page).delete(notifications::unfollow_page))
         // Projects
         .route("/projects", get(projects::list).post(projects::create))
+        .route("/project-templates", get(project_templates::list))
+        .route("/project-templates/{id}", delete(project_templates::delete))
+        .route("/projects/{id}/save-as-template", post(project_templates::create))
         // Reading a project uses its key (WEB); everything else uses its number.
         .route("/projects/{id}", get(projects::get_by_key).patch(projects::update))
         .route("/projects/{id}/members/{user_id}", put(projects::set_member).delete(projects::remove_member))
@@ -238,6 +243,14 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/bin", get(bin::list))
         .route("/bin/{kind}/{id}/restore", post(bin::restore))
         .route("/bin/{kind}/{id}", delete(bin::delete))
+        // Asking a project for work. The ones with a token work without signing in, if the project allows it.
+        .route("/projects/{id}/request-form", get(requests::get_form).put(requests::set_form))
+        .route("/projects/{id}/request-form/address", post(requests::change_address))
+        .route("/projects/{id}/requests", get(requests::list))
+        .route("/requests/{id}/accept", post(requests::accept))
+        .route("/requests/{id}/decline", post(requests::decline))
+        .route("/ask/{token}", get(requests::show).post(requests::ask))
+        .route("/asked/{token}", get(requests::progress))
         // Git
         .route("/git-servers", get(git::list_servers).post(git::create_server))
         .route("/git-servers/{id}", patch(git::update_server).delete(git::delete_server))

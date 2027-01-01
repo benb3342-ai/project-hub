@@ -980,3 +980,24 @@ progress::-moz-progress-bar { background: var(--green); }
 
 .scan { display: block; width: 220px; margin: 12px 0; border-radius: 8px; }
 .recovery-codes { display: grid; grid-template-columns: repeat(2, max-content); gap: 8px 32px; margin: 16px 0; font: 15px ui-monospace, monospace; }
+
+/* Asking for work */
+
+.ask { width: min(640px, calc(100vw - 32px)); margin: 6vh auto; }
+.ask .brand { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.ask .brand img { width: 24px; }
+.ask-who { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.ask .standing { font-size: 18px; font-weight: 600; color: var(--accent); }
+.ask .rows .title { flex: 1; }
+.tabs .count { margin-left: 6px; }
+.requests { display: grid; gap: 12px; max-width: 820px; margin: 12px 0 28px; }
+.requests > li { padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.requests h3 { margin: 0; }
+.requests p { margin: 4px 0 8px; }
+.requests dt { font-weight: 600; }
+.requests dd { margin: 0 0 8px; white-space: pre-wrap; }
+.question { margin-bottom: 8px; flex-wrap: nowrap; }
+.question label { white-space: nowrap; }
+.template-summary { padding: 10px 12px; background: var(--sunken); border-radius: 8px; }
+.template-summary p { margin: 0 0 6px; }
+.as-typed { white-space: pre-wrap; overflow-wrap: anywhere; }

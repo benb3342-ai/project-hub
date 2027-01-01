@@ -4,14 +4,15 @@ use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::{Path, State};
+use chrono::Utc;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::types::{COLOURS, check_word};
-use super::{moves, required_text, rules};
+use super::{moves, optional_date, project_templates, requests, required_text, rules};
 use crate::auth::{Role, User, require_role};
-use crate::calendar::WorkingDays;
+use crate::calendar::{WorkingDays, parse_date};
 use crate::error::{Result, conflict, internal, invalid, not_found};
 use crate::{App, db};
 
@@ -37,6 +38,11 @@ pub struct NewProject {
     key: String,
     #[serde(default)]
     description: String,
+    /// What to start with, from `project_templates::list`. Leave out for the usual columns and nothing else.
+    template: Option<String>,
+    /// The day to count a template's dates from. Leave out for today.
+    #[serde(default)]
+    starts_on: Value,
 }
 
 #[derive(Deserialize)]
@@ -137,15 +143,21 @@ pub async fn create(State(app): State<App>, user: User, Json(new): Json<NewProje
     )?;
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO memberships (project_id, user_id, role) VALUES (?, ?, 'admin')", [id, user.id])?;
-    for (position, (name, category)) in FIRST_STATES.iter().enumerate() {
-        tx.execute(
-            "INSERT INTO states (project_id, name, category, position) VALUES (?, ?, ?, ?)",
-            params![id, name, category, position as i64],
-        )?;
-    }
     tx.execute("INSERT INTO teams (project_id, name) VALUES (?, 'Main team')", [id])?;
     tx.execute("INSERT INTO team_members (team_id, user_id) VALUES (?, ?)", [tx.last_insert_rowid(), user.id])?;
     super::panels::add_first(&tx, id)?;
+    if let Some(template) = &new.template {
+        let starts_on = optional_date(&new.starts_on)?.as_deref().and_then(parse_date);
+        let contents = project_templates::find(&tx, template)?;
+        project_templates::fill(&tx, &user, id, &contents, starts_on.unwrap_or_else(|| Utc::now().date_naive()))?;
+    } else {
+        for (position, (name, category)) in FIRST_STATES.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO states (project_id, name, category, position) VALUES (?, ?, ?, ?)",
+                params![id, name, category, position as i64],
+            )?;
+        }
+    }
     tx.commit()?;
     Ok(Json(json!({ "id": id, "key": key })))
 }
@@ -212,6 +224,11 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     project["fields"] = json!(super::fields::fields_of(&db, id)?);
     project["templates"] = json!(super::templates::templates_of(&db, id)?);
     project["panels"] = json!(super::panels::panels_of(&db, id)?);
+    // Viewers can't see requests, which may say how to reach people.
+    let waiting = if role >= Role::Member { requests::count_waiting(&db, id)? } else { 0 };
+    project["requests_waiting"] = json!(waiting);
+    let has_form = "SELECT 1 FROM request_forms WHERE project_id = ?1 AND is_open UNION SELECT 1 FROM requests WHERE project_id = ?1";
+    project["has_requests"] = json!(role >= Role::Member && db::exists(&db, has_form, [id])?);
     project["views"] = json!(super::views::views_for(&db, &user, id)?);
     Ok(Json(project))
 }

@@ -6,6 +6,7 @@ import { CONCERN_NAMES } from "./cards";
 import { OwnFields, WorkTypes } from "./customise";
 import { Repositories } from "./git";
 import { ColumnLimits } from "./moves";
+import { SaveAsTemplate } from "./new-project";
 import { useProject } from "./project";
 import { Repeats } from "./repeats";
 import { Link } from "./router";
@@ -71,6 +72,13 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
         <WorkTypes />
         <OwnFields />
         <Teams />
+        <section>
+          <h2>Request form</h2>
+          <p className="muted">
+            Let people outside the project ask it for work. <Link href={`/p/${project.key}/requests/form`}>Set up the form</Link>
+          </p>
+        </section>
+        <SaveAsTemplate />
         <SafePlanning />
         <Repositories />
       </fieldset>
