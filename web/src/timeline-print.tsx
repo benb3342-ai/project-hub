@@ -375,7 +375,9 @@ async function savePicture(drawing: SVGSVGElement, name: string) {
   const sheet = document.createElement("canvas");
   [sheet.width, sheet.height] = [Math.round(width * scale), Math.round(height * scale)];
   sheet.getContext("2d")!.drawImage(image, 0, 0, sheet.width, sheet.height);
-  const file = await new Promise<Blob | null>((done) => sheet.toBlob(done, "image/png"));
-  if (!file) throw new Error("This browser couldn't make the picture. Print it instead.");
-  saveFile(file, name);
+  // `toBlob` would do this in one step, but Chrome sometimes never answers it.
+  const [, base64] = sheet.toDataURL("image/png").split(",");
+  if (!base64) throw new Error("This browser couldn't make the picture. Print it instead.");
+  const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+  saveFile(new Blob([bytes], { type: "image/png" }), name);
 }

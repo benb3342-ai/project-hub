@@ -24,15 +24,20 @@ import { ViewMenu } from "./views";
 /** The filters that are always there. The rest are under "More filters" until they're used. */
 const ALWAYS_SHOWN: FilterField[] = ["state", "type", "assignee", "priority", "team"];
 
-/** Returns the work items that pass some filters, and what the filters needed to know. */
-export function useMatching(filters: Filters) {
+/** What filters need to know. There are no skills until the server has answered. */
+export function useSurroundings(): Surroundings & { skills: Skill[] } {
   const { project, items, account } = useProject();
-  const { text } = filters;
   const [skills, setSkills] = useState<Skill[]>([]);
+  useEffect(() => void api<Skill[]>("GET", "/skills").then(setSkills, () => {}), []);
+  return { project, items, account, skills };
+}
+
+/** Returns the work items that pass some filters. */
+export function useMatching(filters: Filters, surroundings: Surroundings): Item[] {
+  const { project, items } = surroundings;
+  const { text } = filters;
   // The server searches descriptions too, which the lists here don't hold.
   const [found, setFound] = useState<Set<number> | null>(null);
-
-  useEffect(() => void api<Skill[]>("GET", "/skills").then(setSkills, () => {}), []);
 
   // `items` changes whenever the project reloads, so new work is searched too.
   useEffect(() => {
@@ -51,16 +56,16 @@ export function useMatching(filters: Filters) {
     };
   }, [text, project.id, items]);
 
-  const surroundings: Surroundings = { project, items, account, skills };
   const passes = itemFilter(filters, surroundings);
-  return { visible: items.filter((item) => (!found || found.has(item.id)) && passes(item)), surroundings };
+  return items.filter((item) => (!found || found.has(item.id)) && passes(item));
 }
 
 /** Returns the filter bar, the filters themselves, the work items that pass them, and the skills there are. */
 export function useFilters() {
   const { project, filters, setFilters } = useProject();
   const { text } = filters;
-  const { visible, surroundings } = useMatching(filters);
+  const surroundings = useSurroundings();
+  const visible = useMatching(filters, surroundings);
   const { skills } = surroundings;
   /** A filter chosen from "More filters" that has nothing picked yet. */
   const [added, setAdded] = useState<FilterField | null>(null);

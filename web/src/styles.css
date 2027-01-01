@@ -646,6 +646,27 @@ button.quoted:hover { color: var(--ink); }
 ::highlight(commented) { background-color: color-mix(in srgb, var(--amber) 28%, transparent); }
 ::highlight(chosen-words) { background-color: color-mix(in srgb, var(--amber) 60%, transparent); }
 .old-version { max-height: 50vh; overflow-y: auto; margin-bottom: 16px; }
+.page-changes { max-height: 55vh; overflow-y: auto; margin: 16px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; line-height: 1.6; overflow-wrap: anywhere; }
+.page-changes > div { min-height: 1.6em; padding-left: 10px; border-left: 3px solid transparent; white-space: pre-wrap; }
+.page-changes > .added { border-color: var(--green); }
+.page-changes > .removed { border-color: var(--danger); }
+.page-changes > .reworded { border-color: var(--amber); }
+.page-changes > .muted { margin: 6px 0; font-size: 12px; }
+:is(.page-changes, .new-title) ins { background: color-mix(in srgb, var(--green) 24%, transparent); text-decoration: none; }
+:is(.page-changes, .new-title) del { background: color-mix(in srgb, var(--danger) 20%, transparent); }
+.contents { margin: 12px 0; }
+.contents summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.contents li { margin: 6px 0; font-size: 13px; overflow-wrap: anywhere; }
+.contents a { color: var(--muted); text-decoration: none; }
+.contents a:hover { color: var(--accent); text-decoration: underline; }
+/* Beside the page where there is room, and in view while reading. */
+@media (min-width: 1520px) {
+  .contents { position: absolute; left: calc(100% + 24px); top: 0; bottom: 0; width: 210px; margin: 0; }
+  .contents details { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; }
+}
+.prose .work-list { margin: 12px 0; font-size: 14px; }
+.prose .work-list ul { padding: 0; list-style: none; }
+.prose .work-list a { text-decoration: none; }
 .format-help li { margin: 6px 0; }
 .prose { font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
 .prose h1 { font-size: 22px; margin: 28px 0 8px; }

@@ -5,6 +5,8 @@ import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Markdown, type PageSummary } from "./markdown";
 import { type PageComment, PageComments } from "./page-comments";
 import { PageEditor } from "./page-editor";
+import { PageChanges, type PageVersion } from "./page-changes";
+import { PageContents } from "./page-contents";
 import { PageStart, PageTemplateForm } from "./page-templates";
 import { PageTree } from "./page-tree";
 import { useProject } from "./project";
@@ -19,7 +21,7 @@ interface Page extends PageSummary {
   followers: Named[];
   comments: PageComment[];
   is_unread: boolean;
-  versions: { version: number; title: string; user_name: string; created_at: string }[];
+  versions: PageVersion[];
 }
 
 /** Pages people were part-way through editing when they went to another screen, by page. */
@@ -156,6 +158,8 @@ function PageView({ id, pages, moves, onChanged }: { id: number; pages: PageSumm
   const [draft, setDraft] = useState(drafts.get(id) ?? null);
   const editing = draft !== null;
   const [old, setOld] = useState<{ version: number; title: string; body: string } | null>(null);
+  /** The later of two versions being compared. */
+  const [compared, setCompared] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [isTemplating, setTemplating] = useState(false);
   const text = useRef<HTMLDivElement>(null);
@@ -241,7 +245,8 @@ function PageView({ id, pages, moves, onChanged }: { id: number; pages: PageSumm
       <p className="muted">
         Last changed by {page.updated_by_name}, {formatTime(page.updated_at)}
       </p>
-      <div ref={text}>{page.body ? <Markdown text={page.body} pages={pages} /> : <p className="muted">This page is empty.</p>}</div>
+      <PageContents text={text} body={page.body} />
+      <div ref={text}>{page.body ? <Markdown text={page.body} pages={pages} isPage /> : <p className="muted">This page is empty.</p>}</div>
       {page.attachments.length > 0 && (
         <>
           <h3>Files</h3>
@@ -268,15 +273,21 @@ function PageView({ id, pages, moves, onChanged }: { id: number; pages: PageSumm
               <button className="quiet" onClick={async () => setOld(await api("GET", `/pages/${id}/versions/${entry.version}`))}>
                 Version {entry.version}
               </button>{" "}
-              {entry.user_name} <time className="muted">{formatTime(entry.created_at)}</time>
+              {entry.user_name} <time className="muted">{formatTime(entry.created_at)}</time>{" "}
+              {entry.version > 1 && (
+                <button className="quiet" aria-label={`What changed in version ${entry.version}`} onClick={() => setCompared(entry.version)}>
+                  What changed
+                </button>
+              )}
             </li>
           ))}
         </ul>
       </details>
+      {compared && <PageChanges pageId={id} versions={page.versions} latest={compared} onClose={() => setCompared(null)} />}
       {old && (
         <Dialog title={`Version ${old.version}: ${old.title}`} onClose={() => setOld(null)}>
           <div className="old-version">
-            <Markdown text={old.body} pages={pages} />
+            <Markdown text={old.body} pages={pages} isPage />
           </div>
           {canEdit && old.version !== page.version ? (
             <Form

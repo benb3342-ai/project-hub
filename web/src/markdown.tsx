@@ -1,13 +1,15 @@
 // Shows Markdown, turning WEB-12 into a link to that work item, in any project, and [[Page title]] into a link to that page.
 // People mentioned with an @ stand out too, and pictures attached to work items and pages are shown.
 
-import ReactMarkdown from "react-markdown";
+import { type ReactNode, isValidElement } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Member } from "./api";
 import { mentionPattern } from "./mentions";
 import { useProject } from "./project";
 import { Link, withItem } from "./router";
 import { addressOf as addressOfItem } from "./ui";
+import { LiveWork } from "./work-list";
 
 export interface PageSummary {
   id: number;
@@ -93,7 +95,35 @@ function addLinks(projectKey: string, allKeys: string[], members: Member[], addr
   return () => visit;
 }
 
-export function Markdown({ text, pages }: { text: string; pages: PageSummary[] }) {
+/** How links and pictures are shown. Kept the same from one time to the next, so that nothing is drawn again needlessly. */
+const COMPONENTS: Components = {
+  a: ({ href = "", children }) =>
+    // The address is empty when it was unsafe, such as javascript:, and has been removed.
+    href === "" ? (
+      <>{children}</>
+    ) : href.startsWith("#") ? (
+      <a href={href}>{children}</a>
+    ) : href.startsWith("/") && !href.startsWith("/api/") ? (
+      <Link href={href}>{children}</Link>
+    ) : (
+      <a href={href} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    ),
+  img: ({ src, alt }) =>
+    typeof src === "string" && PICTURE.test(src) ? <img src={src} alt={alt || "Picture"} /> : <em>[picture: {alt || "no description"}]</em>,
+};
+
+/** Wiki pages can hold live lists of work too. */
+const PAGE_COMPONENTS: Components = {
+  ...COMPONENTS,
+  pre: ({ children }) => {
+    const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : {};
+    return code.className === "language-work" ? <LiveWork text={String(code.children)} /> : <pre>{children}</pre>;
+  },
+};
+
+export function Markdown({ text, pages, isPage }: { text: string; pages: PageSummary[]; isPage?: boolean }) {
   const { project, projects } = useProject();
   const keys = [project.key, ...projects.map((other) => other.key)];
   const addressOf = (title: string) => {
@@ -104,21 +134,7 @@ export function Markdown({ text, pages }: { text: string; pages: PageSummary[] }
     <div className="prose">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, addLinks(project.key, keys, project.members, addressOf) as never, linkPictures as never, keepLineBreaks as never]}
-        components={{
-          a: ({ href = "", children }) =>
-            // The address is empty when it was unsafe, such as javascript:, and has been removed.
-            href === "" ? (
-              <>{children}</>
-            ) : href.startsWith("/") && !href.startsWith("/api/") ? (
-              <Link href={href}>{children}</Link>
-            ) : (
-              <a href={href} target="_blank" rel="noreferrer">
-                {children}
-              </a>
-            ),
-          img: ({ src, alt }) =>
-            typeof src === "string" && PICTURE.test(src) ? <img src={src} alt={alt || "Picture"} /> : <em>[picture: {alt || "no description"}]</em>,
-        }}
+        components={isPage ? PAGE_COMPONENTS : COMPONENTS}
       >
         {text}
       </ReactMarkdown>

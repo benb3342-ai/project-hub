@@ -6,6 +6,7 @@ import { type Edit, type LineKind, changeLines, continueLine, emphasise, insertB
 import { Markdown, type PageSummary } from "./markdown";
 import { TextBox } from "./text-box";
 import { Dialog, Field, Form, textFrom } from "./ui";
+import { WorkListForm } from "./work-list";
 
 const TABLE = "| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |";
 
@@ -39,6 +40,7 @@ export function PageEditor({ text, pages, onChange, onAttach }: Props) {
   const preview = useRef<HTMLElement>(null);
   /** The words to start a new link with, while its address is being asked for. */
   const [linkWords, setLinkWords] = useState<string | null>(null);
+  const [isAddingWork, setAddingWork] = useState(false);
   // Only matters on narrow screens, which have no room for both.
   const [showing, setShowing] = useState<"write" | "preview">("write");
   // Lets typing carry on while a long page's preview catches up.
@@ -114,6 +116,9 @@ export function PageEditor({ text, pages, onChange, onAttach }: Props) {
       </select>
       {button("Table", (value, _, end) => insertBlock(value, end, end, TABLE, "Column 1"))}
       {button("Code", makeCode)}
+      <button type="button" title="A list of work items that keeps itself up to date" onClick={() => setAddingWork(true)}>
+        List of work
+      </button>
     </>
   );
 
@@ -141,8 +146,21 @@ export function PageEditor({ text, pages, onChange, onAttach }: Props) {
         onScroll={follow}
       />
       <section className="page-preview" aria-label="Preview" ref={preview} tabIndex={0} onClickCapture={openElsewhere}>
-        {previewed.trim() ? <PreviewText text={previewed} pages={pages} /> : <p className="muted">What you write shows here as it will look.</p>}
+        {previewed.trim() ? <PreviewText text={previewed} pages={pages} isPage /> : <p className="muted">What you write shows here as it will look.</p>}
       </section>
+      {isAddingWork &&
+        createPortal(
+          <div onSubmit={(event) => event.stopPropagation()}>
+            <WorkListForm
+              onClose={() => setAddingWork(false)}
+              onAdd={(block) => {
+                flushSync(() => setAddingWork(false));
+                change((value, _, end) => insertBlock(value, end, end, block, "```work"));
+              }}
+            />
+          </div>,
+          document.body,
+        )}
       {linkWords !== null &&
         // Kept outside the page's own form, because forms can't go inside each other.
         createPortal(
