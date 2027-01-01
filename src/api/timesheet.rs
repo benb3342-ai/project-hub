@@ -36,14 +36,14 @@ pub async fn get(State(app): State<App>, user: User, Query(week): Query<Week>) -
         &format!(
             "WITH mine AS (SELECT item_id, day FROM time_entries WHERE user_id = ?1 AND day BETWEEN ?5 AND ?4)
              SELECT items.id, projects.key || '-' || number AS key, title, type, {LOOK}, projects.name AS project_name,
-                    states.name AS state_name, coalesce(?2 OR role <> 'viewer', 0) AS is_open
+                    states.name AS state_name, coalesce(?2 OR role <> 'viewer', 0) AND archived_at IS NULL AS is_open
              FROM live_items AS items
              JOIN projects ON projects.id = items.project_id
              JOIN states ON states.id = state_id
              LEFT JOIN memberships ON memberships.project_id = projects.id AND memberships.user_id = ?1
              WHERE (?2 OR role IS NOT NULL) AND (
                  items.id IN (SELECT item_id FROM mine WHERE day >= ?3)
-                 OR ((?2 OR role <> 'viewer') AND (
+                 OR ((?2 OR role <> 'viewer') AND archived_at IS NULL AND (
                      (items.id IN (SELECT item_id FROM mine) AND category NOT IN ('done', 'cancelled'))
                      OR (assignee_id = ?1 AND category = 'in_progress' AND type NOT IN ('epic', 'feature')))))
              ORDER BY projects.name COLLATE NOCASE, projects.id, number"

@@ -268,6 +268,15 @@ export interface ProjectSummary extends Named {
   key: string;
   description: string;
   role: Role;
+  /** Whether it has been put away. It can be read, but nothing in it can change. */
+  is_archived: boolean;
+}
+
+/** A link on a project's overview. */
+export interface ProjectLink {
+  id: number;
+  title: string;
+  address: string;
 }
 
 /** What new work starts with. Anything can be left out. */
@@ -375,6 +384,7 @@ export interface Project extends ProjectSummary {
   types: WorkType[];
   fields: OwnField[];
   templates: TemplateSummary[];
+  links: ProjectLink[];
   requests_waiting: number;
   /** Whether to show the screen for requests: the form is open, or someone has used it. */
   has_requests: boolean;

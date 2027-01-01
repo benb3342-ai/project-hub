@@ -11,12 +11,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 use super::attachments::{self, Holder};
-use super::{items, sprints};
+use super::{items, put_away, sprints};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, forbidden, not_found};
 use crate::{App, db};
 
-const DAYS_TO_KEEP: i64 = 30;
+pub const DAYS_TO_KEEP: i64 = 30;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -241,6 +241,7 @@ pub fn empty(app: &App) -> Result<()> {
                 stored_names.extend(delete_for_good(&tx, kind, id)?);
             }
         }
+        stored_names.extend(put_away::delete_old(&tx, DAYS_TO_KEEP)?);
         tx.commit()?;
     }
     attachments::remove_files(app, &stored_names);

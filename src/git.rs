@@ -314,9 +314,12 @@ pub async fn keep_checking(app: App) {
 
 fn due(db: &Connection) -> rusqlite::Result<Vec<i64>> {
     // Allow half a minute, so a check that took a few seconds doesn't push the next one back.
-    db.prepare("SELECT id FROM repositories WHERE checked_at IS NULL OR unixepoch('now') - unixepoch(checked_at) >= ?")?
-        .query_map([MINUTES_BETWEEN_CHECKS * 60 - 30], |row| row.get(0))?
-        .collect()
+    db.prepare(
+        "SELECT id FROM repositories WHERE (checked_at IS NULL OR unixepoch('now') - unixepoch(checked_at) >= ?)
+           AND project_id IN (SELECT id FROM projects WHERE archived_at IS NULL AND deleted_at IS NULL)",
+    )?
+    .query_map([MINUTES_BETWEEN_CHECKS * 60 - 30], |row| row.get(0))?
+    .collect()
 }
 
 /// Looks for news from one repository, and notes any problem beside it for people to see.

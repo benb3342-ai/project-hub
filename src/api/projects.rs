@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::types::{COLOURS, check_word};
-use super::{moves, optional_date, project_templates, requests, required_text, rules};
+use super::{moves, optional_date, overview, project_templates, requests, required_text, rules};
 use crate::auth::{Role, User, require_role};
 use crate::calendar::{WorkingDays, parse_date};
 use crate::error::{Result, conflict, internal, invalid, not_found};
@@ -116,10 +116,10 @@ fn ids(db: &Connection, sql: &str, owner: Option<i64>) -> Result<Vec<i64>> {
 pub async fn list(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
     Ok(Json(db::rows(
         &app.read(),
-        "SELECT id, name, key, description,
+        "SELECT id, name, key, description, archived_at IS NOT NULL AS is_archived,
                 iif(?2, 'admin', (SELECT role FROM memberships WHERE project_id = projects.id AND user_id = ?1)) AS role
          FROM projects
-         WHERE ?2 OR id IN (SELECT project_id FROM memberships WHERE user_id = ?1)
+         WHERE deleted_at IS NULL AND (?2 OR id IN (SELECT project_id FROM memberships WHERE user_id = ?1))
          ORDER BY name COLLATE NOCASE",
         (user.id, user.is_admin),
     )?))
@@ -135,7 +135,7 @@ pub async fn create(State(app): State<App>, user: User, Json(new): Json<NewProje
     let mut db = app.db();
     let tx = db.transaction()?;
     if db::exists(&tx, "SELECT 1 FROM projects WHERE key = ?", [&key])? {
-        return Err(conflict("Another project already uses that key."));
+        return Err(conflict("Another project already uses that key. It may have been deleted in the last 30 days."));
     }
     tx.execute(
         &format!("INSERT INTO projects (name, key, description, created_at) VALUES (?, ?, ?, {})", db::NOW),
@@ -167,7 +167,8 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     let db = app.read();
     let mut project = db::row(
         &db,
-        "SELECT id, name, key, description, working_hours, is_safe_on, card_colours FROM projects WHERE key = ?",
+        "SELECT id, name, key, description, working_hours, is_safe_on, card_colours, archived_at IS NOT NULL AS is_archived
+         FROM projects WHERE key = ?",
         [key.to_uppercase()],
     )?
     .ok_or_else(|| not_found("That project"))?;
@@ -229,6 +230,7 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     project["requests_waiting"] = json!(waiting);
     let has_form = "SELECT 1 FROM request_forms WHERE project_id = ?1 AND is_open UNION SELECT 1 FROM requests WHERE project_id = ?1";
     project["has_requests"] = json!(role >= Role::Member && db::exists(&db, has_form, [id])?);
+    project["links"] = json!(overview::links_of(&db, id)?);
     project["views"] = json!(super::views::views_for(&db, &user, id)?);
     Ok(Json(project))
 }
