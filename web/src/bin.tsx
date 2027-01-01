@@ -8,14 +8,14 @@ import { TYPE_NAMES } from "./type-icons";
 import { ConfirmButton, Problem, formatDate, formatTime } from "./ui";
 
 interface Deleted {
-  kind: "item" | "page" | "comment" | "estimate";
+  kind: "item" | "page" | "comment" | "page_comment" | "estimate";
   id: number;
   /** For a comment, the start of what it says. */
   title: string;
   type: ItemType | null;
   /** Set for one of the project's own types. */
   type_name: string | null;
-  /** The work item's number, or the number of the one a comment is on. */
+  /** The work item's number. For a comment, the number of the work item or the title of the page it is on. */
   key: string | null;
   deleted_by_name: string | null;
   deleted_at: string;
@@ -24,7 +24,7 @@ interface Deleted {
 
 function kindOf({ kind, type, type_name, key }: Deleted): string {
   if (kind === "item") return type_name ?? TYPE_NAMES[type!];
-  return { page: "Wiki page", comment: `Comment on ${key}`, estimate: "Estimate" }[kind];
+  return { page: "Wiki page", comment: `Comment on ${key}`, page_comment: `Comment on ${key}`, estimate: "Estimate" }[kind];
 }
 
 export function Bin() {
@@ -97,5 +97,5 @@ export function Bin() {
 
 function nameOf({ kind, key, title }: Deleted): string {
   if (kind === "item") return key!;
-  return kind === "comment" ? `the comment on ${key}` : title;
+  return kind === "comment" || kind === "page_comment" ? `the comment on ${key}` : title;
 }

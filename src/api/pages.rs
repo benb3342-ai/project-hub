@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::attachments::{self, Holder};
 use super::bin::{self, Kind};
 use super::notifications::has_unread;
+use super::page_comments;
 use super::required_text;
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, conflict, invalid, not_found};
@@ -16,7 +17,7 @@ use crate::mentions::mentioned_numbers;
 use crate::notifications::{self, Subject};
 use crate::{App, db};
 
-const MAX_BODY: usize = 1_000_000;
+pub const MAX_BODY: usize = 1_000_000;
 
 pub fn project_of_page(db: &Connection, id: i64) -> Result<i64> {
     db::value(db, "SELECT project_id FROM live_pages WHERE id = ?", [id])?.ok_or_else(|| not_found("That page"))
@@ -43,7 +44,7 @@ pub async fn list(
                 (SELECT id FROM live_pages AS parents WHERE parents.id = pages.parent_id) AS parent_id
          FROM live_pages AS pages
          WHERE project_id = ?1 AND (?2 = '' OR instr(lower(title), lower(?2)) OR instr(lower(body), lower(?2)))
-         ORDER BY title COLLATE NOCASE, id",
+         ORDER BY position, title COLLATE NOCASE, id",
         params![project_id, search.q.trim()],
     )?))
 }
@@ -72,6 +73,7 @@ pub async fn create(
     )?;
     let id = tx.last_insert_rowid();
     set_parent(&tx, project_id, id, new.parent_id)?;
+    place(&tx, project_id, id, new.parent_id, None)?;
     save(&tx, &user, id, 1, &title, "", &new.body)?;
     tx.commit()?;
     Ok(Json(json!({ "id": id })))
@@ -95,6 +97,7 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
         [id],
     )?);
     page["attachments"] = json!(attachments::list(&db, Holder::Page(id))?);
+    page["comments"] = json!(page_comments::list(&db, id)?);
     page["followers"] = json!(notifications::followers(&db, Subject::Page(id))?);
     page["is_unread"] = json!(has_unread(&db, &user, Subject::Page(id))?);
     Ok(Json(page))
@@ -144,13 +147,59 @@ pub async fn update(
             "Someone else changed this page while you were editing. Copy your text, then reload the page to see theirs.",
         ));
     }
-    set_parent(&tx, project_id, id, changes.parent_id)?;
+    if set_parent(&tx, project_id, id, changes.parent_id)? {
+        place(&tx, project_id, id, changes.parent_id, None)?;
+    }
     // Moving a page isn't a new version of what it says.
     if title != old_title || changes.body != old_body {
         save(&tx, &user, id, version + 1, &title, &old_body, &changes.body)?;
     }
     tx.commit()?;
     Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+pub struct Move {
+    parent_id: Option<i64>,
+    /// The page to go in front of, or null to go last.
+    before_id: Option<i64>,
+}
+
+/// Puts a page somewhere else in the tree. Nobody is told, because what it says hasn't changed.
+pub async fn move_page(
+    State(app): State<App>,
+    user: User,
+    Path(id): Path<i64>,
+    Json(to): Json<Move>,
+) -> Result<Json<Value>> {
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let project_id = project_of_page(&tx, id)?;
+    require_role(&tx, &user, project_id, Role::Member)?;
+    set_parent(&tx, project_id, id, to.parent_id)?;
+    place(&tx, project_id, id, to.parent_id, to.before_id)?;
+    tx.commit()?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Puts a page in front of another under the same parent, or last, and numbers them all again.
+fn place(db: &Connection, project_id: i64, id: i64, parent_id: Option<i64>, before_id: Option<i64>) -> Result<()> {
+    // The same pages that `list` shows there, which at the top includes those whose parent is in the bin.
+    let mut order: Vec<i64> = db
+        .prepare(
+            "SELECT id FROM live_pages AS pages WHERE project_id = ?1 AND id <> ?2
+               AND (SELECT id FROM live_pages AS parents WHERE parents.id = pages.parent_id) IS ?3
+             ORDER BY position, title COLLATE NOCASE, id",
+        )?
+        .query_map(params![project_id, id, parent_id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let index = before_id.and_then(|before| order.iter().position(|other| *other == before)).unwrap_or(order.len());
+    order.insert(index, id);
+    let mut number = db.prepare("UPDATE pages SET position = ? WHERE id = ?")?;
+    for (position, page) in order.iter().enumerate() {
+        number.execute(params![position as i64 + 1, page])?;
+    }
+    Ok(())
 }
 
 /// Moves a page to the bin. Pages underneath show at the top level unless it is restored.
@@ -196,7 +245,8 @@ fn save(db: &Connection, user: &User, id: i64, version: i64, title: &str, old_bo
     notifications::page_changed(db, id, user.id, told)
 }
 
-fn set_parent(db: &Connection, project_id: i64, id: i64, parent_id: Option<i64>) -> Result<()> {
+/// Puts a page under another, or at the top. Returns whether that moved it.
+fn set_parent(db: &Connection, project_id: i64, id: i64, parent_id: Option<i64>) -> Result<bool> {
     if let Some(parent_id) = parent_id {
         if !db::exists(db, "SELECT 1 FROM live_pages WHERE id = ? AND project_id = ?", [parent_id, project_id])? {
             return Err(invalid("That parent page isn't in this project."));
@@ -214,10 +264,10 @@ fn set_parent(db: &Connection, project_id: i64, id: i64, parent_id: Option<i64>)
         }
     }
     // A page whose parent is in the bin looks as if it has none. Saving it shouldn't lose its place.
-    db.execute(
-        "UPDATE pages SET parent_id = ?1 WHERE id = ?2
+    let moved = db.execute(
+        "UPDATE pages SET parent_id = ?1 WHERE id = ?2 AND parent_id IS NOT ?1
            AND (?1 IS NOT NULL OR parent_id IN (SELECT id FROM live_pages))",
         params![parent_id, id],
     )?;
-    Ok(())
+    Ok(moved > 0)
 }

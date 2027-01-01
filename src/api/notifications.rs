@@ -26,6 +26,7 @@ const VISIBLE: &str = "
     JOIN projects ON projects.id = coalesce(items.project_id, pages.project_id)
     WHERE notifications.user_id = ?1
       AND (comment_id IS NULL OR comment_id IN (SELECT id FROM live_comments))
+      AND (page_comment_id IS NULL OR page_comment_id IN (SELECT id FROM live_page_comments))
       AND (?2 OR projects.id IN (SELECT project_id FROM memberships WHERE memberships.user_id = ?1))";
 
 #[derive(Deserialize)]
@@ -45,7 +46,8 @@ pub async fn list(State(app): State<App>, user: User, Query(filter): Query<Filte
                 (SELECT field FROM activity WHERE id = activity_id) AS field,
                 (SELECT old_value FROM activity WHERE id = activity_id) AS old_value,
                 (SELECT new_value FROM activity WHERE id = activity_id) AS new_value,
-                (SELECT substr(body, 1, 300) FROM comments WHERE id = comment_id) AS comment
+                coalesce((SELECT substr(body, 1, 300) FROM comments WHERE id = comment_id),
+                         (SELECT substr(body, 1, 300) FROM page_comments WHERE id = page_comment_id)) AS comment
          {VISIBLE} AND (NOT ?3 OR NOT is_read)
          ORDER BY notifications.id DESC LIMIT ?4"
     );

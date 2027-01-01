@@ -786,7 +786,7 @@ pub async fn add_comment(
         params![item_id, user.id, body],
     )?;
     let id = tx.last_insert_rowid();
-    notifications::commented(&tx, item_id, user.id, id, &body)?;
+    notifications::commented(&tx, Subject::Item(item_id), user.id, id, &body)?;
     tx.commit()?;
     Ok(Json(json!({ "id": id })))
 }

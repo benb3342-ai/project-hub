@@ -10,6 +10,7 @@ interface Found {
   items: (TypeLook & { key: string; title: string; text: string; state_name: string; project_name: string })[];
   pages: { id: number; title: string; text: string; project_key: string; project_name: string }[];
   comments: (TypeLook & { id: number; text: string; created_at: string; user_name: string; key: string; title: string; project_name: string })[];
+  page_comments: { id: number; text: string; created_at: string; user_name: string; title: string; page_id: number; project_key: string; project_name: string }[];
   /** Whether there was more of anything than is shown. */
   has_more: boolean;
 }
@@ -82,6 +83,17 @@ function groupsOf(found: Found): { title: string; results: Result[] }[] {
         href: addressOf(comment.key),
         icon: <TypeIcon {...comment} />,
         itemKey: comment.key,
+        title: comment.title,
+        note: `${comment.user_name}, ${formatTime(comment.created_at)} · ${comment.project_name}`,
+        text: comment.text,
+      })),
+    },
+    {
+      title: "Comments on wiki pages",
+      results: found.page_comments.map((comment) => ({
+        id: `page-comment-${comment.id}`,
+        href: `/p/${comment.project_key}/wiki/${comment.page_id}`,
+        icon: null,
         title: comment.title,
         note: `${comment.user_name}, ${formatTime(comment.created_at)} · ${comment.project_name}`,
         text: comment.text,

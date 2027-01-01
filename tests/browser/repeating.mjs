@@ -99,7 +99,7 @@ await walkthrough("repeating", 18100, async ({ page, address, picture }) => {
   await dialog.getByLabel("Every").fill("2");
   await dialog.getByRole("button", { name: "Save" }).click();
   await page.getByText("Every 2 days. Next on").waitFor();
-  await page.getByRole("heading", { name: "Templates" }).scrollIntoViewIfNeeded();
+  await page.getByRole("heading", { name: "Templates", exact: true }).scrollIntoViewIfNeeded();
   await picture("settings");
   await page.goto(`${address}/inbox`);
   await page.getByRole("button", { name: "All", exact: true }).click();

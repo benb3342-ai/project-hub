@@ -23,11 +23,12 @@ pub enum Kind {
     Item,
     Page,
     Comment,
+    PageComment,
     Estimate,
 }
 
 impl Kind {
-    const ALL: [Kind; 4] = [Kind::Item, Kind::Page, Kind::Comment, Kind::Estimate];
+    const ALL: [Kind; 5] = [Kind::Item, Kind::Page, Kind::Comment, Kind::PageComment, Kind::Estimate];
 
     fn parse(name: &str) -> Result<Kind> {
         Kind::ALL.into_iter().find(|kind| kind.name() == name).ok_or_else(|| not_found("That kind of thing"))
@@ -38,6 +39,7 @@ impl Kind {
             Kind::Item => "item",
             Kind::Page => "page",
             Kind::Comment => "comment",
+            Kind::PageComment => "page_comment",
             Kind::Estimate => "estimate",
         }
     }
@@ -47,6 +49,7 @@ impl Kind {
             Kind::Item => "items",
             Kind::Page => "pages",
             Kind::Comment => "comments",
+            Kind::PageComment => "page_comments",
             Kind::Estimate => "estimates",
         }
     }
@@ -56,7 +59,7 @@ impl Kind {
         match self {
             Kind::Item => Some(Holder::Item(id)),
             Kind::Page => Some(Holder::Page(id)),
-            Kind::Comment | Kind::Estimate => None,
+            Kind::Comment | Kind::PageComment | Kind::Estimate => None,
         }
     }
 }
@@ -78,6 +81,10 @@ fn open(db: &Connection, user: &User, kind: Kind, id: i64) -> Result<i64> {
         Kind::Comment => {
             "SELECT project_id, user_id FROM comments JOIN live_items ON live_items.id = item_id
              WHERE comments.id = ? AND comments.deleted_at IS NOT NULL"
+        }
+        Kind::PageComment => {
+            "SELECT project_id, user_id FROM page_comments JOIN live_pages ON live_pages.id = page_id
+             WHERE page_comments.id = ? AND page_comments.deleted_at IS NOT NULL"
         }
         _ => &format!("SELECT project_id, NULL FROM {} WHERE id = ? AND deleted_at IS NOT NULL", kind.table()),
     };
@@ -110,6 +117,11 @@ pub async fn list(State(app): State<App>, user: User, Path(project_id): Path<i64
                     comments.deleted_at, project_id, user_id
              FROM comments JOIN live_items AS items ON items.id = item_id JOIN projects ON projects.id = project_id
              UNION ALL
+             -- For these, the key is the title of the page.
+             SELECT 'page_comment', page_comments.id, substr(page_comments.body, 1, 200), NULL, NULL, title,
+                    page_comments.deleted_by, page_comments.deleted_at, project_id, user_id
+             FROM page_comments JOIN live_pages AS pages ON pages.id = page_id
+             UNION ALL
              SELECT 'estimate', id, name, NULL, NULL, NULL, deleted_by, deleted_at, project_id, NULL FROM estimates
          ) AS bin LEFT JOIN users ON users.id = bin.deleted_by
          WHERE bin.deleted_at IS NOT NULL AND project_id = ?1 AND (?2 OR author_id = ?3)
@@ -131,7 +143,7 @@ pub async fn restore(State(app): State<App>, user: User, Path((kind, id)): Path<
             sprints::snapshot_active(&tx, project_id)?;
         }
         Kind::Page => fit_page_back_in(&tx, id)?,
-        Kind::Comment | Kind::Estimate => {}
+        Kind::Comment | Kind::PageComment | Kind::Estimate => {}
     }
     tx.commit()?;
     Ok(Json(json!({ "ok": true })))

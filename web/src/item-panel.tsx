@@ -480,7 +480,8 @@ function Description(props: {
   );
 }
 
-function CommentView(props: {
+/** A comment on a work item or a wiki page. */
+export function CommentView(props: {
   comment: Comment;
   canChange: boolean;
   canDelete: boolean;
