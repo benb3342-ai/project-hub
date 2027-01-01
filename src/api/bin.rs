@@ -107,7 +107,7 @@ pub async fn list(State(app): State<App>, user: User, Path(project_id): Path<i64
                 date(bin.deleted_at, ?4 || ' days') AS kept_until
          FROM (
              SELECT 'item' AS kind, items.id, title, type,
-                    (SELECT name FROM work_types WHERE id = work_type_id) AS type_name, key || '-' || number AS key, deleted_by, deleted_at,
+                    (SELECT name FROM work_types WHERE id = work_type_id) AS type_name, key || '-' || number AS key, items.deleted_by, items.deleted_at,
                     project_id, NULL AS author_id
              FROM items JOIN projects ON projects.id = project_id
              UNION ALL
