@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { api, messageOf } from "./api";
-import type { Estimate, Line } from "./estimates";
+import { Breakdown, COST_KINDS, quantityOf } from "./estimate-costs";
+import { type Estimate, type Line, rangeOf } from "./estimates";
 import { useProject } from "./project";
 import { Link } from "./router";
 import { Problem, formatDate, today, useMoney } from "./ui";
@@ -14,15 +15,18 @@ const PARTS = {
   costs: "Cost of each task",
   rates: "Rates",
   skills: "Totals for each skill",
+  range: "Best and worst cases",
+  extras: "Contingency and margin",
 };
 
 type Shown = Record<keyof typeof PARTS, boolean>;
-const EVERYTHING: Shown = { basis: true, hours: true, costs: true, rates: true, skills: true };
+/** A customer shouldn't see the last two by accident, so they start off. */
+const FIRST: Shown = { basis: true, hours: true, costs: true, rates: true, skills: true, range: false, extras: false };
 const STORAGE_NAME = "estimate document";
 
 /** Starts with what the person chose last time on this browser. */
 function useShown() {
-  const [shown, setShown] = useState<Shown>(() => ({ ...EVERYTHING, ...JSON.parse(localStorage.getItem(STORAGE_NAME) ?? "{}") }));
+  const [shown, setShown] = useState<Shown>(() => ({ ...FIRST, ...JSON.parse(localStorage.getItem(STORAGE_NAME) ?? "{}") }));
   useEffect(() => localStorage.setItem(STORAGE_NAME, JSON.stringify(shown)), [shown]);
   return [shown, setShown] as const;
 }
@@ -30,19 +34,55 @@ function useShown() {
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 const sum = (lines: Line[], amount: (line: Line) => number | null) => lines.reduce((total, line) => total + (amount(line) ?? 0), 0);
 
+/** Spreads an amount over some prices in proportion, so that they still add up to it exactly. */
+function spread(prices: (number | null)[], total: number): (number | null)[] {
+  const before = prices.reduce<number>((sum, price) => sum + (price ?? 0), 0);
+  let [running, given] = [0, 0];
+  return prices.map((price) => {
+    if (price === null || before === 0) return price;
+    running += price;
+    const share = Math.round((running / before) * total) - given;
+    given += share;
+    return share;
+  });
+}
+
+/** The estimate with contingency and margin inside each price, rather than on lines of their own. */
+function withExtrasInside(estimate: Estimate): Estimate {
+  const prices = spread([...estimate.lines, ...estimate.costs].map((entry) => entry.cost), estimate.cost);
+  const before = estimate.labour_cost + estimate.other_cost;
+  const raise = (rate: number) => (before === 0 ? rate : Math.round((rate * estimate.cost) / before));
+  const lines = estimate.lines.map((line, index) => ({ ...line, cost: prices[index] ?? null, rate: line.rate === null ? null : raise(line.rate) }));
+  const costs = estimate.costs.map((cost, index) => ({ ...cost, cost: prices[lines.length + index] ?? 0, unit_cost: raise(cost.unit_cost) }));
+  const labour_cost = sum(lines, (line) => line.cost);
+  return {
+    ...estimate,
+    lines,
+    costs,
+    labour_cost,
+    other_cost: estimate.cost - labour_cost,
+    contingency: 0,
+    margin: 0,
+    by_skill: estimate.by_skill.map((total) => ({
+      ...total,
+      cost: sum(lines.filter((line) => (line.skill_name ?? "No skill chosen") === total.name), (line) => line.cost),
+    })),
+  };
+}
+
 export function EstimateDocument({ id }: { id: number }) {
   const { project, account } = useProject();
   const money = useMoney();
-  const [estimate, setEstimate] = useState<Estimate | null>(null);
+  const [loaded, setLoaded] = useState<Estimate | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [shown, setShown] = useShown();
   const [preparedFor, setPreparedFor] = useState("");
   const [preparedBy, setPreparedBy] = useState(account.name);
 
-  useEffect(() => void api<Estimate>("GET", `/estimates/${id}`).then(setEstimate, (cause) => setProblem(messageOf(cause))), [id]);
+  useEffect(() => void api<Estimate>("GET", `/estimates/${id}`).then(setLoaded, (cause) => setProblem(messageOf(cause))), [id]);
 
   // Browsers suggest the page's title as the name of the PDF.
-  const name = estimate?.name;
+  const name = loaded?.name;
   useEffect(() => {
     if (!name) return;
     const before = document.title;
@@ -50,7 +90,13 @@ export function EstimateDocument({ id }: { id: number }) {
     return () => void (document.title = before);
   }, [name]);
 
-  if (!estimate) return <Problem message={problem} />;
+  if (!loaded) return <Problem message={problem} />;
+  const hasExtras = loaded.contingency > 0 || loaded.margin > 0;
+  const estimate = hasExtras && !shown.extras ? withExtrasInside(loaded) : loaded;
+  const { range } = estimate;
+  // What each part of the document offers, apart from the parts that this estimate doesn't have.
+  const parts = (Object.keys(PARTS) as (keyof Shown)[]).filter((part) => (part === "range" ? range : part === "extras" ? hasExtras : true));
+  const hasBreakdown = estimate.costs.length > 0 || (hasExtras && shown.extras);
 
   const phases = [...Map.groupBy(estimate.lines, (line) => line.phase)];
   const hasPhases = phases.length > 1 || phases.some(([phase]) => phase);
@@ -77,7 +123,7 @@ export function EstimateDocument({ id }: { id: number }) {
         <fieldset>
           <legend>Show</legend>
           <div className="checks">
-            {(Object.keys(PARTS) as (keyof Shown)[]).map((part) => (
+            {parts.map((part) => (
               <label key={part}>
                 <input type="checkbox" checked={shown[part]} onChange={(event) => setShown({ ...shown, [part]: event.target.checked })} /> {PARTS[part]}
               </label>
@@ -85,6 +131,11 @@ export function EstimateDocument({ id }: { id: number }) {
           </div>
         </fieldset>
         {revealsRates && <p className="muted">With both hours and costs showing, a reader can still work out your rates.</p>}
+        {hasExtras && !shown.extras && (
+          <p className="muted">
+            The prices below are raised to include contingency and margin, so the reader can't see them. Tick “{PARTS.extras}” to show them separately.
+          </p>
+        )}
         <div className="buttons">
           <button className="primary" onClick={() => window.print()}>
             Print or save as PDF
@@ -124,6 +175,19 @@ export function EstimateDocument({ id }: { id: number }) {
               <dd>{number.format(estimate.days)}</dd>
             </div>
           )}
+          {range && shown.range && (
+            <div>
+              <dt>Best to worst case</dt>
+              <dd>
+                {money(range.best_cost)} to {money(range.worst_cost)}
+                {shown.hours && (
+                  <div className="muted">
+                    {number.format(range.best_hours)} to {number.format(range.worst_hours)} hours
+                  </div>
+                )}
+              </dd>
+            </div>
+          )}
         </dl>
         {estimate.lines_without_rate > 0 && (
           <p>
@@ -133,55 +197,98 @@ export function EstimateDocument({ id }: { id: number }) {
           </p>
         )}
 
-        <table className="lines">
-          <thead>
-            <tr>
-              <th>Task</th>
-              {shown.hours && <th>Skill</th>}
-              <th className="number">Quantity</th>
-              {shown.hours && <th className="number">Hours each</th>}
-              {shown.hours && <th className="number">Hours</th>}
-              {shown.rates && <th className="number">Rate</th>}
-              {(shown.costs || hasPhases) && <th className="number">Cost</th>}
-            </tr>
-          </thead>
-          {phases.map(([phase, lines]) => (
-            <tbody key={phase}>
-              {hasPhases && (
-                <tr className="phase">
-                  <th colSpan={shown.hours ? 4 : 2}>{phase || "Other tasks"}</th>
-                  {shown.hours && <td className="number">{number.format(sum(lines, (line) => line.hours))}</td>}
-                  {shown.rates && <td />}
-                  <td className="number">{money(sum(lines, (line) => line.cost))}</td>
-                </tr>
-              )}
-              {lines.map((line) => (
-                <tr key={line.id}>
-                  <td className="task">
-                    {line.task}
-                    {shown.basis && line.basis && <div className="muted">{line.basis}</div>}
-                  </td>
-                  {shown.hours && <td>{line.skill_name}</td>}
-                  <td className="number">{number.format(line.quantity)}</td>
-                  {shown.hours && <td className="number">{number.format(line.hours_each)}</td>}
-                  {shown.hours && <td className="number">{number.format(line.hours)}</td>}
-                  {shown.rates && <td className="number">{line.rate !== null && `${money(line.rate)} ${line.rate_type === "day" ? "a day" : "an hour"}`}</td>}
-                  {(shown.costs || hasPhases) && <td className="number">{line.cost === null ? "Not priced" : shown.costs && money(line.cost)}</td>}
-                </tr>
-              ))}
+        {estimate.lines.length > 0 && (
+          <table className="lines">
+            <thead>
+              <tr>
+                <th>Task</th>
+                {shown.hours && <th>Skill</th>}
+                <th className="number">Quantity</th>
+                {shown.hours && <th className="number">Hours each</th>}
+                {shown.hours && <th className="number">Hours</th>}
+                {shown.rates && <th className="number">Rate</th>}
+                {(shown.costs || hasPhases) && <th className="number">Cost</th>}
+              </tr>
+            </thead>
+            {phases.map(([phase, lines]) => (
+              <tbody key={phase}>
+                {hasPhases && (
+                  <tr className="phase">
+                    <th colSpan={shown.hours ? 4 : 2}>{phase || "Other tasks"}</th>
+                    {shown.hours && <td className="number">{number.format(sum(lines, (line) => line.hours))}</td>}
+                    {shown.rates && <td />}
+                    <td className="number">{money(sum(lines, (line) => line.cost))}</td>
+                  </tr>
+                )}
+                {lines.map((line) => (
+                  <tr key={line.id}>
+                    <td className="task">
+                      {line.task}
+                      {shown.basis && line.basis && <div className="muted">{line.basis}</div>}
+                    </td>
+                    {shown.hours && <td>{line.skill_name}</td>}
+                    <td className="number">{number.format(line.quantity)}</td>
+                    {shown.hours && (
+                      <td className="number">
+                        {number.format(line.hours_each)}
+                        {shown.range && rangeOf(line) && <div className="muted">{rangeOf(line)}</div>}
+                      </td>
+                    )}
+                    {shown.hours && <td className="number">{number.format(line.hours)}</td>}
+                    {shown.rates && <td className="number">{line.rate !== null && `${money(line.rate)} ${line.rate_type === "day" ? "a day" : "an hour"}`}</td>}
+                    {(shown.costs || hasPhases) && <td className="number">{line.cost === null ? "Not priced" : shown.costs && money(line.cost)}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+            <tbody>
+              <tr className="total">
+                <th colSpan={shown.hours ? 4 : 2}>{hasBreakdown ? "Total for these tasks" : "Total"}</th>
+                {shown.hours && <td className="number">{number.format(estimate.hours)}</td>}
+                {shown.rates && <td />}
+                {(shown.costs || hasPhases) && <td className="number">{money(estimate.labour_cost)}</td>}
+              </tr>
             </tbody>
-          ))}
-          <tbody>
-            <tr className="total">
-              <th colSpan={shown.hours ? 4 : 2}>Total</th>
-              {shown.hours && <td className="number">{number.format(estimate.hours)}</td>}
-              {shown.rates && <td />}
-              {(shown.costs || hasPhases) && <td className="number">{money(estimate.cost)}</td>}
-            </tr>
-          </tbody>
-        </table>
+          </table>
+        )}
+        {estimate.costs.length > 0 && (
+          <section>
+            <h2>Other costs</h2>
+            <table className="lines">
+              <thead>
+                <tr>
+                  <th>Cost</th>
+                  <th>Kind</th>
+                  <th className="number">Quantity</th>
+                  {shown.rates && <th className="number">Each</th>}
+                  {shown.costs && <th className="number">Cost</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {estimate.costs.map((cost) => (
+                  <tr key={cost.id}>
+                    <td className="task">
+                      {cost.name}
+                      {shown.basis && cost.basis && <div className="muted">{cost.basis}</div>}
+                    </td>
+                    <td>{COST_KINDS[cost.kind]}</td>
+                    <td className="number">{quantityOf(cost)}</td>
+                    {shown.rates && <td className="number">{money(cost.unit_cost)}</td>}
+                    {shown.costs && <td className="number">{money(cost.cost)}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+        {hasBreakdown && (
+          <section>
+            <h2>How it adds up</h2>
+            <Breakdown estimate={estimate} money={money} />
+          </section>
+        )}
 
-        {shown.skills && (
+        {shown.skills && estimate.by_skill.length > 0 && (
           <section>
             <h2>By skill</h2>
             <table>

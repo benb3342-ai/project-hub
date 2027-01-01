@@ -2,6 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type Named, api, messageOf } from "./api";
+import { AddingUp, type Cost, OtherCosts } from "./estimate-costs";
 import { EstimateDocument } from "./estimate-document";
 import { useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
@@ -18,7 +19,10 @@ export interface Line {
   task: string;
   basis: string;
   quantity: number;
+  /** The likely hours, which the cost is based on. */
   hours_each: number;
+  best_hours: number | null;
+  worst_hours: number | null;
   hours: number;
   skill_id: number | null;
   skill_name: string | null;
@@ -41,10 +45,21 @@ export interface Estimate extends Named {
   approved_at: string | null;
   approved_by_name: string | null;
   lines: Line[];
+  costs: Cost[];
+  /** Percentages, and what they come to. Margin is added after contingency. */
+  contingency: number;
+  margin: number;
+  contingency_cost: number;
+  margin_cost: number;
+  labour_cost: number;
+  other_cost: number;
+  /** What the whole estimate comes to if everything goes well, or badly. Left out if no task says. */
+  range?: { best_hours: number; worst_hours: number; best_cost: number; worst_cost: number };
   by_skill: Total[];
   by_phase: Total[];
   hours: number;
   days: number;
+  /** The total, with everything added. */
   cost: number;
   average_day: number;
   lines_without_rate: number;
@@ -56,10 +71,16 @@ interface LibraryTask {
   task: string;
   basis: string;
   hours_each: number;
+  best_hours: number | null;
+  worst_hours: number | null;
   skill_id: number | null;
   skill_name: string | null;
   created_by: number;
 }
+
+/** Best and worst hours, such as "1.5 to 4". A missing one is the same as the likely hours. */
+export const rangeOf = ({ best_hours, hours_each, worst_hours }: Line) =>
+  best_hours === null && worst_hours === null ? null : `${number.format(best_hours ?? hours_each)} to ${number.format(worst_hours ?? hours_each)}`;
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 
@@ -144,6 +165,8 @@ function EstimateView({ id }: { id: number }) {
   }
 
   const isDraft = estimate.approved_at === null;
+  const { range } = estimate;
+  const hasContent = estimate.lines.length > 0 || estimate.costs.length > 0;
   const phases = [...Map.groupBy(estimate.lines, (line) => line.phase)];
   const showSpent = estimate.lines.some((line) => line.item_id !== null);
   const columns = 7 + Number(showSpent);
@@ -161,7 +184,7 @@ function EstimateView({ id }: { id: number }) {
         <h2>{estimate.name}</h2>
         <span className="tag">{isDraft ? "Draft" : "Approved"}</span>
         <span className="space" />
-        {estimate.lines.length > 0 && (
+        {hasContent && (
           <>
             <Link className="button" href={`/p/${project.key}/estimates/${id}/print`}>
               Print or PDF
@@ -175,7 +198,7 @@ function EstimateView({ id }: { id: number }) {
         {isDraft && estimate.lines.length > 0 && (
           <button onClick={() => attempt(() => api("POST", `/estimates/${id}/refresh-rates`))}>Use current rates</button>
         )}
-        {isDraft && isAdmin && estimate.lines.length > 0 && (
+        {isDraft && isAdmin && hasContent && (
           <button className="primary" onClick={() => attempt(() => api("POST", `/estimates/${id}/approve`))}>
             Approve
           </button>
@@ -222,6 +245,14 @@ function EstimateView({ id }: { id: number }) {
         <Figure name="Cost">{money(estimate.cost)}</Figure>
         <Figure name="Hours">{number.format(estimate.hours)}</Figure>
         <Figure name="Days">{number.format(estimate.days)}</Figure>
+        {range && (
+          <Figure name="Best to worst case">
+            {money(range.best_cost)} to {money(range.worst_cost)}
+            <div className="muted">
+              {number.format(range.best_hours)} to {number.format(range.worst_hours)} hours
+            </div>
+          </Figure>
+        )}
         {showSpent && <Figure name="Hours recorded so far">{number.format(estimate.hours_spent)}</Figure>}
       </dl>
       {estimate.lines_without_rate > 0 && (
@@ -266,7 +297,10 @@ function EstimateView({ id }: { id: number }) {
                   </td>
                   <td>{line.skill_name ?? <span className="muted">Not chosen</span>}</td>
                   <td className="number">{number.format(line.quantity)}</td>
-                  <td className="number">{number.format(line.hours_each)}</td>
+                  <td className="number">
+                    {number.format(line.hours_each)}
+                    {rangeOf(line) && <div className="muted">{rangeOf(line)}</div>}
+                  </td>
                   <td className="number">{number.format(line.hours)}</td>
                   <td className="number">{line.rate === null ? "None" : `${money(line.rate)} ${line.rate_type === "day" ? "a day" : "an hour"}`}</td>
                   <td className="number">{line.cost === null ? "" : money(line.cost)}</td>
@@ -292,16 +326,19 @@ function EstimateView({ id }: { id: number }) {
           Add task
         </button>
       )}
+      <OtherCosts estimate={estimate} money={money} isDraft={isDraft} onChanged={reload} />
+      {hasContent && <AddingUp estimate={estimate} money={money} isDraft={isDraft} onChanged={reload} />}
 
       {estimate.lines.length > 0 && (
         <div className="home-columns totals">
           <Totals title="By skill" totals={estimate.by_skill} money={money} />
-          {phases.length > 1 && <Totals title="By phase" totals={estimate.by_phase} money={money} />}
+          {estimate.by_phase.length > 1 && <Totals title="By phase" totals={estimate.by_phase} money={money} />}
         </div>
       )}
       <p className="muted">
         A day is {number.format(estimate.average_day)} hours, the average of this project's working days. Day rates are charged in proportion, not
-        rounded up to whole days.
+        rounded up to whole days.{" "}
+        {range && "The best and worst cases add up every task's own, so the real figure is likely to be nearer the middle."}
       </p>
 
       {dialog === "details" && (
@@ -388,6 +425,8 @@ function LineForm(props: { estimate: Estimate; line: Line | null; onClose: () =>
       basis: textFrom(data, "basis"),
       quantity: Number(data.get("quantity")),
       hours_each: Number(data.get("hours_each")),
+      best_hours: data.get("best_hours") ? Number(data.get("best_hours")) : null,
+      worst_hours: data.get("worst_hours") ? Number(data.get("worst_hours")) : null,
       skill_id: Number(data.get("skill_id")) || null,
       rate_type: textFrom(data, "rate_type") || null,
     };
@@ -440,6 +479,15 @@ function LineForm(props: { estimate: Estimate; line: Line | null; onClose: () =>
                 <input name="hours_each" type="number" min="0" step="any" required defaultValue={start?.hours_each} />
               </Field>
             </div>
+            <div className="pair">
+              <Field label="Best case (optional)">
+                <input name="best_hours" type="number" min="0" step="any" defaultValue={start?.best_hours ?? ""} placeholder="If all goes well" />
+              </Field>
+              <Field label="Worst case (optional)">
+                <input name="worst_hours" type="number" min="0" step="any" defaultValue={start?.worst_hours ?? ""} placeholder="If it goes badly" />
+              </Field>
+            </div>
+            <p className="muted hint">Hours each is what you think is likely, and sets the cost. The other two give the estimate a range.</p>
             <div className="pair">
               <Field label="Skill">
                 <select name="skill_id" defaultValue={start?.skill_id ?? ""}>

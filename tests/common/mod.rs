@@ -20,7 +20,14 @@ pub const BACK_TO_16: &str = "
     DROP TABLE holidays;
     DROP TABLE baseline_items;
     DROP TABLE baseline_milestones;
-    DROP TABLE baselines;";
+    DROP TABLE baselines;
+    DROP TABLE estimate_costs;
+    ALTER TABLE estimates DROP COLUMN contingency;
+    ALTER TABLE estimates DROP COLUMN margin;
+    ALTER TABLE estimate_lines DROP COLUMN best_hours;
+    ALTER TABLE estimate_lines DROP COLUMN worst_hours;
+    ALTER TABLE library_tasks DROP COLUMN best_hours;
+    ALTER TABLE library_tasks DROP COLUMN worst_hours;";
 
 /// A data folder that is removed when the test ends.
 pub struct Folder(pub PathBuf);

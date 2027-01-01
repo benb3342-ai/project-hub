@@ -11,11 +11,15 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::bin::{self, Kind};
+use super::estimate_costs::costs;
 use super::timeline::working_week;
 use super::{amount, items, required_text};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, conflict, forbidden, invalid, not_found};
 use crate::{App, db};
+
+/// The highest percentage that someone can add for contingency or margin.
+const MOST_EXTRA: f64 = 500.0;
 
 fn done() -> Result<Json<Value>> {
     Ok(Json(json!({ "ok": true })))
@@ -34,7 +38,7 @@ pub fn open(db: &Connection, user: &User, id: i64, needed: Role) -> Result<(i64,
 }
 
 /// Like `open`, for changes that are only allowed before approval.
-fn open_draft(db: &Connection, user: &User, id: i64) -> Result<()> {
+pub fn open_draft(db: &Connection, user: &User, id: i64) -> Result<()> {
     match open(db, user, id, Role::Member)? {
         (_, false) => Ok(()),
         (_, true) => Err(conflict("This estimate is approved. A project admin can reopen it to make changes.")),
@@ -58,6 +62,9 @@ pub struct EstimateFields {
     name: String,
     #[serde(default)]
     assumptions: String,
+    /// Percentages to add to the cost. Leave either out to keep what it was.
+    contingency: Option<f64>,
+    margin: Option<f64>,
 }
 
 pub async fn create(
@@ -96,10 +103,10 @@ fn cost(hours: f64, rate_type: &str, rate: Option<i64>, average_day: f64) -> Opt
 }
 
 /// An estimate's tasks in order, each with its hours and cost.
-pub fn lines(db: &Connection, id: i64, average_day: f64) -> Result<Vec<Value>> {
+fn lines(db: &Connection, id: i64, average_day: f64) -> Result<Vec<Value>> {
     let mut lines = db::rows(
         db,
-        "SELECT estimate_lines.id, phase, task, basis, quantity, hours_each, estimate_lines.skill_id,
+        "SELECT estimate_lines.id, phase, task, basis, quantity, hours_each, best_hours, worst_hours, estimate_lines.skill_id,
                 skills.name AS skill_name, rate_type, rate, items.id AS item_id, key || '-' || number AS item_key,
                 quantity * hours_each AS hours,
                 (SELECT sum(hours) FROM time_entries WHERE time_entries.item_id = items.id) AS hours_spent
@@ -118,21 +125,37 @@ pub fn lines(db: &Connection, id: i64, average_day: f64) -> Result<Vec<Value>> {
     Ok(lines)
 }
 
-/// The whole estimate, with its sums worked out.
 pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
     let db = app.read();
     let (project_id, _) = open(&db, &user, id, Role::Member)?;
-    let average_day = working_week(&db, project_id)?.average_day();
+    Ok(Json(whole(&db, project_id, id)?))
+}
+
+/// What to add to a cost for contingency, and then for margin on both, in hundredths.
+fn extras(subtotal: i64, contingency: f64, margin: f64) -> (i64, i64) {
+    let percent = |amount: i64, percentage: f64| (amount as f64 * percentage / 100.0).round() as i64;
+    let for_risk = percent(subtotal, contingency);
+    (for_risk, percent(subtotal + for_risk, margin))
+}
+
+/// The whole estimate, with its sums worked out.
+pub fn whole(db: &Connection, project_id: i64, id: i64) -> Result<Value> {
+    let average_day = working_week(db, project_id)?.average_day();
     let mut estimate = db::row(
-        &db,
-        "SELECT estimates.id, estimates.name, assumptions, approved_at, users.name AS approved_by_name
+        db,
+        "SELECT estimates.id, estimates.name, assumptions, contingency, margin, approved_at,
+                users.name AS approved_by_name
          FROM estimates LEFT JOIN users ON users.id = approved_by WHERE estimates.id = ?",
         [id],
     )?
     .ok_or_else(|| not_found("That estimate"))?;
-    let lines = lines(&db, id, average_day)?;
+    let lines = lines(db, id, average_day)?;
+    let costs = costs(db, id)?;
+    let phase_of =
+        |line: &Value| line["phase"].as_str().filter(|phase| !phase.is_empty()).unwrap_or("No phase").to_owned();
 
-    let (mut by_skill, mut by_phase, mut total) = (BTreeMap::new(), BTreeMap::new(), Total::default());
+    let (mut by_skill, mut by_phase, mut labour) = (BTreeMap::new(), BTreeMap::new(), Total::default());
+    let (mut best, mut worst, mut has_range) = (Total::default(), Total::default(), false);
     let (mut without_rate, mut hours_spent) = (0, 0.0);
     for line in &lines {
         let hours = line["hours"].as_f64().unwrap_or_default();
@@ -140,22 +163,56 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
         without_rate += i64::from(line_cost.is_none());
         hours_spent += line["hours_spent"].as_f64().unwrap_or_default();
         let skill = line["skill_name"].as_str().unwrap_or("No skill chosen").to_owned();
-        let phase = line["phase"].as_str().filter(|phase| !phase.is_empty()).unwrap_or("No phase").to_owned();
-        for group in [by_skill.entry(skill).or_default(), by_phase.entry(phase).or_default(), &mut total] {
+        for group in [by_skill.entry(skill).or_default(), by_phase.entry(phase_of(line)).or_default(), &mut labour] {
             group.hours += hours;
             group.cost += line_cost.unwrap_or_default();
         }
+        // A task without a range counts as its likely hours in both.
+        for (total, each) in [(&mut best, &line["best_hours"]), (&mut worst, &line["worst_hours"])] {
+            let each = each.as_f64();
+            has_range |= each.is_some();
+            let hours = each.map_or(hours, |each| each * line["quantity"].as_f64().unwrap_or_default());
+            let rate_type = line["rate_type"].as_str().unwrap_or("hour");
+            total.hours += hours;
+            total.cost += cost(hours, rate_type, line["rate"].as_i64(), average_day).unwrap_or_default();
+        }
     }
+    let mut other_cost = 0;
+    for line in &costs {
+        let cost = line["cost"].as_i64().unwrap_or_default();
+        other_cost += cost;
+        by_phase.entry(phase_of(line)).or_default().cost += cost;
+    }
+
+    let [contingency, margin] = ["contingency", "margin"].map(|name| estimate[name].as_f64().unwrap_or_default());
+    let with_extras = |labour: i64| {
+        let (for_risk, for_profit) = extras(labour + other_cost, contingency, margin);
+        labour + other_cost + for_risk + for_profit
+    };
+    if has_range {
+        estimate["range"] = json!({
+            "best_hours": best.hours,
+            "worst_hours": worst.hours,
+            "best_cost": with_extras(best.cost),
+            "worst_cost": with_extras(worst.cost),
+        });
+    }
+    let (contingency_cost, margin_cost) = extras(labour.cost + other_cost, contingency, margin);
     estimate["lines"] = json!(lines);
+    estimate["costs"] = json!(costs);
     estimate["by_skill"] = json!(totals(by_skill));
     estimate["by_phase"] = json!(totals(by_phase));
-    estimate["hours"] = json!(total.hours);
-    estimate["days"] = json!(total.hours / average_day);
-    estimate["cost"] = json!(total.cost);
+    estimate["hours"] = json!(labour.hours);
+    estimate["days"] = json!(labour.hours / average_day);
+    estimate["labour_cost"] = json!(labour.cost);
+    estimate["other_cost"] = json!(other_cost);
+    estimate["contingency_cost"] = json!(contingency_cost);
+    estimate["margin_cost"] = json!(margin_cost);
+    estimate["cost"] = json!(with_extras(labour.cost));
     estimate["average_day"] = json!(average_day);
     estimate["lines_without_rate"] = json!(without_rate);
     estimate["hours_spent"] = json!(hours_spent);
-    Ok(Json(estimate))
+    Ok(estimate)
 }
 
 pub async fn update(
@@ -165,11 +222,15 @@ pub async fn update(
     Json(fields): Json<EstimateFields>,
 ) -> Result<Json<Value>> {
     let name = required_text(&fields.name, "The estimate name", 200)?;
+    if [fields.contingency, fields.margin].into_iter().flatten().any(|given| !(0.0..=MOST_EXTRA).contains(&given)) {
+        return Err(invalid(format!("Contingency and margin must be from 0 to {MOST_EXTRA}%.")));
+    }
     let db = app.db();
     open_draft(&db, &user, id)?;
     db.execute(
-        "UPDATE estimates SET name = ?, assumptions = ? WHERE id = ?",
-        params![name, fields.assumptions.trim(), id],
+        "UPDATE estimates SET name = ?, assumptions = ?, contingency = coalesce(?, contingency),
+                margin = coalesce(?, margin) WHERE id = ?",
+        params![name, fields.assumptions.trim(), fields.contingency, fields.margin, id],
     )?;
     done()
 }
@@ -192,7 +253,10 @@ pub struct LineFields {
     #[serde(default)]
     basis: String,
     quantity: f64,
+    /// The likely hours, which the cost is based on.
     hours_each: f64,
+    best_hours: Option<f64>,
+    worst_hours: Option<f64>,
     skill_id: Option<i64>,
     /// "hour" or "day". Leave out to use whichever rate the skill has.
     rate_type: Option<String>,
@@ -204,6 +268,8 @@ struct CheckedLine {
     basis: String,
     quantity: f64,
     hours_each: f64,
+    best_hours: Option<f64>,
+    worst_hours: Option<f64>,
     skill_id: Option<i64>,
     rate_type: &'static str,
     rate: Option<i64>,
@@ -229,12 +295,20 @@ fn check_line(db: &Connection, line: LineFields) -> Result<CheckedLine> {
     if line.phase.chars().count() > 100 || line.basis.chars().count() > 5_000 {
         return Err(invalid("The phase or the reasoning is too long."));
     }
+    let best_hours = line.best_hours.map(|hours| amount(hours, "The best case")).transpose()?;
+    let worst_hours = line.worst_hours.map(|hours| amount(hours, "The worst case")).transpose()?;
+    if best_hours.is_some_and(|best| best > line.hours_each) || worst_hours.is_some_and(|worst| worst < line.hours_each)
+    {
+        return Err(invalid("The likely hours must be between the best and worst cases."));
+    }
     Ok(CheckedLine {
         phase: line.phase.trim().to_owned(),
         task: required_text(&line.task, "The task", 250)?,
         basis: line.basis.trim().to_owned(),
         quantity: amount(line.quantity, "The quantity")?,
         hours_each: amount(line.hours_each, "The hours")?,
+        best_hours,
+        worst_hours,
         skill_id: line.skill_id,
         rate_type,
         rate: if rate_type == "day" { daily } else { hourly },
@@ -251,8 +325,9 @@ pub async fn add_line(
     open_draft(&db, &user, id)?;
     let line = check_line(&db, line)?;
     db.execute(
-        "INSERT INTO estimate_lines (estimate_id, phase, task, basis, quantity, hours_each, skill_id, rate_type, rate)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO estimate_lines (estimate_id, phase, task, basis, quantity, hours_each, best_hours, worst_hours,
+                                     skill_id, rate_type, rate)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
             id,
             line.phase,
@@ -260,6 +335,8 @@ pub async fn add_line(
             line.basis,
             line.quantity,
             line.hours_each,
+            line.best_hours,
+            line.worst_hours,
             line.skill_id,
             line.rate_type,
             line.rate
@@ -285,7 +362,7 @@ pub async fn update_line(
     db.execute(
         "UPDATE estimate_lines SET phase = ?1, task = ?2, basis = ?3, quantity = ?4, hours_each = ?5,
                 rate = CASE WHEN skill_id IS ?6 AND rate_type = ?7 THEN rate ELSE ?8 END,
-                skill_id = ?6, rate_type = ?7
+                skill_id = ?6, rate_type = ?7, best_hours = ?10, worst_hours = ?11
          WHERE id = ?9",
         params![
             line.phase,
@@ -296,7 +373,9 @@ pub async fn update_line(
             line.skill_id,
             line.rate_type,
             line.rate,
-            id
+            id,
+            line.best_hours,
+            line.worst_hours
         ],
     )?;
     done()
@@ -330,8 +409,12 @@ pub async fn approve(State(app): State<App>, user: User, Path(id): Path<i64>) ->
     if approved {
         return Err(conflict("This estimate is already approved."));
     }
-    if !db::exists(&db, "SELECT 1 FROM estimate_lines WHERE estimate_id = ?", [id])? {
-        return Err(invalid("Add at least one task before approving."));
+    if !db::exists(
+        &db,
+        "SELECT 1 FROM estimate_lines WHERE estimate_id = ?1 UNION SELECT 1 FROM estimate_costs WHERE estimate_id = ?1",
+        [id],
+    )? {
+        return Err(invalid("Add at least one task or cost before approving."));
     }
     db.execute(
         &format!("UPDATE estimates SET approved_by = ?, approved_at = {} WHERE id = ?", db::NOW),
@@ -411,6 +494,8 @@ pub struct LibraryTask {
     #[serde(default)]
     basis: String,
     hours_each: f64,
+    best_hours: Option<f64>,
+    worst_hours: Option<f64>,
     skill_id: Option<i64>,
 }
 
@@ -424,6 +509,8 @@ impl LibraryTask {
                 basis: self.basis,
                 quantity: 1.0,
                 hours_each: self.hours_each,
+                best_hours: self.best_hours,
+                worst_hours: self.worst_hours,
                 skill_id: self.skill_id,
                 rate_type: None,
             },
@@ -434,7 +521,7 @@ impl LibraryTask {
 pub async fn list_library(State(app): State<App>, _user: User) -> Result<Json<Vec<Value>>> {
     Ok(Json(db::rows(
         &app.read(),
-        "SELECT library_tasks.id, task, basis, hours_each, skill_id, skills.name AS skill_name, created_by
+        "SELECT library_tasks.id, task, basis, hours_each, best_hours, worst_hours, skill_id, skills.name AS skill_name, created_by
          FROM library_tasks LEFT JOIN skills ON skills.id = skill_id ORDER BY task COLLATE NOCASE",
         [],
     )?))
@@ -452,8 +539,9 @@ pub async fn add_to_library(State(app): State<App>, user: User, Json(new): Json<
         return Err(conflict("The library already has a task with that name."));
     }
     db.execute(
-        "INSERT INTO library_tasks (task, basis, hours_each, skill_id, created_by) VALUES (?, ?, ?, ?, ?)",
-        params![new.task, new.basis, new.hours_each, new.skill_id, user.id],
+        "INSERT INTO library_tasks (task, basis, hours_each, best_hours, worst_hours, skill_id, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        params![new.task, new.basis, new.hours_each, new.best_hours, new.worst_hours, new.skill_id, user.id],
     )?;
     Ok(Json(json!({ "id": db.last_insert_rowid() })))
 }
@@ -477,8 +565,9 @@ pub async fn update_library(
     require_library_owner(&db, &user, id)?;
     let task = task.checked(&db)?;
     db.execute(
-        "UPDATE library_tasks SET task = ?, basis = ?, hours_each = ?, skill_id = ? WHERE id = ?",
-        params![task.task, task.basis, task.hours_each, task.skill_id, id],
+        "UPDATE library_tasks SET task = ?, basis = ?, hours_each = ?, best_hours = ?, worst_hours = ?, skill_id = ?
+         WHERE id = ?",
+        params![task.task, task.basis, task.hours_each, task.best_hours, task.worst_hours, task.skill_id, id],
     )?;
     done()
 }
@@ -492,7 +581,14 @@ pub async fn delete_from_library(State(app): State<App>, user: User, Path(id): P
 
 #[cfg(test)]
 mod tests {
-    use super::cost;
+    use super::{cost, extras};
+
+    #[test]
+    fn margin_is_added_after_contingency() {
+        // 10% of £1,000 is £100, and 20% of £1,100 is £220.
+        assert_eq!(extras(100_000, 10.0, 20.0), (10_000, 22_000));
+        assert_eq!(extras(100_000, 0.0, 0.0), (0, 0));
+    }
 
     #[test]
     fn costs_use_hours_or_typical_days() {

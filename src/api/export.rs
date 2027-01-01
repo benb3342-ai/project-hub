@@ -11,9 +11,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::attachments::download_as;
-use super::estimates::{lines, open};
+use super::estimates::{open, whole};
 use super::fields::{self, Field};
-use super::timeline::working_week;
 use crate::auth::{Role, User, require_role};
 use crate::error::Result;
 use crate::{App, db, spreadsheet};
@@ -174,35 +173,58 @@ pub async fn time(
     Ok(csv_file("Recorded time", &TIME_COLUMNS, &rows))
 }
 
-/// Every task in some estimates. These show rates, so check the person is at least a member first.
+/// Every task and cost in some estimates, and then what is added to each one, so the costs add up to the total.
+/// These show rates, so check the person is at least a member first.
 fn estimate_file(db: &Connection, project_id: i64, name: &str, chosen: &[Value]) -> Result<impl IntoResponse + use<>> {
-    let average_day = working_week(db, project_id)?.average_day();
     let currency: String = db::value(db, "SELECT value FROM settings WHERE name = 'currency'", [])?.unwrap_or_default();
     let mut rows = Vec::new();
-    for estimate in chosen {
-        for mut line in lines(db, estimate["id"].as_i64().unwrap_or_default(), average_day)? {
-            line["estimate"] = estimate["name"].clone();
-            line["status"] = json!(if estimate["approved_at"].is_null() { "Draft" } else { "Approved" });
-            for amount in ["rate", "cost"] {
-                line[amount] = json!(line[amount].as_f64().map(|hundredths| hundredths / 100.0));
-            }
+    for found in chosen {
+        let mut estimate = whole(db, project_id, found["id"].as_i64().unwrap_or_default())?;
+        let list = |value: Value| if let Value::Array(list) = value { list } else { Vec::new() };
+        let mut entries = Vec::new();
+        for mut line in list(estimate["lines"].take()) {
+            line["kind"] = json!("labour");
             if line["rate"].is_null() {
                 line["rate_type"] = Value::Null;
             }
             capitalise(&mut line, "rate_type");
-            rows.push(line);
+            entries.push(line);
+        }
+        for mut line in list(estimate["costs"].take()) {
+            line["task"] = line["name"].take();
+            line["rate"] = line["unit_cost"].take();
+            line["rate_type"] = line["unit"].take();
+            entries.push(line);
+        }
+        for extra in ["contingency", "margin"] {
+            if estimate[extra].as_f64() > Some(0.0) {
+                let task = format!("{}%", estimate[extra].as_f64().unwrap_or_default());
+                entries.push(json!({ "kind": extra, "task": task, "cost": estimate[format!("{extra}_cost")] }));
+            }
+        }
+        for mut entry in entries {
+            entry["estimate"] = found["name"].clone();
+            entry["status"] = json!(if found["approved_at"].is_null() { "Draft" } else { "Approved" });
+            for amount in ["rate", "cost"] {
+                entry[amount] = json!(entry[amount].as_f64().map(|hundredths| hundredths / 100.0));
+            }
+            capitalise(&mut entry, "kind");
+            rows.push(entry);
         }
     }
     let (rate, cost) = (format!("Rate ({currency})"), format!("Cost ({currency})"));
     let columns = [
         ("Estimate", "estimate"),
         ("Approval", "status"),
+        ("Kind", "kind"),
         ("Phase", "phase"),
         ("Task", "task"),
         ("Basis", "basis"),
         ("Skill", "skill_name"),
         ("Quantity", "quantity"),
         ("Hours each", "hours_each"),
+        ("Best case each", "best_hours"),
+        ("Worst case each", "worst_hours"),
         ("Hours", "hours"),
         (rate.as_str(), "rate"),
         ("Rate is for each", "rate_type"),
