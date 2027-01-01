@@ -19,6 +19,8 @@ struct Shelf {
     pulls: Vec<Value>,
     /// What was tested, by the rest of its address.
     builds: std::collections::HashMap<String, Value>,
+    /// Whether the list of branches takes a second to arrive.
+    is_slow: bool,
     /// Every branch someone asked to create, and where.
     created: Vec<(String, Value)>,
     /// Every request, so tests can check what was asked for.
@@ -29,12 +31,23 @@ type Shared = Arc<Mutex<Shelf>>;
 
 const TOKEN: &str = "secret-token";
 
-async fn answer(
+type Questions = Query<std::collections::HashMap<String, String>>;
+
+async fn answer(shelf: State<Shared>, path: Path<String>, query: Questions, headers: HeaderMap) -> impl IntoResponse {
+    let is_slow = shelf.lock().unwrap().is_slow && path.ends_with("/branches");
+    let reply = find(shelf, path, query, headers);
+    if is_slow {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    reply
+}
+
+fn find(
     State(shelf): State<Shared>,
     Path(path): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
+    Query(query): Questions,
     headers: HeaderMap,
-) -> impl IntoResponse {
+) -> (StatusCode, HeaderMap, String) {
     let mut shelf = shelf.lock().unwrap();
     let token = headers.get("authorization").and_then(|value| value.to_str().ok()).unwrap_or_default().to_owned();
     shelf.requests.push(format!("{path} {token}"));
@@ -338,6 +351,18 @@ async fn branches_can_be_created_from_work_items() {
         let elsewhere = ada.item(&ada.project("OPS").await, json!({ "title": "Other" })).await;
         let path = format!("/items/{}/branch", elsewhere["id"]);
         ada.refused("POST", &path, named("OPS-1-x"), StatusCode::NOT_FOUND, "repository").await;
+
+        // A branch created while a check is under way isn't lost when the check finishes.
+        shelf.lock().unwrap().is_slow = true;
+        let check = format!("/repositories/{id}/check");
+        let create_soon = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            ada.call("POST", &create, named("WEB-2-during")).await;
+        };
+        tokio::join!(ada.call("POST", &check, json!(null)), create_soon);
+        shelf.lock().unwrap().is_slow = false;
+        let item = ada.get("/items/by-key/WEB-2").await;
+        assert!(item["git"].to_string().contains("WEB-2-during"), "{}", item["git"]);
 
         // A token that can only read says so, and so does having none.
         let token = format!("read-only-{TOKEN}");

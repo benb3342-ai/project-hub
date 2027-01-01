@@ -312,8 +312,11 @@ pub async fn create_branch(
     in_background(move || git::create_branch(&repository, &branch)).await?.map_err(invalid)?;
     // Show it straight away. The next regular check finds it again.
     app.db().execute(
-        "INSERT INTO git_links (item_id, repository_id, kind, ref, title) VALUES (?1, ?2, 'branch', ?3, ?3)
-         ON CONFLICT DO NOTHING",
+        &format!(
+            "INSERT INTO git_links (item_id, repository_id, kind, ref, title, happened_at)
+             VALUES (?1, ?2, 'branch', ?3, ?3, {}) ON CONFLICT DO NOTHING",
+            db::NOW
+        ),
         params![item_id, new.repository_id, name],
     )?;
     done()

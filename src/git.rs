@@ -457,7 +457,7 @@ pub fn check(app: &App, id: i64) {
 
     let mut db = app.db();
     let problem = match outcome {
-        Ok(news) => match save(&mut db, id, &news) {
+        Ok(news) => match save(&mut db, id, &news, &started) {
             Ok(()) => {
                 drop(db);
                 if let Err(cause) = check_builds(app, id, &repository) {
@@ -572,7 +572,8 @@ fn link(
     Ok(())
 }
 
-fn save(db: &mut Connection, id: i64, news: &News) -> crate::error::Result<()> {
+/// `started` is when we began to ask, so anything newer than that is left alone.
+fn save(db: &mut Connection, id: i64, news: &News, started: &str) -> crate::error::Result<()> {
     let tx = db.transaction()?;
     let found = tx
         .query_row(
@@ -593,8 +594,11 @@ fn save(db: &mut Connection, id: i64, news: &News) -> crate::error::Result<()> {
         link(&tx, id, project_id, mentioned_numbers(message, &key), &details)?;
     }
 
-    // Branches come and go, so list them afresh.
-    tx.execute("DELETE FROM git_links WHERE repository_id = ? AND kind = 'branch'", [id])?;
+    // Branches come and go, so list them afresh. One that someone created while we were asking stays.
+    tx.execute(
+        "DELETE FROM git_links WHERE repository_id = ? AND kind = 'branch' AND coalesce(happened_at, '') < ?",
+        params![id, started],
+    )?;
     for Branch { name, .. } in &news.branches {
         let details = Link { kind: "branch", reference: name, title: name, author: "", status: None, date: None };
         link(&tx, id, project_id, mentioned_in_branch(name, &key), &details)?;
