@@ -12,8 +12,8 @@ import { Problem } from "./ui";
 const PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 interface Props extends TextareaHTMLAttributes<HTMLTextAreaElement> {
-  /** Attaches a file to the work item or page and returns its number. */
-  onAttach: (file: File) => Promise<number>;
+  /** Attaches a file to the work item or page and returns its number. Leave out where there is nothing to attach it to. */
+  onAttach?: (file: File) => Promise<number>;
   /** Links to files that can't be shown as pictures, instead of refusing them. */
   takesAnyFile?: boolean;
   /** Buttons to go in a row above the box. */
@@ -40,7 +40,7 @@ export function TextBox({ onAttach, takesAnyFile, toolbar, ...props }: Props) {
           throw new Error(`${file.name} can't be shown here. Use a PNG, JPEG, GIF or WebP picture, or attach it under Files.`);
         }
         const named = withUsefulName(file);
-        const id = await onAttach(named);
+        const id = await onAttach!(named);
         const name = named.name.replace(/[[\]\\]/g, " ");
         insert(isPicture ? `![${name.replace(/\.\w+$/, "")}](/api/attachments/${id}/picture)` : `[${name}](/api/attachments/${id})`);
       }
@@ -74,6 +74,15 @@ export function TextBox({ onAttach, takesAnyFile, toolbar, ...props }: Props) {
     if (files.length === 0) return;
     event.preventDefault();
     void add(files);
+  }
+
+  if (!onAttach) {
+    return (
+      <div className="text-box">
+        <MentionBox {...props} />
+        <FormatHelp projectKey={project.key} />
+      </div>
+    );
   }
 
   const tools = (

@@ -5,6 +5,7 @@ mod admin;
 mod attachments;
 mod backups;
 pub mod bin;
+mod details;
 mod estimates;
 mod export;
 mod fields;
@@ -12,12 +13,15 @@ mod git;
 mod home;
 mod import;
 mod items;
+mod links;
 mod notifications;
 mod pages;
 mod projects;
+pub mod repeats;
 mod safe;
 mod search;
 mod sprints;
+mod templates;
 mod timeline;
 mod types;
 mod views;
@@ -94,6 +98,11 @@ pub fn router(app: App) -> Router {
         .route("/fields/{id}", patch(fields::update).delete(fields::delete))
         .route("/fields/{id}/options", post(fields::add_options))
         .route("/field-options/{id}", patch(fields::update_option).delete(fields::delete_option))
+        // Templates and repeating work
+        .route("/projects/{id}/templates", post(templates::create))
+        .route("/templates/{id}", get(templates::get).patch(templates::update).delete(templates::delete))
+        .route("/projects/{id}/repeats", get(repeats::list).post(repeats::create))
+        .route("/repeats/{id}", patch(repeats::update).delete(repeats::delete))
         // Sprints
         .route("/sprints/{id}", patch(sprints::update).delete(sprints::delete))
         .route("/sprints/{id}/start", post(sprints::start))
@@ -103,6 +112,7 @@ pub fn router(app: App) -> Router {
         .route("/items/by-key/{key}", get(items::get_by_key))
         .route("/items/{id}", patch(items::update).delete(items::delete))
         .route("/items/{id}/move", post(items::move_item))
+        .route("/items/{id}/links/{kind}/{other}", put(links::add).delete(links::remove))
         .route("/items/{id}/comments", post(items::add_comment))
         .route("/comments/{id}", patch(items::edit_comment).delete(items::delete_comment))
         .route(

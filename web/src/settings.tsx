@@ -5,7 +5,9 @@ import { type Category, type Named, type Role, api } from "./api";
 import { OwnFields, WorkTypes } from "./customise";
 import { Repositories } from "./git";
 import { useProject } from "./project";
+import { Repeats } from "./repeats";
 import { Link } from "./router";
+import { Templates } from "./templates";
 import { ConfirmButton, Field, Form, Rename, textFrom } from "./ui";
 
 const CATEGORY_NAMES: Record<Category, string> = {
@@ -66,6 +68,8 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
         <Repositories />
       </fieldset>
       <fieldset disabled={!canEdit}>
+        <Templates />
+        <Repeats />
         <Labels />
       </fieldset>
     </div>

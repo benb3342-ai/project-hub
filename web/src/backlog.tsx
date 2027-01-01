@@ -1,15 +1,16 @@
 import { type ReactNode, useState } from "react";
-import { type Item, type Sprint, api } from "./api";
+import { type FullItem, type Item, type Sprint, api } from "./api";
 import { dragProps, useDropList } from "./drag";
-import { type TypeOption, isLarge, typeChanges, typesIn } from "./choices";
+import { type Start, isLarge, startChanges, startOfTitle, startsIn } from "./choices";
 import { Tick, useChosen } from "./choosing";
 import { asksFor, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
 import { ImportButton } from "./import";
 import { ItemIcon, useProject } from "./project";
-import { Link, withItem } from "./router";
+import { Link, navigate, withItem } from "./router";
 import { CompleteSprint, STATUS_NAMES, SprintForm, sprintDates, sprintName } from "./sprints";
-import { Avatar, PriorityIcon,  } from "./ui";
+import { StartSelect } from "./templates";
+import { Avatar, PriorityIcon } from "./ui";
 
 type Choosing = Pick<ReturnType<typeof useChosen>, "chosen" | "choose">;
 
@@ -147,9 +148,14 @@ function Section(props: Choosing & {
       {canEdit && !props.isClosed && (
         <QuickAdd
           section={props.title}
-          types={typesIn(project).filter((type) => isLarge(type) === Boolean(props.isForLarge))}
-          onAdd={(title, type) =>
-            attempt(() => api("POST", `/projects/${project.id}/items`, { title, ...typeChanges(type), sprint_id: sprintId, ...(props.teamId && { team_id: props.teamId }) }))
+          starts={startsIn(project).filter((start) => isLarge(start) === Boolean(props.isForLarge))}
+          onAdd={(title, start) =>
+            attempt(async () => {
+              const changes = { title, ...startChanges(start), sprint_id: sprintId, ...(props.teamId && { team_id: props.teamId }) };
+              const { key } = await api<FullItem>("POST", `/projects/${project.id}/items`, changes);
+              // A template has gaps to fill in.
+              if (start.template) navigate(withItem(key));
+            })
           }
         />
       )}
@@ -175,28 +181,30 @@ function Row({ item }: { item: Item }) {
   );
 }
 
-export function QuickAdd(props: { section: string; types: TypeOption[]; onAdd: (title: string, type: TypeOption) => Promise<void> }) {
+export function QuickAdd(props: { section: string; starts: Start[]; onAdd: (title: string, start: Start) => Promise<void> }) {
   const [title, setTitle] = useState("");
   const [key, setKey] = useState("");
   // Starts on a built-in story or epic, and goes back to it if the chosen type is deleted.
-  const type = props.types.find((option) => option.key === key) ?? props.types[0]!;
+  const start = props.starts.find((option) => option.key === key) ?? props.starts[0]!;
   return (
     <form
       className="quick-add"
       onSubmit={(event) => {
         event.preventDefault();
         if (!title.trim()) return;
-        setTitle("");
-        void props.onAdd(title, type);
+        setTitle(startOfTitle(start));
+        void props.onAdd(title, start);
       }}
     >
-      <select aria-label="Type of new item" value={type.key} onChange={(event) => setKey(event.target.value)}>
-        {props.types.map((option) => (
-          <option key={option.key} value={option.key}>
-            {option.name}
-          </option>
-        ))}
-      </select>
+      <StartSelect
+        label="Type of new item"
+        starts={props.starts}
+        value={start}
+        onChoose={(next) => {
+          setKey(next.key);
+          if (title === startOfTitle(start)) setTitle(startOfTitle(next));
+        }}
+      />
       <input
         aria-label={`Add to ${props.section}`}
         placeholder="Type a title and press Enter to add"

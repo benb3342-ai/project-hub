@@ -1,6 +1,6 @@
 // What a work item's fields can be set to, for the panel, the table and changes to several at once.
 
-import type { Item, ItemType, Named, OwnField, Project } from "./api";
+import type { Item, ItemType, Named, OwnField, Project, TemplateSummary } from "./api";
 import { sprintName } from "./sprints";
 import { TYPE_NAMES, type TypeLook } from "./type-icons";
 
@@ -44,6 +44,23 @@ export function typeOf(item: HasType, project: Project): TypeOption {
 
 /** What to save to give something this type. */
 export const typeChanges = ({ type, work_type_id }: TypeOption) => ({ type, work_type_id });
+
+/** What new work starts as: a type, or a template, which has a type and fills in more. */
+export interface Start extends TypeOption {
+  template?: TemplateSummary;
+}
+
+/** Every type of work in a project, and then its templates. */
+export const startsIn = (project: Project): Start[] => [
+  ...typesIn(project),
+  ...project.templates.map((template) => ({ ...typeOf(template, project), key: `template ${template.id}`, name: template.name, template })),
+];
+
+/** What to save to make new work start this way. */
+export const startChanges = (start: Start) => (start.template ? { template_id: start.template.id } : typeChanges(start));
+
+/** What to put in the title box, ready for someone to finish. */
+export const startOfTitle = ({ template }: Start) => (template?.title ? `${template.title} ` : "");
 
 /** Epics and features group other work, and stay open for a long time. */
 export const isLarge = ({ type }: Pick<Item, "type">) => type === "epic" || type === "feature";

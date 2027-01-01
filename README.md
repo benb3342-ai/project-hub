@@ -6,7 +6,9 @@ Project planning for small teams, in one program you run on your own server. It 
 
 - **Work items:** epics, features, stories, bugs and tasks, with comments, files, labels and a full history. Descriptions and comments can hold lists, tables, links and pasted screenshots.
 - **Your own types and fields:** add types of work such as Risk or Site visit, each with an icon, and fields such as Customer, Site or Asset number. Search, filter and sort by them, and choose which types of work show each field.
+- **Templates and repeating work:** start a bug report or a site visit with its headings and checklist filled in, and have tasks such as patching created by themselves every week or month.
 - **Backlog and sprints:** drag work into order, plan it into sprints, and follow a burndown chart.
+- **Links:** say that work waits for, relates to, duplicates or was caused by other work. Each link shows on both work items.
 - **Finding things:** search every project's work, wiki pages and comments from one box with Ctrl+K. Filter boards and backlogs by status, person, sprint, dates and more, and save the filters as a view for yourself or the whole project.
 - **Table:** see work as a spreadsheet, choose and sort the columns, and edit in place. Tick several items here or in the backlog to change them together.
 - **Boards:** Kanban columns you can rename and reorder, grouped by person or epic. Type a title at the bottom of a column to add work there, and set limits to see when a column holds too much.
@@ -105,6 +107,7 @@ node tests/browser/writing.mjs target/release/project-hub
 node tests/browser/finding.mjs target/release/project-hub
 node tests/browser/table.mjs target/release/project-hub
 node tests/browser/customise.mjs target/release/project-hub
+node tests/browser/repeating.mjs target/release/project-hub
 node tests/browser/board.mjs target/release/project-hub
 node tests/browser/wiki.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub

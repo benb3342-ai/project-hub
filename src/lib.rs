@@ -2,7 +2,7 @@
 //!
 //! - `api` holds the request handlers, one file per subject.
 //! - `auth` covers passwords, sessions and permissions.
-//! - `calendar` works out dates around weekends and working hours.
+//! - `calendar` works out dates around weekends and working hours, and days that repeat.
 //! - `db` opens and upgrades the SQLite database.
 //! - `git` reads news from GitHub and Forgejo, and `mentions` spots work item keys and people's names in text.
 //! - `notifications` decides who hears about what.

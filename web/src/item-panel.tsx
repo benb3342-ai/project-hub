@@ -2,16 +2,20 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { QuickAdd } from "./backlog";
-import { type Comment, type FieldValue, type FullItem, type ItemChanges, type OwnField, type LinkedItem, type Named, type Priority, api, messageOf } from "./api";
-import { type TypeOption, assignableTo, fieldsFor, parentsFor, sprintsFor, typeChanges, typeOf, typesIn } from "./choices";
+import { type Comment, type FieldValue, type FullItem, type ItemChanges, type OwnField, type Named, type Priority, api, messageOf } from "./api";
+import { type Start, assignableTo, fieldsFor, parentsFor, sprintsFor, startChanges, startsIn, typeChanges, typeOf, typesIn } from "./choices";
 import { FileList, attachTo } from "./files";
 import { GitLinks } from "./git";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
+import { Links } from "./links";
 import { Markdown, type PageSummary } from "./markdown";
 import { ItemIcon, useProject } from "./project";
+import { RepeatForm, describeRepetition } from "./repeats";
 import { Link, withItem } from "./router";
+import { TemplateForm } from "./templates";
 import { TextBox } from "./text-box";
-import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Problem, describe, formatDate, formatTime, textFrom, today } from "./ui";
+import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Popover, Problem, describe, formatDate, formatTime, textFrom, today } from "./ui";
+import { detailsOf } from "./work-details";
 
 /** Descriptions people were part-way through when they closed the panel, by work item. */
 const drafts = new Map<number, Draft>();
@@ -28,6 +32,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
   const [skills, setSkills] = useState<Named[]>([]);
   const [pages, setPages] = useState<PageSummary[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
+  const [copying, setCopying] = useState<"template" | "repeat" | null>(null);
 
   const reload = useCallback(async () => setItem(await api<FullItem>("GET", `/items/by-key/${encodeURIComponent(itemKey)}`)), [itemKey]);
   const updatedAt = items.find((other) => other.key === itemKey)?.updated_at;
@@ -84,23 +89,21 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
     [item.description, ...item.comments.map((comment) => comment.body)].some((text) => text.includes(`/api/attachments/${fileId}/picture`));
 
   /** New work inside this starts in the same team and, unless it has finished, the same sprint. */
-  const addChild = (title: string, type: TypeOption) => {
+  const addChild = (title: string, start: Start) => {
     const sprint = project.sprints.find((other) => other.id === item.sprint_id && other.status !== "completed");
     return attempt(() =>
-      api("POST", `/projects/${project.id}/items`, { title, ...typeChanges(type), parent_id: item.id, team_id: item.team_id, sprint_id: sprint?.id ?? null }),
+      api("POST", `/projects/${project.id}/items`, { title, ...startChanges(start), parent_id: item.id, team_id: item.team_id, sprint_id: sprint?.id ?? null }),
     );
   };
 
   const children = items.filter((other) => other.parent_id === item.id);
   const types = typesIn(project);
   const type = typeOf(item, project);
-  const childTypes = types.filter((option) => option.level > type.level);
+  const childStarts = startsIn(project).filter((option) => option.level > type.level);
   const skill = skills.find((option) => option.id === item.skill_id);
   const assignable = assignableTo(project, item)
     // Point out who has the skill this work needs.
     .map((member) => (skill && member.skill_ids.includes(skill.id) ? { ...member, name: `${member.name} (${skill.name})` } : member));
-  const waitsFor = new Set(item.waits_for.map((other) => other.id));
-  const canWaitFor = items.filter((other) => other.id !== item.id && !waitsFor.has(other.id));
 
   return (
     <aside className="panel" aria-label={`${item.key} ${item.title}`}>
@@ -108,6 +111,26 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         <ItemIcon item={item} /> <span className="key">{item.key}</span>
         <span className="space" />
         <FollowButton path={`/items/${item.id}`} followers={item.followers} accountId={account.id} onChanged={reload} />
+        {canEdit && (
+          <Popover label="More">
+            {(close) => (
+              <div className="actions">
+                {([["template", "Save as a template"], ["repeat", "Make this repeat"]] as const).map(([what, name]) => (
+                  <button
+                    key={what}
+                    className="quiet"
+                    onClick={() => {
+                      close();
+                      setCopying(what);
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Popover>
+        )}
         {isAdmin && (
           <ConfirmButton
             label="Delete"
@@ -124,6 +147,13 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         </button>
       </header>
       <Problem message={problem} />
+      {copying === "template" && <TemplateForm name="" details={{ ...detailsOf(item), title: "" }} onClose={() => setCopying(null)} />}
+      {copying === "repeat" && <RepeatForm details={detailsOf(item)} onClose={() => setCopying(null)} />}
+      {item.repeat && (
+        <p className="muted">
+          Created by <Link href={`/p/${project.key}/settings`}>repeating work</Link>. {describeRepetition(item.repeat)}.
+        </p>
+      )}
 
       <fieldset disabled={!canEdit}>
         <SavedText key={item.title} label="Title" className="title-input" value={item.title} onSave={(title) => save({ title })} />
@@ -220,7 +250,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         }}
       />
 
-      {(children.length > 0 || (canEdit && childTypes.length > 0)) && (
+      {(children.length > 0 || (canEdit && childStarts.length > 0)) && (
         <>
           <h3>Contains</h3>
           <ul className="rows" aria-label="Contains">
@@ -235,31 +265,11 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
               </li>
             ))}
           </ul>
-          {canEdit && childTypes.length > 0 && <QuickAdd key={type.key} section={item.key} types={childTypes} onAdd={addChild} />}
+          {canEdit && childStarts.length > 0 && <QuickAdd key={type.key} section={item.key} starts={childStarts} onAdd={addChild} />}
         </>
       )}
 
-      {(canEdit || item.waits_for.length > 0) && <h3>Waits for</h3>}
-      <LinkedItems
-        items={item.waits_for}
-        onRemove={canEdit ? (other) => attempt(() => api("DELETE", `/items/${item.id}/waits-for/${other.id}`)) : undefined}
-      />
-      {canEdit && canWaitFor.length > 0 && (
-        <select
-          aria-label="Add work this waits for"
-          value=""
-          onChange={(event) => attempt(() => api("PUT", `/items/${item.id}/waits-for/${event.target.value}`))}
-        >
-          <option value="">Add work that must finish first</option>
-          {canWaitFor.map((other) => (
-            <option key={other.id} value={other.id}>
-              {other.key} {other.title}
-            </option>
-          ))}
-        </select>
-      )}
-      {item.blocks.length > 0 && <h3>Holds up</h3>}
-      <LinkedItems items={item.blocks} />
+      <Links item={item} attempt={attempt} />
 
       <h3>Time</h3>
       <p>
@@ -380,28 +390,6 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         ))}
       </ul>
     </aside>
-  );
-}
-
-function LinkedItems({ items, onRemove }: { items: LinkedItem[]; onRemove?: (item: LinkedItem) => void }) {
-  return (
-    <ul className="rows linked">
-      {items.map((item) => (
-        <li key={item.id}>
-          <Link className="row" href={withItem(item.key)}>
-            <ItemIcon item={item} />
-            <span className="key">{item.key}</span>
-            <span className="title">{item.title}</span>
-            <span className="tag">{item.state_name}</span>
-          </Link>
-          {onRemove && (
-            <button className="quiet" aria-label={`Stop waiting for ${item.title}`} onClick={() => onRemove(item)}>
-              ✕
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }
 

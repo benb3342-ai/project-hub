@@ -11,7 +11,9 @@ use serde_json::{Map, Value, json};
 use super::attachments::{self, Holder};
 use super::bin::{self, Kind};
 use super::notifications::has_unread;
-use super::{check_date_order, fields as own_fields, optional_date, required_text, safe, sprints, types};
+use super::{
+    check_date_order, fields as own_fields, links, optional_date, required_text, safe, sprints, templates, types,
+};
 use crate::auth::{Role, User, require_role};
 use crate::error::{AppError, Result, forbidden, internal, invalid, not_found};
 use crate::notifications::{self, Subject};
@@ -35,6 +37,16 @@ const SUMMARY: &str = "
 pub fn project_of_item(db: &Connection, item_id: i64) -> Result<i64> {
     db::value(db, "SELECT project_id FROM live_items WHERE id = ?", [item_id])?
         .ok_or_else(|| not_found("That work item"))
+}
+
+/// How the history names a work item, such as "WEB-12 Order the racks".
+pub fn key_and_title(db: &Connection, item_id: i64) -> Result<Option<String>> {
+    Ok(db::value(
+        db,
+        "SELECT key || '-' || number || ' ' || title FROM items JOIN projects ON projects.id = project_id
+         WHERE items.id = ?",
+        [item_id],
+    )?)
 }
 
 /// Adds a line to a work item's history, and tells its followers.
@@ -150,6 +162,12 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
     let blocks = linked.replace("LINKED", "item_id").replace("OWN", "waits_for_id");
     item["waits_for"] = json!(db::rows(db, &waits_for, [id])?);
     item["blocks"] = json!(db::rows(db, &blocks, [id])?);
+    item["links"] = json!(links::links_of(db, id)?);
+    item["repeat"] = json!(db::row(
+        db,
+        "SELECT every, unit, repeats.start_date FROM repeats JOIN items ON repeat_id = repeats.id WHERE items.id = ?",
+        [id],
+    )?);
     item["time"] = json!(db::rows(
         db,
         "SELECT time_entries.id, user_id, name AS user_name, day, hours, note
@@ -166,17 +184,22 @@ fn full_item(db: &Connection, id: i64) -> Result<Value> {
     Ok(item)
 }
 
-/// Creates a work item. The body holds a title, and any other fields that `update` accepts.
+/// Creates a work item. The body holds a title, any other fields that `update` accepts,
+/// and perhaps the `template_id` of a template to fill in the rest.
 pub async fn create(
     State(app): State<App>,
     user: User,
     Path(project_id): Path<i64>,
     Json(mut fields): Json<Map<String, Value>>,
 ) -> Result<Json<Value>> {
-    let title = fields.remove("title").unwrap_or_default();
+    let template_id = fields.remove("template_id").filter(|id| !id.is_null());
     let mut db = app.db();
     let tx = db.transaction()?;
     require_role(&tx, &user, project_id, Role::Member)?;
+    if let Some(template_id) = template_id {
+        fields = templates::fill_in(&tx, project_id, &template_id, fields)?;
+    }
+    let title = fields.remove("title").unwrap_or_default();
     let id = insert(&tx, &user, project_id, title.as_str().unwrap_or_default(), fields)?;
     let item = full_item(&tx, id)?;
     tx.commit()?;
@@ -205,6 +228,32 @@ pub fn insert_imported(
         notifications::follow_if_new(db, Subject::Item(id), assignee)?;
     }
     change_fields(db, user, id, fields, History::SkipAndTellNobody)?;
+    Ok(id)
+}
+
+/// Adds a work item that Project Hub makes by itself. The history and the inbox say it came from `made_by`,
+/// and the person it is assigned to is told even if they are the one who set it up.
+pub fn insert_automatically(
+    db: &Connection,
+    owner: &User,
+    project_id: i64,
+    title: &str,
+    fields: Map<String, Value>,
+    made_by: &str,
+) -> Result<i64> {
+    let id = insert_untold(db, owner, project_id, title)?;
+    let created: i64 =
+        db.query_row("UPDATE activity SET made_by = ? WHERE item_id = ? RETURNING id", params![made_by, id], |row| {
+            row.get(0)
+        })?;
+    let assignee = fields.get("assignee_id").and_then(Value::as_i64);
+    let description = fields.get("description").and_then(Value::as_str).unwrap_or_default().to_owned();
+    change_fields(db, owner, id, fields, History::SkipAndTellNobody)?;
+    sprints::snapshot_active(db, project_id)?;
+    if let Some(assignee) = assignee {
+        notifications::assigned_automatically(db, id, owner.id, assignee, created)?;
+    }
+    notifications::mentioned(db, Subject::Item(id), owner.id, None, "", &description)?;
     Ok(id)
 }
 
@@ -435,7 +484,7 @@ pub fn change_fields(
 }
 
 /// Checks a new value for a field, and returns it in the form we store.
-fn checked_value(db: &Connection, project_id: i64, field: &str, value: &Value) -> Result<Value> {
+pub fn checked_value(db: &Connection, project_id: i64, field: &str, value: &Value) -> Result<Value> {
     let one_of = |allowed: &[&str]| match value.as_str() {
         Some(text) if allowed.contains(&text) => Ok(value.clone()),
         _ => Err(invalid(format!("That isn't a {field} we recognise."))),

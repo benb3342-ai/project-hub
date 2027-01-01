@@ -91,6 +91,7 @@ async fn serve(options: Options) -> Result<(), Box<dyn std::error::Error + Send 
     tokio::spawn(project_hub::notifications::keep_watching_dates(app.clone()));
     tokio::spawn(project_hub::nightly::keep_backing_up(app.clone()));
     tokio::spawn(api::bin::keep_emptying(app.clone()));
+    tokio::spawn(api::repeats::keep_creating(app.clone()));
     axum::serve(listener, api::router(app)).with_graceful_shutdown(stop_signal()).await?;
     Ok(())
 }
