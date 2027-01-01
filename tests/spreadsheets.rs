@@ -114,7 +114,7 @@ async fn estimates_export_with_rates_but_not_to_viewers() {
         let text = file(&ada, &server, "GET", &path, json!(null)).await;
         assert!(text.contains("Rate (GBP)"), "{text}");
         assert!(
-            text.contains("Racks/2027,Draft,Fit,Install firewall,,Network Engineer,3,2,6,55.5,Hour,333,,"),
+            text.contains("Racks/2027,Draft,Labour,Fit,Install firewall,,Network Engineer,3,2,,,6,55.5,Hour,333,,"),
             "{text}"
         );
         vera.refused("GET", &path, json!(null), StatusCode::FORBIDDEN, "").await;

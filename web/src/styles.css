@@ -811,6 +811,13 @@ legend { font-weight: 600; padding: 0; }
 .bin > li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 12px; }
 .bin-title { overflow-wrap: anywhere; }
 
+.breakdown { margin-bottom: 12px; }
+.breakdown th { font-weight: 400; padding-right: 48px; }
+.breakdown td { padding-right: 0; }
+.breakdown .sum > * { font-weight: 600; }
+.figures dd .muted { font-size: 13px; font-weight: 400; }
+.form .hint { margin: -8px 0 0; }
+
 /* An estimate as a document */
 
 .document .plain-text { margin-left: 0; }

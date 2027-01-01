@@ -11,6 +11,7 @@ mod checklists;
 mod copy;
 mod critical_path;
 mod details;
+mod estimate_costs;
 mod estimates;
 mod export;
 mod fields;
@@ -182,6 +183,8 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/estimates", get(estimates::list).post(estimates::create))
         .route("/estimates/{id}", get(estimates::get).patch(estimates::update).delete(estimates::delete))
         .route("/estimates/{id}/lines", post(estimates::add_line))
+        .route("/estimates/{id}/costs", post(estimate_costs::add))
+        .route("/estimate-costs/{id}", patch(estimate_costs::update).delete(estimate_costs::delete))
         .route("/estimates/{id}/approve", post(estimates::approve))
         .route("/estimates/{id}/reopen", post(estimates::reopen))
         .route("/estimates/{id}/refresh-rates", post(estimates::refresh_rates))

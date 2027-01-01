@@ -113,7 +113,7 @@ Label the cables,OPS-4,1004,Sub-task,To Do,Low,,soon,,,,,1002
   await page.getByRole("heading", { name: "Server room" }).waitFor();
   const one = await saved(() => page.getByRole("link", { name: "Export", exact: true }).click());
   assert.deepEqual([all.name, one.name], ["Estimates.csv", "Server room.csv"]);
-  assert.match(one.text, /Server room,Draft,,Install firewall/);
+  assert.match(one.text, /Server room,Draft,Labour,,Install firewall/);
 
   // Someone who can only look can export, but not import.
   const other = await page.context().browser().newContext();
