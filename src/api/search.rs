@@ -50,7 +50,7 @@ pub async fn search(State(app): State<App>, user: User, Query(search): Query<Sea
         ),
         "items.title",
         &format!(
-            "SELECT projects.key || '-' || number AS key, items.title, type, {LOOK}, items.description || {} || {checklists} AS text,
+            "SELECT items.id, projects.key || '-' || number AS key, items.title, type, {LOOK}, items.description || {} || {checklists} AS text,
                 states.name AS state_name, projects.name AS project_name
          FROM live_items AS items JOIN projects ON projects.id = items.project_id JOIN states ON states.id = state_id",
             own_fields("name || ': ' || text")

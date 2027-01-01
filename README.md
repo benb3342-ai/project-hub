@@ -24,6 +24,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week, leaving out holidays and people's days off. Show the critical path, which is the work that decides when the plan ends. Save a baseline of the plan you agreed, and see what has slipped since. Link work to a milestone to see what is left before it. Print the timeline, or save it as a PDF or a picture.
 - **Workload:** see who has too much or too little to do, week by week, counting holidays, days off and their work in other projects.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Add materials, travel and other costs, a contingency and a margin, and give tasks a best and worst case to see a range. Print an estimate or save it as a PDF, choosing whether the reader sees your rates and margin. Turn an approved estimate into work items. Save versions to see what changed between them and by how much, and follow the budget: what has been spent, and what the work is likely to cost in the end.
+- **Time:** fill in your whole week on one page, across all your projects. Add up everyone's hours by person, project, skill, week and more, and save the result for Excel.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
 - **Wiki:** pages with pictures, files, version history and links to work items. The editor has formatting buttons and a live preview, so nobody needs to know Markdown.
 - **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
@@ -113,6 +114,7 @@ node tests/browser/planning.mjs target/release/project-hub
 node tests/browser/tracking.mjs target/release/project-hub
 node tests/browser/costs.mjs target/release/project-hub
 node tests/browser/budgets.mjs target/release/project-hub
+node tests/browser/timesheets.mjs target/release/project-hub
 node tests/browser/milestones.mjs target/release/project-hub
 node tests/browser/sharing.mjs target/release/project-hub
 node tests/browser/git.mjs target/release/project-hub

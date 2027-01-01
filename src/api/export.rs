@@ -64,7 +64,7 @@ pub struct Chosen {
     item_ids: Vec<i64>,
 }
 
-fn csv_file(name: &str, columns: &[(&str, &str)], rows: &[Value]) -> impl IntoResponse + use<> {
+pub fn csv_file(name: &str, columns: &[(&str, &str)], rows: &[Value]) -> impl IntoResponse + use<> {
     let headers = [
         (CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
         (CONTENT_DISPOSITION, download_as(&format!("{name}.csv"))),
@@ -79,7 +79,7 @@ fn capitalise(row: &mut Value, field: &str) {
 }
 
 /// Writes a type of work the way people see it. The project's own are already written as they chose.
-fn name_type(row: &mut Value) {
+pub fn name_type(row: &mut Value) {
     if row["type_name"].is_null() {
         capitalise(row, "type");
     } else {

@@ -825,6 +825,25 @@ legend { font-weight: 600; padding: 0; }
 .changes del { background: color-mix(in srgb, var(--danger) 18%, transparent); }
 .budget .short-number { text-align: right; }
 
+/* Timesheet and time reports */
+
+.timesheet :is(th, td) { padding-right: 6px; }
+.timesheet thead th { white-space: nowrap; }
+.timesheet td { vertical-align: middle; }
+.timesheet .task .type-icon { vertical-align: -2px; }
+.timesheet input { width: 62px; text-align: right; }
+.timesheet input[aria-invalid="true"] { border-color: var(--danger); color: var(--danger); }
+.timesheet .is-today { color: var(--accent); }
+.timesheet .sum .number { padding-right: 17px; }
+.timesheet tbody td.number:last-child { padding-right: 17px; }
+.add-to-sheet { max-width: 560px; }
+.add-to-sheet input { width: 100%; }
+.add-to-sheet .rows { margin-top: 6px; }
+.add-to-sheet .row { width: 100%; border: 0; color: inherit; text-align: left; }
+.report-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.time-report .share-bar { width: 40%; vertical-align: middle; }
+.time-report th.number { white-space: nowrap; }
+
 /* An estimate as a document */
 
 .document .plain-text { margin-left: 0; }
