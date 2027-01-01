@@ -265,6 +265,7 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/repositories", get(git::list).post(git::create))
         .route("/repositories/{id}", patch(git::update).delete(git::delete))
         .route("/repositories/{id}/check", post(git::check))
+        .route("/items/{id}/branch", post(git::create_branch))
         .fallback(|| async { not_found("That address") })
         .layer(middleware::from_fn_with_state(app.clone(), save_in_background));
 

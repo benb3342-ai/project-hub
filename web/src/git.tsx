@@ -1,7 +1,7 @@
 // Git servers for the installation, repositories for a project, and the links shown on a work item.
 
 import { useCallback, useEffect, useState } from "react";
-import { type GitLink, api, messageOf } from "./api";
+import { type GitLink, type FullItem, api, messageOf } from "./api";
 import { useProject } from "./project";
 import { ConfirmButton, Dialog, Field, Form, Problem, formatTime, textFrom } from "./ui";
 
@@ -25,6 +25,8 @@ interface Repository {
   /** Empty until the first check has finished. */
   checked_at: string | null;
   problem: string | null;
+  /** Why build results can't be shown, if something stops us reading them. */
+  build_problem: string | null;
 }
 
 const KIND_NAMES: Record<Kind, string> = { github: "GitHub", forgejo: "Forgejo" };
@@ -161,6 +163,7 @@ export function Repositories() {
                 {repository.merged_state_id && ` Merged work moves to ${stateName(repository.merged_state_id)}.`}
               </span>
               <Problem message={repository.problem} />
+              {repository.build_problem && <p className="muted">Build results can't be shown. {repository.build_problem}</p>}
             </span>
             <button
               disabled={checking !== null}
@@ -220,8 +223,8 @@ function RepositoryForm(props: { repository: Repository | null; servers: GitServ
 
   const permissions =
     kind === "github"
-      ? "On GitHub, make a fine-grained token with read-only access to this repository's Contents and Pull requests."
-      : "In Forgejo, open Settings, then Applications, and make a token that can read repositories.";
+      ? "On GitHub, make a fine-grained token with read-only access to this repository's Pull requests, Actions and Commit statuses. Give it read-only access to Contents, or read and write to create branches from work items."
+      : "In Forgejo, open Settings, then Applications, and make a token that can read repositories, or read and write them to create branches from work items.";
   return (
     <Dialog title={repository ? `Edit ${repository.name}` : "Link a repository"} onClose={onClose}>
       <Form submit={repository ? "Save" : "Link repository"} onSubmit={save} onCancel={onClose}>
@@ -243,7 +246,7 @@ function RepositoryForm(props: { repository: Repository | null; servers: GitServ
         )}
         <Field
           label={repository?.is_token_set ? "New access token (leave empty to keep the present one)" : "Access token (needed for private repositories)"}
-          hint={`${permissions} Project Hub only ever reads.`}
+          hint={`${permissions} Project Hub only writes when someone creates a branch.`}
         >
           <input name="token" type="password" autoComplete="off" />
         </Field>
@@ -268,6 +271,7 @@ function RepositoryForm(props: { repository: Repository | null; servers: GitServ
 }
 
 const HEADINGS: Record<GitLink["kind"], string> = { pull: "Pull requests", branch: "Branches", commit: "Commits" };
+const BUILD_NAMES = { passed: "Checks passed", failed: "Checks failed", running: "Checks running" };
 const STATUS_NAMES = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
 
 /** On a work item: everything in Git that mentions it. */
@@ -292,6 +296,12 @@ export function GitLinks({ links }: { links: GitLink[] }) {
                     .filter(Boolean)
                     .join(", ")}
                 </span>
+                {link.build && (
+                  <span className={`build ${link.build}`}>
+                    {BUILD_NAMES[link.build]}
+                    {link.build_detail && <span className="muted">: {link.build_detail}</span>}
+                  </span>
+                )}
               </span>
             </li>
           ))}
@@ -299,4 +309,65 @@ export function GitLinks({ links }: { links: GitLink[] }) {
       </div>
     );
   });
+}
+
+/** Such as WEB-12-fit-the-rack. */
+function branchName(item: FullItem) {
+  const words = item.title
+    .normalize("NFD")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .split(/[\s-]+/)
+    .filter(Boolean);
+  const name = [item.key, ...words].join("-");
+  // Cut long titles at the end of a word.
+  return name.length <= 60 ? name : name.slice(0, 61).replace(/-[^-]*$/, "");
+}
+
+/** On a work item: creates a branch for it, where a repository has a token that might allow it. */
+export function CreateBranch({ item, onCreated }: { item: FullItem; onCreated: () => Promise<unknown> }) {
+  const { project } = useProject();
+  const [repositories, setRepositories] = useState<Repository[]>([]);
+  const [isOpen, setOpen] = useState(false);
+  useEffect(() => {
+    // Without the list there is just no button.
+    api<Repository[]>("GET", `/projects/${project.id}/repositories`).then((all) => setRepositories(all.filter((one) => one.is_token_set)), () => {});
+  }, [project.id]);
+
+  if (repositories.length === 0) return null;
+  return (
+    <p>
+      <button onClick={() => setOpen(true)}>Create a branch</button>
+      {isOpen && (
+        <Dialog title={`Create a branch for ${item.key}`} onClose={() => setOpen(false)}>
+          <Form
+            submit="Create branch"
+            onCancel={() => setOpen(false)}
+            onSubmit={async (data) => {
+              await api("POST", `/items/${item.id}/branch`, { repository_id: Number(data.get("repository_id")), name: textFrom(data, "name") });
+              await onCreated();
+              setOpen(false);
+            }}
+          >
+            {repositories.length === 1 ? (
+              <input type="hidden" name="repository_id" value={repositories[0]!.id} />
+            ) : (
+              <Field label="Repository">
+                <select name="repository_id">
+                  {repositories.map((repository) => (
+                    <option key={repository.id} value={repository.id}>
+                      {repository.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label="Branch name" hint="It starts from the newest commit on the repository's main branch.">
+              <input name="name" required maxLength={200} autoFocus defaultValue={branchName(item)} />
+            </Field>
+          </Form>
+        </Dialog>
+      )}
+    </p>
+  );
 }

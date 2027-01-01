@@ -10,6 +10,7 @@ use super::{in_background, required_text};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, conflict, invalid, not_found};
 use crate::git::{self, Repository};
+use crate::mentions::mentioned_in_branch;
 use crate::{App, db};
 
 fn done() -> Result<Json<Value>> {
@@ -100,7 +101,7 @@ pub async fn list(State(app): State<App>, user: User, Path(project_id): Path<i64
         &db,
         "SELECT repositories.id, repositories.name, git_servers.name AS server_name,
                 address || '/' || repositories.name AS address, token <> '' AS is_token_set,
-                merged_state_id, checked_at, problem
+                merged_state_id, checked_at, problem, build_problem
          FROM repositories JOIN git_servers ON git_servers.id = server_id
          WHERE project_id = ? ORDER BY repositories.name",
         [project_id],
@@ -247,14 +248,86 @@ pub async fn check(State(app): State<App>, user: User, Path(id): Path<i64>) -> R
     done()
 }
 
+#[derive(Deserialize)]
+pub struct NewBranch {
+    repository_id: i64,
+    name: String,
+}
+
+/// Git's own rules for names, and a little stricter, so that a name works everywhere.
+fn checked_branch(name: &str) -> Result<&str> {
+    let name = name.trim();
+    let is_good = |part: &str| !part.is_empty() && !part.starts_with(['.', '-']) && !part.ends_with(".lock");
+    let is_plain = name.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c));
+    if name.len() <= 200 && is_plain && name.split('/').all(is_good) && !name.contains("..") && !name.ends_with('.') {
+        Ok(name)
+    } else {
+        Err(invalid("A branch name can have letters, numbers, dashes, dots and slashes, but no spaces."))
+    }
+}
+
+/// Creates a branch for a work item on the Git server.
+pub async fn create_branch(
+    State(app): State<App>,
+    user: User,
+    Path(item_id): Path<i64>,
+    Json(new): Json<NewBranch>,
+) -> Result<Json<Value>> {
+    let name = checked_branch(&new.name)?.to_owned();
+    let repository = {
+        let db = app.db();
+        let item = "SELECT project_id, key, number FROM live_items AS items JOIN projects ON projects.id = project_id
+                    WHERE items.id = ?";
+        let (project_id, key, number): (i64, String, i64) = db
+            .query_row(item, [item_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .optional()?
+            .ok_or_else(|| not_found("That work item"))?;
+        require_role(&db, &user, project_id, Role::Member)?;
+        if !mentioned_in_branch(&name, &key).contains(&number) {
+            return Err(invalid(format!(
+                "Keep {key}-{number} in the name, so that the branch shows on this work item."
+            )));
+        }
+        db.query_row(
+            "SELECT kind, address, certificate, repositories.name, token
+             FROM repositories JOIN git_servers ON git_servers.id = server_id WHERE repositories.id = ? AND project_id = ?",
+            [new.repository_id, project_id],
+            |row| {
+                Ok(Repository {
+                    kind: row.get(0)?,
+                    address: row.get(1)?,
+                    certificate: row.get(2)?,
+                    name: row.get(3)?,
+                    token: row.get(4)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or_else(|| not_found("That repository"))?
+    };
+    if repository.token.is_empty() {
+        return Err(invalid(format!("{} needs an access token that can create branches.", repository.name)));
+    }
+    let branch = name.clone();
+    in_background(move || git::create_branch(&repository, &branch)).await?.map_err(invalid)?;
+    // Show it straight away. The next regular check finds it again.
+    app.db().execute(
+        "INSERT INTO git_links (item_id, repository_id, kind, ref, title) VALUES (?1, ?2, 'branch', ?3, ?3)
+         ON CONFLICT DO NOTHING",
+        params![item_id, new.repository_id, name],
+    )?;
+    done()
+}
+
 /// The commits, branches and pull requests that mention a work item, newest first.
 pub fn links_for(db: &Connection, item_id: i64) -> Result<Vec<Value>> {
     let mut links = db::rows(
         db,
         "SELECT git_links.kind, ref, title, author, status, happened_at, repositories.name AS repository,
-                git_servers.kind AS server_kind, address
-         FROM git_links JOIN repositories ON repositories.id = repository_id
+                git_servers.kind AS server_kind, address, builds.result AS build, builds.detail AS build_detail
+         FROM git_links JOIN repositories ON repositories.id = git_links.repository_id
          JOIN git_servers ON git_servers.id = server_id
+         LEFT JOIN builds ON builds.repository_id = repositories.id AND git_links.kind = 'pull' AND pull = ref
          WHERE item_id = ? ORDER BY happened_at DESC, ref",
         [item_id],
     )?;
@@ -269,7 +342,17 @@ pub fn links_for(db: &Connection, item_id: i64) -> Result<Vec<Value>> {
 
 #[cfg(test)]
 mod tests {
-    use super::repository_name;
+    use super::{checked_branch, repository_name};
+
+    #[test]
+    fn branch_names_follow_gits_rules() {
+        for good in ["WEB-12-fit-the-rack", "feature/web-12", "a.b_c"] {
+            assert!(checked_branch(good).is_ok(), "{good}");
+        }
+        for bad in ["", "web 12", "-x", "a//b", "/a", "a/", "a..b", "a.lock", "a/.b", "a.", "a~1", "a?b"] {
+            assert!(checked_branch(bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn repository_names_can_be_pasted_addresses() {

@@ -33,7 +33,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Requests:** give people outside a project a form to ask it for work, with or without an account. Requests wait in a queue to be accepted, and whoever asked can see how theirs is going.
 - **Project templates:** start a project with its columns, labels, rules, pages and work ready made. Use one of ours, or save a project of your own as a template.
 - **Archiving:** put a finished project away without losing it. Everyone can still read it, nothing in it changes, and it can come back at any time. A deleted project can be restored for 30 days.
-- **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
+- **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server, and whether each open pull request passed its checks. Create a branch from a work item with one button. Merging can move the work along.
 - **People:** accounts and roles for each project. Two-step sign-in asks for a code from a phone app as well as a password, and works with no internet connection. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity, workload and retrospectives.
 - **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
 - **Backups:** everything in one file, made every night and restored with one command.

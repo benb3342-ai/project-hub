@@ -482,6 +482,10 @@ mark { background: none; color: inherit; font-weight: 700; text-decoration: unde
 .code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .git-links .tag { flex: none; }
 .git-links .merged { color: var(--purple); }
+.git-links .build { display: block; font-size: 13px; }
+.git-links .build.passed { color: var(--green); }
+.git-links .build.failed { color: var(--danger); }
+.git-links .build.running { color: var(--amber); }
 .git-links .open { color: var(--green); }
 .inline-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .inline-form .problem { order: 1; width: 100%; }

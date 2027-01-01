@@ -8,7 +8,7 @@ import { Definition } from "./cards";
 import { Checklists } from "./checklists";
 import { CopyItem, MoveItem } from "./copy-and-move";
 import { FileList, attachTo } from "./files";
-import { GitLinks } from "./git";
+import { CreateBranch, GitLinks } from "./git";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Links } from "./links";
 import { Markdown, type PageSummary } from "./markdown";
@@ -359,6 +359,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
       )}
 
       <GitLinks links={item.git} />
+      {canEdit && <CreateBranch item={item} onCreated={reload} />}
 
       <h3>Files</h3>
       <FileList

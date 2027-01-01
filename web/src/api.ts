@@ -185,6 +185,10 @@ export interface GitLink {
   happened_at: string | null;
   repository: string;
   url: string;
+  /** For open pull requests, how the builds and tests went. Empty if there are none. */
+  build: "passed" | "failed" | "running" | null;
+  /** Such as the names of what failed. */
+  build_detail: string | null;
 }
 
 export interface TimeEntry {

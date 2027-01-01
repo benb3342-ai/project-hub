@@ -12,21 +12,25 @@ const person = { name: "Ada Lovelace", date: "2027-01-04T10:00:00Z" };
 const commit = (sha, message) => ({ sha, commit: { message, author: person, committer: person } });
 const pull = { number: 4, title: "Fit the rack rails", body: "", user: { login: "ada" }, draft: false };
 const setPull = (state, merged_at) =>
-  Object.assign(pull, { state, merged_at, updated_at: new Date().toISOString(), head: { label: "om-1-fit-rails", ref: "om-1-fit-rails" } });
+  Object.assign(pull, { state, merged_at, updated_at: new Date().toISOString(), head: { label: "om-1-fit-rails", ref: "om-1-fit-rails", sha: "3f9c2d1a7b" } });
 setPull("open", null);
+const branches = ["main", "om-1-fit-rails"];
 
-const gitServer = createServer((request, response) => {
+const gitServer = createServer(async (request, response) => {
   const path = new URL(request.url, "http://localhost").pathname.replace("/api/v1/repos/our-team/rack", "");
   const answers = {
     "": { full_name: "our-team/rack", default_branch: "main" },
     "/pulls": [pull],
-    "/branches": [
-      { name: "main", commit: { id: "3f9c2d1a7b" } },
-      { name: "om-1-fit-rails", commit: { id: "3f9c2d1a7b" } },
-    ],
+    "/branches": branches.map((name) => ({ name, commit: { id: "3f9c2d1a7b" } })),
+    "/commits/3f9c2d1a7b/status": { statuses: [{ context: "test", status: "failure" }, { context: "build", status: "success" }] },
     "/commits": [commit("3f9c2d1a7b", "OM-1 Add the rail measurements"), commit("a81b03cc52", "Tidy up")],
   };
   const isAllowed = request.headers.authorization === `token ${TOKEN}`;
+  if (isAllowed && request.method === "POST" && path === "/branches") {
+    const body = JSON.parse((await request.toArray()).join(""));
+    branches.push(body.new_branch_name);
+    return response.writeHead(201).end("{}");
+  }
   response.writeHead(isAllowed && answers[path] ? 200 : 404).end(JSON.stringify(answers[path] ?? {}));
 });
 await new Promise((ready) => gitServer.listen(18301, "127.0.0.1", ready));
@@ -75,6 +79,16 @@ try {
     assert.equal(await link.getAttribute("href"), "http://127.0.0.1:18301/our-team/rack/commit/3f9c2d1a7b");
     await link.scrollIntoViewIfNeeded();
     await picture("git-work-item");
+
+    // It says how the checks went, and a new branch is one button away.
+    await panel.getByText("Checks failed: test").waitFor();
+    await press("Create a branch", panel);
+    assert.equal(await dialog.getByLabel("Branch name").inputValue(), "OM-1-fit-the-rack-rails");
+    await picture("git-new-branch");
+    await press("Create branch", dialog);
+    await panel.getByRole("link", { name: "OM-1-fit-the-rack-rails" }).scrollIntoViewIfNeeded();
+    assert.equal(branches.at(-1), "OM-1-fit-the-rack-rails");
+    await picture("git-branch-created");
 
     // Merging moves the work along, and the history says why.
     setPull("closed", new Date().toISOString());
