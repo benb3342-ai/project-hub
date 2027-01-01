@@ -174,7 +174,43 @@ await walkthrough("wiki", 18090, async ({ page, address, picture }) => {
   await page.getByRole("navigation").getByRole("link", { name: "Board", exact: true }).first().click();
   await page.locator(".board").waitFor();
   await page.goBack();
-  // The browser reports the refusal, which is what this checks for.
+  // Their change shows, and nothing is thrown away without asking.
+  await page.getByText("Ada Lovelace changed this page after you started writing.").waitFor();
+  await press("See what they changed");
+  await dialog.locator("ins").getByText("Theirs").waitFor();
+  await picture("changed-meanwhile");
+  await press("Close", dialog);
+  await dialog.waitFor({ state: "detached" });
   await press("Cancel");
+  await press("Keep writing", dialog);
+  assert.equal(await text(), "Mine");
+  await press("Cancel");
+  await press("Throw away", dialog);
   await prose.getByText("Theirs").waitFor();
+
+  // What is being written survives closing the browser.
+  await press("Edit");
+  await box.fill("Theirs, and half a");
+  await page.getByText("Your draft is saved.").waitFor();
+  await page.reload();
+  await page.getByText(/You started changing this page on/).waitFor();
+  assert.equal(await prose.innerText(), "Theirs");
+  await picture("unfinished-draft");
+  await press("Carry on writing");
+  assert.equal(await text(), "Theirs, and half a");
+  await box.fill("Theirs, and a whole sentence");
+  await press("Save page");
+  await prose.getByText("Theirs, and a whole sentence").waitFor();
+  await page.waitForTimeout(1500);
+  assert.equal((await send("GET", `/pages/${id}`)).draft, null);
+
+  // Saving over a change that arrives part-way through takes a second press.
+  await press("Edit");
+  await box.fill("Mine after all");
+  const latest = await send("GET", `/pages/${id}`);
+  await send("PATCH", `/pages/${id}`, { title: latest.title, body: "Theirs again", parent_id: null, version: latest.version });
+  await press("Save page");
+  await press("Save mine in place of theirs");
+  await prose.getByText("Mine after all").waitFor();
+  assert.equal((await send("GET", `/pages/${id}/versions/${latest.version + 1}`)).body, "Theirs again");
 });

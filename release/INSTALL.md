@@ -30,6 +30,14 @@ docker run -d --name project-hub --restart unless-stopped -p 127.0.0.1:8080:8080
 
 The second command removes the old version, not your data. On a new installation it only says there is nothing to remove.
 
+## If someone loses their phone
+
+People who use two-step sign-in can get in with one of their recovery codes. If those are lost too, an administrator can turn it off for them on the Admin page. If you are the only administrator, run this on the server:
+
+```sh
+docker exec project-hub /project-hub two-step-off you@example.com --data /data
+```
+
 ## Backups
 
 Project Hub backs up everything each night and keeps the last seven. An administrator can change the time and the number, make one straight away, or download one, on the Admin page. If a backup fails, administrators see why on their Home page.

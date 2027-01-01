@@ -20,9 +20,9 @@ interface WithText {
 /** How many unchanged lines to show around each change. */
 const AROUND = 2;
 
-export function PageChanges({ pageId, versions, latest, onClose }: { pageId: number; versions: PageVersion[]; latest: number; onClose: () => void }) {
-  const [from, setFrom] = useState(latest - 1);
-  const [to, setTo] = useState(latest);
+export function PageChanges({ pageId, versions, first, onClose }: { pageId: number; versions: PageVersion[]; first: [number, number]; onClose: () => void }) {
+  const [from, setFrom] = useState(first[0]);
+  const [to, setTo] = useState(first[1]);
   const [texts, setTexts] = useState<[WithText, WithText] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 

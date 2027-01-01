@@ -26,10 +26,10 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Add materials, travel and other costs, a contingency and a margin, and give tasks a best and worst case to see a range. Print an estimate or save it as a PDF, choosing whether the reader sees your rates and margin. Turn an approved estimate into work items. Save versions to see what changed between them and by how much, and follow the budget: what has been spent, and what the work is likely to cost in the end.
 - **Time:** fill in your whole week on one page, across all your projects. Add up everyone's hours by person, project, skill, week and more, and save the result for Excel.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
-- **Wiki:** pages with pictures, files, version history and links to work items. Comment on a page or on the words you select, start pages from templates, and drag them into order. Long pages get a contents list, versions show what changed, and a page can hold live lists of work. The editor has formatting buttons and a live preview, so nobody needs to know Markdown.
+- **Wiki:** pages with pictures, files, version history and links to work items. Comment on a page or on the words you select, start pages from templates, and drag them into order. Long pages get a contents list, versions show what changed, and a page can hold live lists of work. The editor has formatting buttons and a live preview, so nobody needs to know Markdown. Drafts save themselves as you type.
 - **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server. Merging can move the work along.
-- **People:** accounts and roles for each project. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity, workload and retrospectives.
+- **People:** accounts and roles for each project. Two-step sign-in asks for a code from a phone app as well as a password, and works with no internet connection. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity, workload and retrospectives.
 - **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
 - **Backups:** everything in one file, made every night and restored with one command.
 - **Bin:** deleted work items, pages, comments and estimates can be restored for 30 days.
@@ -136,6 +136,7 @@ node tests/browser/retrospective.mjs target/release/project-hub
 node tests/browser/wiki.mjs target/release/project-hub
 node tests/browser/pages.mjs target/release/project-hub
 node tests/browser/reading.mjs target/release/project-hub
+node tests/browser/two-step.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

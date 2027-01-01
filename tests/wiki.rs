@@ -169,3 +169,38 @@ async fn projects_keep_page_templates() {
     ada.call("DELETE", &format!("/page-templates/{id}"), json!(null)).await;
     assert_eq!(vic.get(&path).await, json!([]));
 }
+
+#[tokio::test]
+async fn drafts_are_private_and_go_once_saved() {
+    let server = Server::new();
+    let ada = server.set_up().await;
+    let project = ada.project("WEB").await;
+    ada.add_person("Grace", &project, "member").await;
+    ada.add_person("Vera", &project, "viewer").await;
+    let grace = server.sign_in("grace@example.com").await;
+    let vera = server.sign_in("vera@example.com").await;
+    let id = page(&ada, &project, "Guide", &json!(null)).await;
+    let (address, draft_address) = (format!("/pages/{id}"), format!("/pages/{id}/draft"));
+    let draft = |body: &str| json!({ "title": "Guide", "body": body, "parent_id": null, "version": 1 });
+
+    assert!(ada.get(&address).await["draft"].is_null());
+    ada.call("PUT", &draft_address, draft("Half a")).await;
+    ada.call("PUT", &draft_address, draft("Half a sentence")).await;
+    assert_eq!(ada.get(&address).await["draft"]["body"], "Half a sentence");
+    assert!(grace.get(&address).await["draft"].is_null());
+    vera.refused("PUT", &draft_address, draft("Mine"), StatusCode::FORBIDDEN, "member").await;
+
+    // Someone else's save leaves it alone, and says so to whoever saves second.
+    grace.call("PATCH", &address, draft("Grace was here")).await;
+    let second = ada.get(&address).await;
+    assert_eq!((&second["version"], &second["draft"]["version"]), (&json!(2), &json!(1)));
+    ada.refused("PATCH", &address, draft("Half a sentence"), StatusCode::CONFLICT, "while you were editing").await;
+    let mut mine = draft("Half a sentence");
+    mine["version"] = json!(2);
+    ada.call("PATCH", &address, mine).await;
+    assert!(ada.get(&address).await["draft"].is_null());
+
+    ada.call("PUT", &draft_address, draft("Never mind")).await;
+    ada.call("DELETE", &draft_address, json!(null)).await;
+    assert!(ada.get(&address).await["draft"].is_null());
+}

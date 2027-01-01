@@ -14,6 +14,8 @@ Usage:
   project-hub serve [options]     Run the server
   project-hub backup <file>       Save all data to one file
   project-hub restore <file>      Load a backup into an empty data folder
+  project-hub two-step-off <email>
+                                  Let in someone who has lost their phone and recovery codes
 
 Options:
   --data <folder>      Where data is kept (default: data)
@@ -74,6 +76,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         ["restore", file] => {
             backup::restore(Path::new(file), &options.data)?;
             println!("Restored {file} into {}", options.data.display());
+            Ok(())
+        }
+        ["two-step-off", email] => {
+            let db = project_hub::db::open(&options.data, &options.backups())?;
+            let id: i64 = project_hub::db::value(&db, "SELECT id FROM users WHERE email = ?", [email])?
+                .ok_or(format!("nobody has the email address {email}"))?;
+            project_hub::two_step::turn_off(&db, id).map_err(|_| "the data couldn't be changed")?;
+            println!("{email} can now sign in with just their password");
             Ok(())
         }
         _ => {

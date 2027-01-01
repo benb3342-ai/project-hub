@@ -8,6 +8,7 @@
 //! - `notifications` decides who hears about what.
 //! - `spreadsheet` reads and writes CSV files.
 //! - `backup` saves and restores everything as a single file, and `nightly` does so every night.
+//! - `two_step` checks codes from a phone app, for people who sign in with more than a password.
 //! - `web` serves the web interface, which is built into the program.
 
 pub mod api;
@@ -21,6 +22,7 @@ pub mod mentions;
 pub mod nightly;
 pub mod notifications;
 pub mod spreadsheet;
+pub mod two_step;
 pub mod web;
 
 use std::collections::HashMap;

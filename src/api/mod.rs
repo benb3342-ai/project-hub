@@ -26,6 +26,7 @@ mod items;
 mod links;
 mod notifications;
 mod page_comments;
+mod page_drafts;
 mod page_templates;
 mod pages;
 mod panels;
@@ -41,6 +42,7 @@ mod time_reports;
 mod timeline;
 mod timesheet;
 mod transfer;
+mod two_step;
 mod types;
 mod views;
 mod workload;
@@ -69,6 +71,10 @@ pub fn router(app: App) -> Router {
         .route("/logout", post(accounts::logout))
         .route("/me", get(accounts::me))
         .route("/me/password", post(accounts::change_password))
+        .route("/me/two-step", post(two_step::start))
+        .route("/me/two-step/on", post(two_step::turn_on))
+        .route("/me/two-step/off", post(two_step::turn_off))
+        .route("/me/two-step/codes", post(two_step::new_codes))
         // The whole installation
         .route("/users", get(accounts::list_users).post(accounts::create_user))
         .route("/users/{id}", patch(accounts::update_user))
@@ -195,6 +201,7 @@ pub fn router(app: App) -> Router {
         // Wiki
         .route("/projects/{id}/pages", get(pages::list).post(pages::create))
         .route("/pages/{id}", get(pages::get).patch(pages::update).delete(pages::delete))
+        .route("/pages/{id}/draft", put(page_drafts::save).delete(page_drafts::delete))
         .route("/pages/{id}/move", post(pages::move_page))
         .route("/pages/{id}/comments", post(page_comments::create))
         .route("/page-comments/{id}", patch(page_comments::update).delete(page_comments::delete))

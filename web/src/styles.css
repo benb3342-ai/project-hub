@@ -972,3 +972,8 @@ progress::-moz-progress-bar { background: var(--green); }
   .status-report .figures { margin: 12px 0; }
   .status-report .lines :is(th, td) { padding-block: 3px; }
 }
+
+/* Two-step sign-in */
+
+.scan { display: block; width: 220px; margin: 12px 0; border-radius: 8px; }
+.recovery-codes { display: grid; grid-template-columns: repeat(2, max-content); gap: 8px 32px; margin: 16px 0; font: 15px ui-monospace, monospace; }

@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { type Account as AccountDetails, api } from "./api";
+import { TwoStep } from "./two-step";
 import { Field, Form, textFrom } from "./ui";
 
-export function Account({ account }: { account: AccountDetails }) {
+export function Account({ account, onChanged }: { account: AccountDetails; onChanged: () => Promise<void> }) {
   const [saved, setSaved] = useState(false);
 
   async function changePassword(data: FormData) {
@@ -26,6 +27,7 @@ export function Account({ account }: { account: AccountDetails }) {
         </Field>
       </Form>
       {saved && <p role="status">Your password has been changed.</p>}
+      <TwoStep account={account} onChanged={onChanged} />
     </div>
   );
 }
