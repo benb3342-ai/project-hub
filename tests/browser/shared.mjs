@@ -35,6 +35,7 @@ export async function walkthrough(name, port, steps) {
   page.on("request", (request) => {
     if (!request.url().startsWith(address)) faults.push(`asked for ${request.url()}`);
   });
+  waitForSaves(page);
   const picture = async (title) => pictures && page.screenshot({ path: join(pictures, `${title}.png`) });
 
   try {
@@ -55,4 +56,21 @@ export async function walkthrough(name, port, steps) {
     server.kill();
     await rm(data, { recursive: true, force: true });
   }
+}
+
+/**
+ * The page shows many changes before the server has saved them. This makes the requests that a walkthrough
+ * sends for itself wait for the page's own, so that they always see what was saved.
+ */
+function waitForSaves(page) {
+  const saving = new Set();
+  page.on("request", (request) => request.method() !== "GET" && saving.add(request));
+  page.on("requestfinished", (request) => saving.delete(request));
+  page.on("requestfailed", (request) => saving.delete(request));
+  const fetch = page.request.fetch.bind(page.request);
+  page.request.fetch = async (...request) => {
+    const latest = Date.now() + 5000;
+    while (saving.size > 0 && Date.now() < latest) await new Promise((done) => setTimeout(done, 10));
+    return fetch(...request);
+  };
 }
