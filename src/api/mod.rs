@@ -24,6 +24,7 @@ mod home;
 mod import;
 mod items;
 mod links;
+mod moves;
 mod notifications;
 mod page_comments;
 mod page_drafts;
@@ -33,6 +34,7 @@ mod panels;
 mod projects;
 pub mod repeats;
 mod retrospectives;
+mod rules;
 mod safe;
 mod search;
 mod sprints;
@@ -47,7 +49,7 @@ mod types;
 mod views;
 mod workload;
 
-pub use items::{History, apply_changes};
+pub use items::{History, apply_changes, move_by_itself};
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Request, State};
@@ -128,6 +130,8 @@ pub fn router(app: App) -> Router {
         .route("/field-options/{id}", patch(fields::update_option).delete(fields::delete_option))
         // Templates and repeating work
         .route("/projects/{id}/templates", post(templates::create))
+        .route("/projects/{id}/rules", get(rules::list).post(rules::create))
+        .route("/rules/{id}", put(rules::update).patch(rules::pause).delete(rules::delete))
         .route("/templates/{id}", get(templates::get).patch(templates::update).delete(templates::delete))
         .route("/projects/{id}/repeats", get(repeats::list).post(repeats::create))
         .route("/repeats/{id}", patch(repeats::update).delete(repeats::delete))

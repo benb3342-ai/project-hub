@@ -29,6 +29,26 @@ export interface State extends Named {
   wip_limit: number | null;
   /** What must be true before work leaves the column, one thing on each line. */
   definition_of_done: string;
+  /** The columns that work can come here from. Null means any. */
+  comes_from: number[] | null;
+  /** Who can move work here, as well as project admins. Null means anyone who can change work. */
+  movers: number[] | null;
+  /** What must be filled in before work comes here. moves.tsx names them. */
+  needs: string[];
+}
+
+export type RuleEvent = "created" | "moved" | "started_inside" | "finished_inside";
+
+/** Something that Project Hub does by itself when something else happens. */
+export interface Rule extends Named {
+  event: RuleEvent;
+  /** For "moved", the column the work arrives in. */
+  state_id: number | null;
+  /** The `key` of the type of work it is for, or null for all of them. */
+  type: string | null;
+  changes: { state_id?: number; assignee_id?: number; priority?: Priority; label_id?: number };
+  is_paused: boolean;
+  last_used: string | null;
 }
 
 export interface Label extends Named {

@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use ureq::tls::{PemItem, RootCerts, TlsConfig, parse_pem};
 
-use crate::api::{History, apply_changes};
+use crate::api::move_by_itself;
 use crate::auth::User;
 use crate::mentions::{mentioned_in_branch, mentioned_numbers};
 use crate::{App, db};
@@ -486,27 +486,13 @@ fn save(db: &mut Connection, id: i64, news: &News) -> crate::error::Result<()> {
                     [project_id, item_number],
                 )?;
                 if let Some(item) = item.filter(|item| !already_merged.contains(item)) {
-                    move_item(&tx, item, state, linked_by, &format!("Pull request #{number}"))?;
+                    let user = User { id: linked_by, is_admin: false };
+                    move_by_itself(&tx, &user, item, state, &format!("Pull request #{number}"))?;
                 }
             }
         }
     }
     tx.commit()?;
-    Ok(())
-}
-
-/// Moves a work item, and says in its history what caused it.
-fn move_item(db: &Connection, item: i64, state: i64, linked_by: i64, made_by: &str) -> crate::error::Result<()> {
-    let last: i64 = db.query_row("SELECT coalesce(max(id), 0) FROM activity", [], |row| row.get(0))?;
-    let user = User { id: linked_by, is_admin: false };
-    apply_changes(db, &user, item, Map::from_iter([("state_id".to_owned(), json!(state))]), History::Record)?;
-    let changes = db
-        .prepare("UPDATE activity SET made_by = ? WHERE id > ? AND item_id = ? RETURNING id")?
-        .query_map(params![made_by, last, item], |row| row.get(0))?
-        .collect::<rusqlite::Result<Vec<i64>>>()?;
-    for change in changes {
-        crate::notifications::item_changed_automatically(db, item, linked_by, change)?;
-    }
     Ok(())
 }
 

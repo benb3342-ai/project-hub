@@ -8,8 +8,8 @@ use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::required_text;
 use super::types::{COLOURS, check_word};
+use super::{moves, required_text, rules};
 use crate::auth::{Role, User, require_role};
 use crate::calendar::WorkingDays;
 use crate::error::{Result, conflict, internal, invalid, not_found};
@@ -72,6 +72,8 @@ pub struct StateChanges {
     wip_limit: Option<i64>,
     /// What must be true before work leaves the column, one thing on each line.
     definition_of_done: Option<String>,
+    #[serde(flatten)]
+    limits: moves::Limits,
 }
 
 #[derive(Deserialize)]
@@ -182,11 +184,16 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
         member["skill_ids"] = json!(ids(&db, skills, member["id"].as_i64())?);
     }
     project["members"] = json!(members);
-    project["states"] = json!(db::rows(
+    let mut states = db::rows(
         &db,
-        "SELECT id, name, category, wip_limit, definition_of_done FROM states WHERE project_id = ? ORDER BY position",
+        "SELECT id, name, category, wip_limit, definition_of_done, comes_from, movers, needs
+         FROM states WHERE project_id = ? ORDER BY position",
         [id],
-    )?);
+    )?;
+    for state in &mut states {
+        moves::unpack(state)?;
+    }
+    project["states"] = json!(states);
     project["labels"] = json!(db::rows(
         &db,
         "SELECT id, name, colour FROM labels WHERE project_id = ? ORDER BY name COLLATE NOCASE",
@@ -377,6 +384,7 @@ pub async fn update_state(
         }
         tx.execute("UPDATE states SET definition_of_done = ? WHERE id = ?", params![definition, id])?;
     }
+    moves::set_limits(&tx, project_id, id, changes.limits)?;
     if let Some(position) = changes.position {
         let mut order = state_ids(&tx, project_id)?;
         order.retain(|other| *other != id);
@@ -395,6 +403,10 @@ pub async fn delete_state(State(app): State<App>, user: User, Path(id): Path<i64
     if db::exists(&tx, "SELECT 1 FROM live_items WHERE state_id = ?", [id])? {
         return Err(conflict("Move the work items out of this column first."));
     }
+    if let Some(rule) = rules::using_column(&tx, project_id, id)? {
+        return Err(conflict(format!("The rule “{rule}” uses this column. Change or delete the rule first.")));
+    }
+    moves::forget_column(&tx, project_id, id)?;
     // Work in the bin moves to the most similar column, in case it is restored.
     // The charts count work that was once in this column as being there too.
     for table in ["items", "stays"] {

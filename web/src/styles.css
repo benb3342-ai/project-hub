@@ -305,6 +305,7 @@ mark { background: none; color: inherit; font-weight: 700; text-decoration: unde
 .column { background: var(--sunken); border-radius: 8px; padding: 8px; min-height: 90px; }
 .column > li + li { margin-top: 8px; }
 .column.over-limit { background: light-dark(#fbebea, #2c1b1b); }
+.column.closed { opacity: .45; }
 .limit-count { font-weight: 600; color: var(--muted); }
 .limit-count.over { color: var(--danger); }
 .column.folded { display: flex; justify-content: center; cursor: pointer; }
@@ -459,6 +460,8 @@ mark { background: none; color: inherit; font-weight: 700; text-decoration: unde
 .settings-list li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .settings-list details { flex-basis: 100%; font-size: 13px; color: var(--muted); }
 .settings-list details textarea { margin: 6px 0; color: var(--ink); }
+.column-limits > :is(label, span) { display: block; margin-top: 8px; }
+.column-limits .checks { margin: 4px 0 8px; color: var(--ink); }
 .card-colours { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .card-colours .pair { flex-wrap: nowrap; font-weight: 400; }
 .no-colour { visibility: hidden; }

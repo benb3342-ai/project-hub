@@ -137,6 +137,7 @@ node tests/browser/wiki.mjs target/release/project-hub
 node tests/browser/pages.mjs target/release/project-hub
 node tests/browser/reading.mjs target/release/project-hub
 node tests/browser/two-step.mjs target/release/project-hub
+node tests/browser/rules.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

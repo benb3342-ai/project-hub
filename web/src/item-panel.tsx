@@ -13,6 +13,7 @@ import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Links } from "./links";
 import { Markdown, type PageSummary } from "./markdown";
 import { milestonesFor } from "./milestones";
+import { canMove } from "./moves";
 import { ItemIcon, useProject } from "./project";
 import { RepeatForm, describeRepetition } from "./repeats";
 import { Link, navigate, withItem } from "./router";
@@ -172,7 +173,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         <SavedText key={item.title} label="Title" className="title-input" value={item.title} onSave={(title) => save({ title })} />
         <div className="properties">
           <Property label="Status">
-            <Choice value={item.state_id} options={project.states} onChoose={(id) => save({ state_id: id! })} />
+            <Choice value={item.state_id} options={project.states} isOpen={(id) => canMove(item.state_id, project.states.find((other) => other.id === id)!, project, account.id)} onChoose={(id) => save({ state_id: id! })} />
           </Property>
           <Property label="Assignee">
             <Choice value={item.assignee_id} options={assignable} none="Unassigned" onChoose={(id) => save({ assignee_id: id })} />
@@ -541,12 +542,12 @@ function Property({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Choice(props: { value: number | null; options: Named[]; none?: string; onChoose: (id: number | null) => void }) {
+function Choice(props: { value: number | null; options: Named[]; none?: string; isOpen?: (id: number) => boolean; onChoose: (id: number | null) => void }) {
   return (
     <select value={props.value ?? ""} onChange={(event) => props.onChoose(event.target.value ? Number(event.target.value) : null)}>
       {props.none && <option value="">{props.none}</option>}
       {props.options.map((option) => (
-        <option key={option.id} value={option.id}>
+        <option key={option.id} value={option.id} disabled={props.isOpen && !props.isOpen(option.id)}>
           {option.name}
         </option>
       ))}

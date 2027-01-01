@@ -115,7 +115,7 @@ fn check_can_sign_in(db: &Connection, person: Value) -> Result<Value> {
     }
 }
 
-fn check_label(db: &Connection, project_id: i64, id: &Value) -> Result<Value> {
+pub fn check_label(db: &Connection, project_id: i64, id: &Value) -> Result<Value> {
     let is_ours = "SELECT 1 FROM labels WHERE id = ? AND project_id = ?";
     match id.as_i64() {
         Some(label) if db::exists(db, is_ours, [label, project_id])? => Ok(json!(label)),

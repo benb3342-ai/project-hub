@@ -12,8 +12,8 @@ use super::attachments::{self, Holder};
 use super::bin::{self, Kind};
 use super::notifications::has_unread;
 use super::{
-    check_date_order, checklists, fields as own_fields, links, optional_date, required_text, safe, sprints, templates,
-    types,
+    check_date_order, checklists, fields as own_fields, links, moves, optional_date, required_text, rules, safe,
+    sprints, templates, types,
 };
 use crate::auth::{Role, User, require_role};
 use crate::error::{AppError, Result, forbidden, internal, invalid, not_found};
@@ -261,7 +261,9 @@ pub async fn create(
 pub fn insert(db: &Connection, user: &User, project_id: i64, title: &str, fields: Map<String, Value>) -> Result<i64> {
     let id = insert_untold(db, user, project_id, title)?;
     notifications::follow_if_new(db, Subject::Item(id), user.id)?;
-    apply_changes(db, user, id, fields, History::Skip)?;
+    change_fields(db, user, id, fields, History::Skip)?;
+    rules::after_creating(db, user, id)?;
+    sprints::snapshot_active(db, project_id)?;
     Ok(id)
 }
 
@@ -299,12 +301,13 @@ pub fn insert_automatically(
         })?;
     let assignee = fields.get("assignee_id").and_then(Value::as_i64);
     let description = fields.get("description").and_then(Value::as_str).unwrap_or_default().to_owned();
-    change_fields(db, owner, id, fields, History::SkipAndTellNobody)?;
-    sprints::snapshot_active(db, project_id)?;
+    change(db, owner, id, fields, History::SkipAndTellNobody, true)?;
     if let Some(assignee) = assignee {
         notifications::assigned_automatically(db, id, owner.id, assignee, created)?;
     }
     notifications::mentioned(db, Subject::Item(id), owner.id, None, "", &description)?;
+    rules::after_creating(db, owner, id)?;
+    sprints::snapshot_active(db, project_id)?;
     Ok(id)
 }
 
@@ -448,8 +451,57 @@ pub fn change_fields(
     db: &Connection,
     user: &User,
     id: i64,
+    fields: Map<String, Value>,
+    history: History,
+) -> Result<bool> {
+    let state = || db::value::<i64>(db, "SELECT state_id FROM items WHERE id = ?", [id]);
+    let before = state()?;
+    let is_changed = change(db, user, id, fields, history, false)?;
+    if history == History::Record && state()? != before {
+        rules::after_moving(db, user, id)?;
+    }
+    Ok(is_changed)
+}
+
+/// Makes a change that nobody asked for directly, because of a rule or a merged pull request.
+/// The history and the inbox say it came from `made_by`. Says whether anything changed.
+pub fn change_by_itself(
+    db: &Connection,
+    user: &User,
+    id: i64,
+    fields: Map<String, Value>,
+    made_by: &str,
+) -> Result<bool> {
+    let last: i64 = db.query_row("SELECT coalesce(max(id), 0) FROM activity", [], |row| row.get(0))?;
+    let is_changed = change(db, user, id, fields, History::Record, true)?;
+    let changes = db
+        .prepare_cached("UPDATE activity SET made_by = ? WHERE id > ? AND item_id = ? RETURNING id")?
+        .query_map(params![made_by, last, id], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()?;
+    for change in changes {
+        notifications::item_changed_automatically(db, id, user.id, change)?;
+    }
+    Ok(is_changed)
+}
+
+/// Moves work to another column by itself, and does what the rules say about that.
+pub fn move_by_itself(db: &Connection, user: &User, id: i64, state_id: i64, made_by: &str) -> Result<()> {
+    if change_by_itself(db, user, id, Map::from_iter([("state_id".to_owned(), json!(state_id))]), made_by)? {
+        rules::after_moving(db, user, id)?;
+        sprints::snapshot_active(db, project_of_item(db, id)?)?;
+    }
+    Ok(())
+}
+
+/// Saves new values, records them and tells people. Limits on moving between columns hold back people,
+/// but not what Project Hub does by itself.
+fn change(
+    db: &Connection,
+    user: &User,
+    id: i64,
     mut fields: Map<String, Value>,
     history: History,
+    is_by_itself: bool,
 ) -> Result<bool> {
     let project_id = project_of_item(db, id)?;
     let current = db::row(db, "SELECT * FROM items WHERE id = ?", [id])?.ok_or_else(|| not_found("That work item"))?;
@@ -478,6 +530,7 @@ pub fn change_fields(
     safe::keep_features_consistent(db, &current, &mut fields)?;
 
     let mut changed = false;
+    let mut moved_to = None;
     for (field, given) in &fields {
         if field == "label_ids" {
             changed |= change_labels(db, user, id, project_id, given, history)?;
@@ -499,6 +552,15 @@ pub fn change_fields(
             continue;
         }
         changed = true;
+        if field == "state_id" && !is_by_itself {
+            let to = new.as_i64().unwrap_or_default();
+            moves::check_person(db, user, to)?;
+            // New work can start in any column, however much is filled in.
+            if history == History::Record {
+                moves::check_route(db, old.as_i64().unwrap_or_default(), to)?;
+                moved_to = Some(to);
+            }
+        }
         // `checked_value` has already refused any name that isn't one of our columns.
         db.prepare_cached(&format!("UPDATE items SET {field} = ? WHERE id = ?"))?.execute(params![to_sql(&new), id])?;
         if field == "state_id" {
@@ -529,6 +591,9 @@ pub fn change_fields(
         if old != new {
             record(db, id, user.id, "type", Some(&old), Some(&new))?;
         }
+    }
+    if let Some(to) = moved_to {
+        moves::check_needs(db, id, to)?;
     }
     if changed {
         check_dates_and_family(db, id)?;

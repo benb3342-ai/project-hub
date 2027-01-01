@@ -5,9 +5,11 @@ import { type Category, type Concern, type Named, type Role, api } from "./api";
 import { CONCERN_NAMES } from "./cards";
 import { OwnFields, WorkTypes } from "./customise";
 import { Repositories } from "./git";
+import { ColumnLimits } from "./moves";
 import { useProject } from "./project";
 import { Repeats } from "./repeats";
 import { Link } from "./router";
+import { Rules } from "./rules";
 import { PageTemplates } from "./page-templates";
 import { Templates } from "./templates";
 import { COLOURS } from "./type-icons";
@@ -64,6 +66,7 @@ export function Settings({ onChanged }: { onChanged: () => Promise<void> }) {
         <WorkingHours />
         <Members />
         <Columns />
+        <Rules />
         <CardColours />
         <WorkTypes />
         <OwnFields />
@@ -176,7 +179,7 @@ function Columns() {
       <p className="muted">
         The category tells charts what a column means, so you can name columns however you like. Set a limit to be
         warned on the board when a column holds too much at once. Limits leave out epics and features, and never stop anyone moving work.
-        A definition of done reminds people what must be true before work leaves a column.
+        A definition of done reminds people what must be true before work leaves a column. “Moving work here” can hold work back until things are filled in.
       </p>
       <ul className="settings-list">
         {project.states.map((state, index) => (
@@ -230,6 +233,7 @@ function Columns() {
                 }}
               />
             </details>
+            <ColumnLimits state={state} onChange={(limits) => change(state.id, limits)} />
           </li>
         ))}
       </ul>
