@@ -188,7 +188,7 @@ fn whole(amount: f64) -> i64 {
 /// Every figure that a contract might ask for. The ones that would divide by nothing are empty.
 fn measures(all: f64, now: Figures) -> Value {
     let Figures { planned, earned, actual } = now;
-    let over = |top: f64, bottom: f64| (bottom > 0.0).then(|| top / bottom);
+    let over = |top: f64, bottom: f64| (bottom > 0.0).then_some(top / bottom);
     let cost_index = over(earned, actual);
     // At the rate things have gone so far, the rest will cost in proportion.
     let at_end = cost_index.and_then(|index| over(all, index));
