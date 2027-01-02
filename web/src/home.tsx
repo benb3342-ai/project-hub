@@ -15,6 +15,8 @@ interface HomeData {
   })[];
   /** Sent to administrators when the last backup failed. */
   backup_problem: string | null;
+  /** Sent to administrators when emails aren't getting through. */
+  mail_problem: string | null;
   /** Projects where people have asked for work and nobody has decided yet. */
   requests: { key: string; name: string; waiting: number }[];
   activity: (Activity & { key: string; title: string })[];
@@ -34,6 +36,11 @@ export function Home({ hasProjects, onCreate }: { hasProjects: boolean; onCreate
       {data.backup_problem && (
         <p className="problem" role="alert">
           The last backup couldn't be made: {data.backup_problem} <Link href="/admin">Open Admin</Link>
+        </p>
+      )}
+      {data.mail_problem && (
+        <p className="problem" role="alert">
+          Emails aren't being sent: {data.mail_problem} <Link href="/admin">Open Admin</Link>
         </p>
       )}
       {!hasProjects && (

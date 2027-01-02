@@ -14,6 +14,7 @@ mod checklists;
 mod copy;
 mod critical_path;
 mod details;
+mod directory;
 mod estimate_costs;
 mod estimate_versions;
 mod estimates;
@@ -26,8 +27,9 @@ mod home;
 mod import;
 mod items;
 mod links;
+mod mail;
 mod moves;
-mod notifications;
+pub mod notifications;
 mod overview;
 mod page_comments;
 mod page_drafts;
@@ -83,12 +85,16 @@ pub fn router(app: App) -> Router {
         .route("/me/two-step/on", post(two_step::turn_on))
         .route("/me/two-step/off", post(two_step::turn_off))
         .route("/me/two-step/codes", post(two_step::new_codes))
+        .route("/me/email", put(mail::choose_news))
         .route("/me/sign-ins", get(access::list_sign_ins).delete(access::end_other_sign_ins))
         .route("/me/sign-ins/{id}", delete(access::end_sign_in))
         .route("/me/tokens", get(access::list_tokens).post(access::create_token))
         .route("/me/tokens/{id}", delete(access::delete_token))
         // The whole installation
         .route("/audit", get(audit::list))
+        .route("/admin/directory", get(directory::get).put(directory::update))
+        .route("/admin/mail", get(mail::get).put(mail::update))
+        .route("/admin/mail/test", post(mail::send_test))
         .route("/audit/export", get(audit::export))
         .route("/users", get(accounts::list_users).post(accounts::create_user))
         .route("/users/{id}", patch(accounts::update_user))

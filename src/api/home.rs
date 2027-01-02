@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::types::LOOK;
 use crate::auth::User;
 use crate::error::Result;
+use crate::mail;
 use crate::{App, db, nightly};
 
 pub async fn home(State(app): State<App>, user: User) -> Result<Json<Value>> {
@@ -51,7 +52,8 @@ pub async fn home(State(app): State<App>, user: User) -> Result<Json<Value>> {
     // Administrators need to know if backups have stopped working.
     let backup_problem = if user.is_admin { Some(nightly::settings(&db)?.problem) } else { None };
     let backup_problem = backup_problem.filter(|problem| !problem.is_empty());
+    let mail_problem = if user.is_admin { mail::problem(&db)? } else { None };
     Ok(Json(
-        json!({ "assigned": assigned, "activity": activity, "requests": requests, "backup_problem": backup_problem }),
+        json!({ "assigned": assigned, "activity": activity, "requests": requests, "backup_problem": backup_problem, "mail_problem": mail_problem }),
     ))
 }

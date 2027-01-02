@@ -1,10 +1,12 @@
-// Settings for the whole installation: people, skills, rates, holidays, Git servers and backups.
+// Settings for the whole installation: people, skills, rates, holidays, company accounts, email, Git servers and backups.
 
 import { useCallback, useEffect, useState } from "react";
 import { type Account, type Skill, api, messageOf } from "./api";
 import { BackupSettings } from "./backups";
+import { CompanyAccounts } from "./directory";
 import { GitServers } from "./git";
 import { Holidays } from "./holidays";
+import { MailSettings } from "./mail";
 import { Link } from "./router";
 import { ConfirmButton, Dialog, Field, Form, type InstallationSettings, Problem, textFrom, useMoney } from "./ui";
 
@@ -39,6 +41,8 @@ export function Admin({ account }: { account: Account }) {
               </span>
               {person.is_admin && <span className="tag">Administrator</span>}
               {person.is_two_step_on && <span className="tag">Two-step sign-in</span>}
+              {person.is_from_directory && <span className="tag">Company account</span>}
+              {person.is_gone && <span className="tag">No longer in the directory</span>}
               {!person.is_active && <span className="tag">Turned off</span>}
               <button onClick={() => setEditing(person)}>Edit</button>
             </li>
@@ -85,6 +89,10 @@ export function Admin({ account }: { account: Account }) {
       </section>
 
       <Holidays />
+
+      <CompanyAccounts onChanged={refresh} />
+
+      <MailSettings account={account} />
 
       <GitServers />
 
@@ -180,6 +188,12 @@ function CurrencyChoice() {
 
 function PersonForm(props: { person: Account | null; isSelf: boolean; skills: Skill[]; onClose: () => void; onSaved: () => Promise<void> }) {
   const { person, isSelf, onClose } = props;
+  const [isDirectoryOn, setIsDirectoryOn] = useState(false);
+  useEffect(() => void api<{ is_directory_on: boolean }>("GET", "/status").then((status) => setIsDirectoryOn(status.is_directory_on), () => {}), []);
+  const [isFromDirectory, setIsFromDirectory] = useState(person?.is_from_directory ?? false);
+  const [isAdmin, setIsAdmin] = useState(person?.is_admin ?? false);
+  // Administrators keep a password here as well, for when the directory can't be reached.
+  const needsPassword = !isFromDirectory || isAdmin;
   async function save(data: FormData) {
     const password = textFrom(data, "password");
     const fields = {
@@ -187,7 +201,8 @@ function PersonForm(props: { person: Account | null; isSelf: boolean; skills: Sk
       email: textFrom(data, "email"),
       ...(password && { password }),
       // Nobody can remove their own access, so those boxes aren't shown.
-      ...(!isSelf && { is_admin: data.has("is_admin") }),
+      ...(!isSelf && { is_admin: isAdmin }),
+      is_from_directory: isFromDirectory,
       ...(person && { skill_ids: data.getAll("skill_ids").map(Number) }),
       ...(person && !isSelf && { is_active: data.has("is_active") }),
       turn_off_two_step: data.has("turn_off_two_step"),
@@ -205,12 +220,22 @@ function PersonForm(props: { person: Account | null; isSelf: boolean; skills: Sk
         <Field label="Email address">
           <input name="email" type="email" required defaultValue={person?.email} />
         </Field>
-        {!isSelf && (
+        {(isDirectoryOn || person?.is_from_directory) && (
+          <label className="check">
+            <input type="checkbox" checked={isFromDirectory} onChange={(event) => setIsFromDirectory(event.target.checked)} /> Signs in with their
+            company account
+          </label>
+        )}
+        {!isSelf && needsPassword && (
           <Field
-            label={person ? "New password (leave empty to keep the current one)" : "First password"}
-            hint="At least 10 characters. Give it to them privately, and ask them to change it."
+            label={person?.is_password_here ? "New password (leave empty to keep the current one)" : "First password"}
+            hint={
+              isFromDirectory
+                ? "At least 10 characters. An administrator needs one here too, for when the company directory can't be reached."
+                : "At least 10 characters. Give it to them privately, and ask them to change it."
+            }
           >
-            <input name="password" type="password" required={!person} minLength={10} autoComplete="new-password" />
+            <input name="password" type="password" required={!person?.is_password_here} minLength={10} autoComplete="new-password" />
           </Field>
         )}
         {person && props.skills.length > 0 && (
@@ -227,7 +252,7 @@ function PersonForm(props: { person: Account | null; isSelf: boolean; skills: Sk
         )}
         {!isSelf && (
           <label className="check">
-            <input name="is_admin" type="checkbox" defaultChecked={person?.is_admin} /> Administrator: can see every project and manage accounts
+            <input type="checkbox" checked={isAdmin} onChange={(event) => setIsAdmin(event.target.checked)} /> Administrator: can see every project and manage accounts
           </label>
         )}
         {person && !isSelf && (

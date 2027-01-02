@@ -5,13 +5,17 @@ import { Field, Form, Problem, textFrom } from "./ui";
 /** Signs someone in or, on a new installation, creates the first administrator. */
 export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [isDirectoryOn, setIsDirectoryOn] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** What they typed first, while their code is being asked for. */
   const [given, setGiven] = useState<{ email: string; password: string } | null>(null);
 
   useEffect(() => {
-    api<{ needs_setup: boolean }>("GET", "/status").then(
-      (status) => setNeedsSetup(status.needs_setup),
+    api<{ needs_setup: boolean; is_directory_on: boolean }>("GET", "/status").then(
+      (status) => {
+        setNeedsSetup(status.needs_setup);
+        setIsDirectoryOn(status.is_directory_on);
+      },
       (cause) => setProblem(messageOf(cause)),
     );
   }, []);
@@ -60,10 +64,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
             <input name="name" required autoComplete="name" autoFocus />
           </Field>
         )}
-        <Field label="Email address">
-          <input name="email" type="email" required autoComplete="username" autoFocus={!needsSetup} />
+        <Field label={isDirectoryOn ? "Email address or username" : "Email address"}>
+          <input name="email" type={isDirectoryOn ? "text" : "email"} required autoComplete="username" autoCapitalize="none" autoFocus={!needsSetup} />
         </Field>
-        <Field label="Password" hint={needsSetup ? "At least 10 characters." : undefined}>
+        <Field label="Password" hint={needsSetup ? "At least 10 characters." : isDirectoryOn ? "Use your company account, if you have one." : undefined}>
           <input
             name="password"
             type="password"

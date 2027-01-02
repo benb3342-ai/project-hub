@@ -29,12 +29,13 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Time:** fill in your whole week on one page, across all your projects. Add up everyone's hours by person, project, skill, week and more, and save the result for Excel.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
 - **Wiki:** pages with pictures, files, version history and links to work items. Comment on a page or on the words you select, start pages from templates, and drag them into order. Long pages get a contents list, versions show what changed, and a page can hold live lists of work. The editor has formatting buttons and a live preview, so nobody needs to know Markdown. Drafts save themselves as you type.
-- **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server.
+- **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server, and if you have one it can send the same news by email.
 - **Requests:** give people outside a project a form to ask it for work, with or without an account. Requests wait in a queue to be accepted, and whoever asked can see how theirs is going.
 - **Project templates:** start a project with its columns, labels, rules, pages and work ready made. Use one of ours, or save a project of your own as a template.
 - **Archiving:** put a finished project away without losing it. Everyone can still read it, nothing in it changes, and it can come back at any time. A deleted project can be restored for 30 days.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server, and whether each open pull request passed its checks. Create a branch from a work item with one button. Merging can move the work along.
 - **People:** accounts and roles for each project. Two-step sign-in asks for a code from a phone app as well as a password, and works with no internet connection. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity, workload and retrospectives. See everywhere you are signed in, and sign out a device you have lost.
+- **Company accounts:** let people sign in with the account they already have, from Active Directory or another LDAP directory on your own network. Anyone who leaves is locked out within an hour.
 - **Audit log:** administrators see who signed in, changed settings, or gave someone access.
 - **API:** let your own scripts read and change work with access tokens. The guide is built in, with examples for Linux and PowerShell.
 - **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
@@ -148,6 +149,7 @@ node tests/browser/rules.mjs target/release/project-hub
 node tests/browser/starting.mjs target/release/project-hub
 node tests/browser/overview.mjs target/release/project-hub
 node tests/browser/access.mjs target/release/project-hub
+node tests/browser/company.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

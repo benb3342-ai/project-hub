@@ -38,6 +38,27 @@ People who use two-step sign-in can get in with one of their recovery codes. If 
 docker exec project-hub /project-hub two-step-off you@example.com --data /data
 ```
 
+## Sign in with company accounts
+
+People can sign in with their account from Active Directory, or any other directory that uses LDAP. An administrator sets this up under **Company accounts** on the Admin page. You need:
+
+- The address of the directory. Use `ldaps://` if you can. With `ldap://` the connection becomes private once it opens, unless you say otherwise.
+- The part of it that people are in, such as `OU=Staff,DC=example,DC=com`.
+- An account that can read it, for Project Hub to look people up with. For Active Directory, `project-hub@example.com` works as well as the full name.
+- The certificate of your certificate authority, if your organisation issues its own.
+
+The settings are tried out as you save them, and aren't turned on unless they work. Project Hub passes each password to the directory to check, and never keeps it.
+
+People who already have an account here go on using their password until you edit them and choose **Signs in with their company account**. Administrators keep a password here as well, so that they can get in when the directory is down. Project Hub checks every hour for people who have left the directory or been turned off in it, and locks them out.
+
+## Send emails
+
+Project Hub can send people what is new in their inbox. An administrator sets this up under **Email** on the Admin page, with the details of your own mail server. Nothing is sent until then. Each person chooses what to get on their own page, by clicking their name.
+
+If emails stop getting through, administrators see why on Home. News waits until the mail server is back.
+
+The passwords you give for the mail server and the directory are kept in Project Hub's data, and so in its backups. Keep both private.
+
 ## Backups
 
 Project Hub backs up everything each night and keeps the last seven. An administrator can change the time and the number, make one straight away, or download one, on the Admin page. If a backup fails, administrators see why on their Home page.
