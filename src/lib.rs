@@ -2,6 +2,7 @@
 //!
 //! - `api` holds the request handlers, one file per subject.
 //! - `auth` covers passwords, sessions and permissions.
+//! - `audit` keeps a log of who signed in, and who changed what people can do.
 //! - `calendar` works out dates around weekends and working hours, and days that repeat.
 //! - `db` opens and upgrades the SQLite database.
 //! - `git` reads news from GitHub and Forgejo, and `mentions` spots work item keys and people's names in text.
@@ -12,6 +13,7 @@
 //! - `web` serves the web interface, which is built into the program.
 
 pub mod api;
+pub mod audit;
 pub mod auth;
 pub mod backup;
 pub mod calendar;

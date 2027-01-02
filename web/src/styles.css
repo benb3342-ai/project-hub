@@ -1021,3 +1021,10 @@ progress::-moz-progress-bar { background: var(--green); }
 .overview-epics a:hover { text-decoration: underline; }
 .overview-people li { display: flex; gap: 8px; align-items: center; padding: 5px 0; }
 .overview-dates li { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 12px; padding: 5px 0; }
+
+/* The audit log */
+
+.audit-filters { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: end; }
+.audit-filters > a { padding: 0 0 20px; }
+.audit { list-style: none; padding: 0; }
+.audit li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

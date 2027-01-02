@@ -1,10 +1,12 @@
 // The frame around every screen: who is signed in, the sidebar, and which page to show.
 
 import { useCallback, useEffect, useState } from "react";
+import { ApiGuide } from "./access";
 import { Account as AccountPage } from "./account";
 import { Admin } from "./admin";
 import { type Account, type ProjectSummary, api, messageOf } from "./api";
 import { AskForm, Asked } from "./ask";
+import { AuditLog } from "./audit";
 import { Home } from "./home";
 import { Inbox, useUnreadCount } from "./inbox";
 import { NewProject } from "./new-project";
@@ -104,11 +106,11 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
         </Link>
         <div className="sidebar-end">
           {account.is_admin && (
-            <Link href="/admin" aria-current={here("/admin")}>
+            <Link href="/admin" aria-current={page === "admin" ? "page" : undefined}>
               Admin
             </Link>
           )}
-          <Link href="/account" aria-current={here("/account")}>
+          <Link href="/account" aria-current={page === "account" ? "page" : undefined}>
             <Avatar name={account.name} /> {account.name}
           </Link>
           <button className="quiet" onClick={signOut}>
@@ -124,8 +126,8 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
         {page === "projects" && <PutAwayProjects onChanged={loadProjects} />}
         {page === "inbox" && <Inbox unread={unread} />}
         {page === "time" && <Time screen={projectKey} projects={projects} />}
-        {page === "admin" && account.is_admin && <Admin account={account} />}
-        {page === "account" && <AccountPage account={account} onChanged={onChanged} />}
+        {page === "admin" && account.is_admin && (projectKey === "audit" ? <AuditLog /> : <Admin account={account} />)}
+        {page === "account" && (projectKey === "api" ? <ApiGuide /> : <AccountPage account={account} onChanged={onChanged} />)}
       </main>
       {creating && <NewProject onClose={() => setCreating(false)} onCreated={loadProjects} />}
     </div>

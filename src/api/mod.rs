@@ -1,8 +1,10 @@
 //! The JSON API. The web interface uses only what is listed here.
 
+mod access;
 mod accounts;
 mod admin;
 mod attachments;
+mod audit;
 mod backups;
 mod baselines;
 pub mod bin;
@@ -81,7 +83,13 @@ pub fn router(app: App) -> Router {
         .route("/me/two-step/on", post(two_step::turn_on))
         .route("/me/two-step/off", post(two_step::turn_off))
         .route("/me/two-step/codes", post(two_step::new_codes))
+        .route("/me/sign-ins", get(access::list_sign_ins).delete(access::end_other_sign_ins))
+        .route("/me/sign-ins/{id}", delete(access::end_sign_in))
+        .route("/me/tokens", get(access::list_tokens).post(access::create_token))
+        .route("/me/tokens/{id}", delete(access::delete_token))
         // The whole installation
+        .route("/audit", get(audit::list))
+        .route("/audit/export", get(audit::export))
         .route("/users", get(accounts::list_users).post(accounts::create_user))
         .route("/users/{id}", patch(accounts::update_user))
         .route("/skills", get(admin::list_skills).post(admin::create_skill))

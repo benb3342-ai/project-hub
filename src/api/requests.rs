@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{items, optional_date, required_text, templates};
+use crate::audit::{self, Kind};
 use crate::auth::{Role, User, Visitor, random_token, require_role};
 use crate::error::{Result, conflict, internal, invalid, not_found, too_busy, unauthorised};
 use crate::{App, db};
@@ -66,6 +67,11 @@ pub async fn set_form(
     }
     let db = app.db();
     require_role(&db, &user, project_id, Role::Admin)?;
+    let before: Option<(bool, bool)> = db
+        .query_row("SELECT is_open, is_public FROM request_forms WHERE project_id = ?", [project_id], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .optional()?;
     db.execute(
         "INSERT INTO request_forms (project_id, is_open, is_public, token, intro, questions) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT DO UPDATE SET is_open = excluded.is_open, is_public = excluded.is_public,
@@ -79,6 +85,15 @@ pub async fn set_form(
             json!(form.questions).to_string()
         ],
     )?;
+    let who = match (form.is_open, form.is_public) {
+        (false, _) => "nobody",
+        (true, false) => "anyone with an account",
+        (true, true) => "anyone with its address",
+    };
+    if before != Some((form.is_open, form.is_public)) {
+        let project = audit::project_name(&db, project_id)?;
+        audit::note(&db, user.id, Kind::Access, format!("let {who} use the request form of {project}"))?;
+    }
     Ok(Json(json!({ "ok": true })))
 }
 

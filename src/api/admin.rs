@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::required_text;
+use crate::audit::{self, Kind};
 use crate::auth::User;
 use crate::error::{Result, conflict, invalid, not_found};
 use crate::{App, db};
@@ -32,7 +33,9 @@ pub async fn update_settings(State(app): State<App>, user: User, Json(new): Json
     if !CURRENCIES.contains(&new.currency.as_str()) {
         return Err(invalid("That isn't a currency we support."));
     }
-    app.db().execute("UPDATE settings SET value = ? WHERE name = 'currency'", [new.currency])?;
+    let db = app.db();
+    db.execute("UPDATE settings SET value = ? WHERE name = 'currency'", [&new.currency])?;
+    audit::note(&db, user.id, Kind::Settings, format!("changed the currency to {}", new.currency))?;
     done()
 }
 
@@ -67,7 +70,9 @@ pub async fn create_skill(State(app): State<App>, user: User, Json(new): Json<Sk
         "INSERT INTO skills (name, hourly_rate, day_rate) VALUES (?, ?, ?)",
         params![new.name, new.hourly_rate, new.day_rate],
     )?;
-    Ok(Json(json!({ "id": db.last_insert_rowid() })))
+    let id = db.last_insert_rowid();
+    audit::note(&db, user.id, Kind::Settings, format!("added the skill {}", new.name))?;
+    Ok(Json(json!({ "id": id })))
 }
 
 pub async fn update_skill(
@@ -78,11 +83,16 @@ pub async fn update_skill(
 ) -> Result<Json<Value>> {
     user.require_admin()?;
     let skill = skill.checked()?;
-    let changed = app.db().execute(
+    let db = app.db();
+    let changed = db.execute(
         "UPDATE skills SET name = ?, hourly_rate = ?, day_rate = ? WHERE id = ?",
         params![skill.name, skill.hourly_rate, skill.day_rate, id],
     )?;
-    if changed == 0 { Err(not_found("That skill")) } else { done() }
+    if changed == 0 {
+        return Err(not_found("That skill"));
+    }
+    audit::note(&db, user.id, Kind::Settings, format!("changed the skill {} or its rates", skill.name))?;
+    done()
 }
 
 pub async fn delete_skill(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
@@ -91,8 +101,8 @@ pub async fn delete_skill(State(app): State<App>, user: User, Path(id): Path<i64
     if db::exists(&db, "SELECT 1 FROM estimate_lines WHERE skill_id = ?", [id])? {
         return Err(conflict("Estimates use this skill, so it can't be deleted. Check the bin for estimates too."));
     }
-    if db.execute("DELETE FROM skills WHERE id = ?", [id])? == 0 {
-        return Err(not_found("That skill"));
-    }
+    let name: Option<String> = db::value(&db, "DELETE FROM skills WHERE id = ? RETURNING name", [id])?;
+    let name = name.ok_or_else(|| not_found("That skill"))?;
+    audit::note(&db, user.id, Kind::Settings, format!("deleted the skill {name}"))?;
     done()
 }

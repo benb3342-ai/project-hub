@@ -242,6 +242,7 @@ pub fn empty(app: &App) -> Result<()> {
             }
         }
         stored_names.extend(put_away::delete_old(&tx, DAYS_TO_KEEP)?);
+        crate::audit::delete_old(&tx)?;
         tx.commit()?;
     }
     attachments::remove_files(app, &stored_names);

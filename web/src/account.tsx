@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { SignIns, Tokens } from "./access";
 import { type Account as AccountDetails, api } from "./api";
 import { TwoStep } from "./two-step";
 import { Field, Form, textFrom } from "./ui";
@@ -28,6 +29,8 @@ export function Account({ account, onChanged }: { account: AccountDetails; onCha
       </Form>
       {saved && <p role="status">Your password has been changed.</p>}
       <TwoStep account={account} onChanged={onChanged} />
+      <SignIns />
+      <Tokens />
     </div>
   );
 }

@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{in_background, required_text};
+use crate::audit::{self, Kind};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, conflict, invalid, not_found};
 use crate::git::{self, Repository};
@@ -61,7 +62,9 @@ pub async fn create_server(State(app): State<App>, user: User, Json(new): Json<S
         "INSERT INTO git_servers (name, kind, address, certificate) VALUES (?, ?, ?, ?)",
         params![new.name, new.kind, new.address, new.certificate],
     )?;
-    Ok(Json(json!({ "id": db.last_insert_rowid() })))
+    let id = db.last_insert_rowid();
+    audit::note(&db, user.id, Kind::Settings, format!("added the Git server {} ({})", new.name, new.address))?;
+    Ok(Json(json!({ "id": id })))
 }
 
 pub async fn update_server(
@@ -72,11 +75,16 @@ pub async fn update_server(
 ) -> Result<Json<Value>> {
     user.require_admin()?;
     let server = server.checked()?;
-    let changed = app.db().execute(
+    let db = app.db();
+    let changed = db.execute(
         "UPDATE git_servers SET name = ?, kind = ?, address = ?, certificate = ? WHERE id = ?",
         params![server.name, server.kind, server.address, server.certificate, id],
     )?;
-    if changed == 0 { Err(not_found("That Git server")) } else { done() }
+    if changed == 0 {
+        return Err(not_found("That Git server"));
+    }
+    audit::note(&db, user.id, Kind::Settings, format!("changed the Git server {} ({})", server.name, server.address))?;
+    done()
 }
 
 pub async fn delete_server(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
@@ -85,9 +93,9 @@ pub async fn delete_server(State(app): State<App>, user: User, Path(id): Path<i6
     if db::exists(&db, "SELECT 1 FROM repositories WHERE server_id = ?", [id])? {
         return Err(conflict("Projects use this Git server. Unlink their repositories first."));
     }
-    if db.execute("DELETE FROM git_servers WHERE id = ?", [id])? == 0 {
-        return Err(not_found("That Git server"));
-    }
+    let name: Option<String> = db::value(&db, "DELETE FROM git_servers WHERE id = ? RETURNING name", [id])?;
+    let name = name.ok_or_else(|| not_found("That Git server"))?;
+    audit::note(&db, user.id, Kind::Settings, format!("deleted the Git server {name}"))?;
     done()
 }
 
@@ -193,7 +201,10 @@ pub async fn create(
             ),
             params![project_id, new.server_id, name, repository.token, new.merged_state_id, user.id],
         )?;
-        db.last_insert_rowid()
+        let id = db.last_insert_rowid();
+        let project = audit::project_name(&db, project_id)?;
+        audit::note(&db, user.id, Kind::Settings, format!("linked the repository {name} to {project}"))?;
+        id
     };
     // The first look can take a while, so don't make anyone wait for it.
     tokio::task::spawn_blocking(move || git::check(&app, id));
@@ -227,14 +238,22 @@ pub async fn update(
         "UPDATE repositories SET token = coalesce(?, token), merged_state_id = ? WHERE id = ?",
         params![token, changes.merged_state_id, id],
     )?;
+    if token.is_some() {
+        let name: Option<String> = db::value(&db, "SELECT name FROM repositories WHERE id = ?", [id])?;
+        let name = name.unwrap_or_default();
+        audit::note(&db, user.id, Kind::Settings, format!("changed the access token for the repository {name}"))?;
+    }
     done()
 }
 
 /// Unlinks a repository. Nothing on the Git server changes.
 pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
     let db = app.db();
-    require_role(&db, &user, project_of(&db, id)?, Role::Admin)?;
-    db.execute("DELETE FROM repositories WHERE id = ?", [id])?;
+    let project_id = project_of(&db, id)?;
+    require_role(&db, &user, project_id, Role::Admin)?;
+    let name: Option<String> = db::value(&db, "DELETE FROM repositories WHERE id = ? RETURNING name", [id])?;
+    let (name, project) = (name.unwrap_or_default(), audit::project_name(&db, project_id)?);
+    audit::note(&db, user.id, Kind::Settings, format!("unlinked the repository {name} from {project}"))?;
     done()
 }
 

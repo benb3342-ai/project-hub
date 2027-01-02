@@ -34,7 +34,9 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Project templates:** start a project with its columns, labels, rules, pages and work ready made. Use one of ours, or save a project of your own as a template.
 - **Archiving:** put a finished project away without losing it. Everyone can still read it, nothing in it changes, and it can come back at any time. A deleted project can be restored for 30 days.
 - **Git links:** see the commits, branches and pull requests that mention a work item, from GitHub or your own Forgejo server, and whether each open pull request passed its checks. Create a branch from a work item with one button. Merging can move the work along.
-- **People:** accounts and roles for each project. Two-step sign-in asks for a code from a phone app as well as a password, and works with no internet connection. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity, workload and retrospectives.
+- **People:** accounts and roles for each project. Two-step sign-in asks for a code from a phone app as well as a password, and works with no internet connection. Admins can change settings, members can change work, and viewers can look at everything except estimates, capacity, workload and retrospectives. See everywhere you are signed in, and sign out a device you have lost.
+- **Audit log:** administrators see who signed in, changed settings, or gave someone access.
+- **API:** let your own scripts read and change work with access tokens. The guide is built in, with examples for Linux and PowerShell.
 - **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
 - **Backups:** everything in one file, made every night and restored with one command.
 - **Bin:** deleted work items, pages, comments and estimates can be restored for 30 days.
@@ -145,6 +147,7 @@ node tests/browser/two-step.mjs target/release/project-hub
 node tests/browser/rules.mjs target/release/project-hub
 node tests/browser/starting.mjs target/release/project-hub
 node tests/browser/overview.mjs target/release/project-hub
+node tests/browser/access.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

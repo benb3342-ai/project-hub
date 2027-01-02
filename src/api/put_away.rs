@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::bin::DAYS_TO_KEEP;
+use crate::audit::{self, Kind};
 use crate::auth::{Role, User, role_in};
 use crate::error::{Result, forbidden, invalid, not_found};
 use crate::{App, db};
@@ -64,6 +65,8 @@ pub async fn archive(
         &format!("UPDATE projects SET archived_at = iif(?, coalesce(archived_at, {}), NULL) WHERE id = ?", db::NOW),
         params![change.is_archived, id],
     )?;
+    let what = if change.is_archived { "archived" } else { "brought back" };
+    audit::note(&db, user.id, Kind::Project, format!("{what} the project {}", audit::project_name(&db, id)?))?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -86,6 +89,7 @@ pub async fn delete(
     }
     let sql = format!("UPDATE projects SET deleted_at = {}, deleted_by = ? WHERE id = ?", db::NOW);
     db.execute(&sql, [user.id, id])?;
+    audit::note(&db, user.id, Kind::Project, format!("deleted the project {}", audit::project_name(&db, id)?))?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -93,6 +97,7 @@ pub async fn restore(State(app): State<App>, user: User, Path(id): Path<i64>) ->
     let db = app.db();
     open(&db, &user, id, true)?;
     db.execute("UPDATE projects SET deleted_at = NULL, deleted_by = NULL WHERE id = ?", [id])?;
+    audit::note(&db, user.id, Kind::Project, format!("restored the project {}", audit::project_name(&db, id)?))?;
     Ok(Json(json!({ "ok": true })))
 }
 

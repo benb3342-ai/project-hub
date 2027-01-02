@@ -5,6 +5,7 @@ import { type Account, type Skill, api, messageOf } from "./api";
 import { BackupSettings } from "./backups";
 import { GitServers } from "./git";
 import { Holidays } from "./holidays";
+import { Link } from "./router";
 import { ConfirmButton, Dialog, Field, Form, type InstallationSettings, Problem, textFrom, useMoney } from "./ui";
 
 export function Admin({ account }: { account: Account }) {
@@ -88,6 +89,12 @@ export function Admin({ account }: { account: Account }) {
       <GitServers />
 
       <BackupSettings />
+
+      <section>
+        <h2>Audit log</h2>
+        <p className="muted">Who signed in, changed settings, or gave someone access.</p>
+        <Link href="/admin/audit">Open the audit log</Link>
+      </section>
       <p className="muted">{version && `Project Hub ${version}, free software under the GNU AGPL version 3.`}</p>
 
       {editing && (
