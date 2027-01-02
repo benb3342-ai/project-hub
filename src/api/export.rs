@@ -18,13 +18,14 @@ use crate::error::Result;
 use crate::{App, db, spreadsheet};
 
 /// The headings and what goes under them. `import` recognises the same headings.
-pub const ITEM_COLUMNS: [(&str, &str); 20] = [
+pub const ITEM_COLUMNS: [(&str, &str); 21] = [
     ("Number", "key"),
     ("Type", "type"),
     ("Title", "title"),
     ("Description", "description"),
     ("Status", "state"),
     ("Assignee", "assignee"),
+    ("Helpers", "helpers"),
     ("Priority", "priority"),
     ("Sprint", "sprint"),
     ("Team", "team"),
@@ -103,6 +104,8 @@ pub async fn items(
                 sprints.name AS sprint, teams.name AS team, projects.key || '-' || parents.number AS parent,
                 (SELECT group_concat(name, '; ' ORDER BY name) FROM labels JOIN item_labels ON label_id = labels.id
                  WHERE item_id = items.id) AS labels,
+                (SELECT group_concat(name, '; ' ORDER BY name) FROM item_helpers JOIN users ON users.id = user_id
+                 WHERE item_id = items.id) AS helpers,
                 items.points, items.hours,
                 (SELECT sum(hours) FROM time_entries WHERE item_id = items.id) AS hours_spent,
                 skills.name AS skill, items.start_date, items.due_date, creators.name AS created_by,

@@ -63,7 +63,7 @@ A token can't change your password, your other tokens or how you sign in. It can
 | PATCH | `/api/items/34` | Changes one |
 | DELETE | `/api/items/34` | Puts one in the bin |
 | POST | `/api/projects/1/items/change` | Changes several. Send `item_ids` and `changes`, and `add_label_ids` or `remove_label_ids` for labels |
-| POST | `/api/items/34/comments` | Comments. Send `body` |
+| POST | `/api/items/34/comments` | Comments. Send `body`, and `parent_id` to reply to another comment |
 | POST | `/api/items/34/time` | Records time. Send `day`, `hours` and `note` |
 | POST | `/api/items/34/attachments?name=plan.pdf` | Attaches a file. Send the file itself as the body |
 
@@ -75,6 +75,7 @@ The fields you can send for a work item:
 | `type` | `epic`, `feature`, `story`, `bug` or `task` |
 | `state_id` | The column |
 | `assignee_id` | A person |
+| `helper_ids` | A list of other people working on it, such as `[2, 6]` |
 | `priority` | `urgent`, `high`, `medium`, `low` or `none` |
 | `parent_id` | The item it is inside |
 | `sprint_id`, `team_id`, `skill_id` | From the project |

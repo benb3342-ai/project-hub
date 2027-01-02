@@ -264,7 +264,7 @@ fn describe(line: &Value) -> String {
                 "skill_id" => "skill needed",
                 "start_date" => "start date",
                 "due_date" => "due date",
-                "title" | "type" | "priority" | "points" | "hours" | "labels" => field,
+                "title" | "type" | "priority" | "points" | "hours" | "labels" | "helpers" => field,
                 "description" => return format!("{who} edited the description."),
                 // A project's own fields.
                 own if own.starts_with("field:") => &own["field:".len()..],

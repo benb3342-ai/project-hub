@@ -11,6 +11,7 @@ pub mod bin;
 mod budget;
 mod capacity;
 mod checklists;
+mod comments;
 mod copy;
 mod critical_path;
 mod details;
@@ -191,8 +192,9 @@ pub fn router(app: App) -> Router {
         .route("/items/{id}/transfer", post(transfer::transfer))
         .route("/checklist-lines/{id}", patch(checklists::update).delete(checklists::delete))
         .route("/items/{id}/links/{kind}/{other}", put(links::add).delete(links::remove))
-        .route("/items/{id}/comments", post(items::add_comment))
-        .route("/comments/{id}", patch(items::edit_comment).delete(items::delete_comment))
+        .route("/items/{id}/comments", post(comments::create))
+        .route("/comments/{id}", patch(comments::update).delete(comments::delete))
+        .route("/comments/{id}/reactions", post(comments::react))
         .route(
             "/items/{id}/attachments",
             post(attachments::upload_to_item).layer(DefaultBodyLimit::max(attachments::MAX_SIZE)),
@@ -236,6 +238,7 @@ pub fn router(app: App) -> Router {
         .route("/pages/{id}/move", post(pages::move_page))
         .route("/pages/{id}/comments", post(page_comments::create))
         .route("/page-comments/{id}", patch(page_comments::update).delete(page_comments::delete))
+        .route("/page-comments/{id}/reactions", post(comments::react_to_page_comment))
         .route("/projects/{id}/page-templates", get(page_templates::list).post(page_templates::create))
         .route("/page-templates/{id}", patch(page_templates::update).delete(page_templates::delete))
         .route("/pages/{id}/versions/{version}", get(pages::get_version))

@@ -106,7 +106,7 @@ export function useWork() {
     blocked: unfinished.filter((item) => item.is_blocked),
     overdue: unfinished.filter((item) => item.due_date && item.due_date < today()).sort(byDueDate),
     due_soon: unfinished.filter((item) => item.due_date && item.due_date >= today() && item.due_date <= addDays(today(), WEEK)).sort(byDueDate),
-    mine: unfinished.filter((item) => item.assignee_id === account.id),
+    mine: unfinished.filter((item) => item.assignee_id === account.id || item.helper_ids.includes(account.id)),
     finished: work
       .filter((item) => categoryOf(item) === "done" && localDay(new Date(item.state_since)) >= since)
       .sort((a, b) => b.state_since.localeCompare(a.state_since)),

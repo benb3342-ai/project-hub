@@ -16,11 +16,12 @@ pub async fn home(State(app): State<App>, user: User) -> Result<Json<Value>> {
         &db,
         &format!(
             "SELECT projects.key || '-' || number AS key, title, type, {LOOK}, priority, due_date,
-                projects.name AS project_name, states.name AS state_name, states.category
+                projects.name AS project_name, states.name AS state_name, states.category,
+                assignee_id IS NOT ?1 AS is_helping
          FROM live_items AS items
          JOIN projects ON projects.id = items.project_id
          JOIN states ON states.id = state_id
-         WHERE assignee_id = ?1 AND archived_at IS NULL AND category NOT IN ('done', 'cancelled')
+         WHERE (assignee_id = ?1 OR items.id IN (SELECT item_id FROM item_helpers WHERE user_id = ?1)) AND archived_at IS NULL AND category NOT IN ('done', 'cancelled')
            AND (?2 OR items.project_id IN (SELECT project_id FROM memberships WHERE user_id = ?1))
          ORDER BY due_date IS NULL, due_date, items.updated_at DESC
          LIMIT 100"

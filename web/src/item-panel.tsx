@@ -2,11 +2,13 @@
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { QuickAdd } from "./backlog";
-import { type Comment, type FieldValue, type FullItem, type ItemChanges, type OwnField, type Named, type Priority, api, messageOf } from "./api";
+import { type FieldValue, type FullItem, type ItemChanges, type OwnField, type Named, type Priority, api, messageOf } from "./api";
 import { type Start, assignableTo, fieldsFor, parentsFor, sprintsFor, startChanges, startsIn, typeChanges, typeOf, typesIn } from "./choices";
 import { Definition } from "./cards";
 import { Checklists } from "./checklists";
+import { ItemComments } from "./comments";
 import { type Command, useCommands } from "./commands";
+import { Helpers } from "./helpers";
 import { CopyItem, MoveItem } from "./copy-and-move";
 import { FileList, attachTo } from "./files";
 import { CreateBranch, GitLinks } from "./git";
@@ -20,7 +22,7 @@ import { RepeatForm, describeRepetition } from "./repeats";
 import { Link, navigate, withItem } from "./router";
 import { TemplateForm } from "./templates";
 import { TextBox } from "./text-box";
-import { Avatar, ConfirmButton, Form, PRIORITY_NAMES, Popover, Problem, addressOf, describe, formatDate, formatTime, linesIn, textFrom, today } from "./ui";
+import { ConfirmButton, Form, PRIORITY_NAMES, Popover, Problem, addressOf, describe, formatDate, formatTime, linesIn, textFrom, today } from "./ui";
 import { detailsOf } from "./work-details";
 
 /** Descriptions people were part-way through when they closed the panel, by work item. */
@@ -85,6 +87,13 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
     const people = assignableTo(project, open).filter((member) => member.id !== open.assignee_id);
     return [
       ...people.filter((member) => member.id === account.id).map((me) => ({ name: "Assign to me", group, keys: "a", run: set({ assignee_id: me.id }) })),
+      ...people
+        .filter((member) => member.id === account.id)
+        .map((me) =>
+          open.helper_ids.includes(me.id)
+            ? { name: "Stop helping with this", group, run: set({ helper_ids: open.helper_ids.filter((id) => id !== me.id) }) }
+            : { name: "Help with this", group, run: set({ helper_ids: [...open.helper_ids, me.id] }) },
+        ),
       ...project.states
         .filter((state) => state.id !== open.state_id && canMove(open.state_id, state, project, account.id))
         .map((state) => ({ name: `Move to ${state.name}`, group, run: set({ state_id: state.id }) })),
@@ -201,6 +210,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
           <Property label="Assignee">
             <Choice value={item.assignee_id} options={assignable} none="Unassigned" onChoose={(id) => save({ assignee_id: id })} />
           </Property>
+          <Helpers item={item} people={assignable} canEdit={canEdit} onChange={(helper_ids) => void save({ helper_ids })} />
           <Property label="Type">
             <select value={type.key} onChange={(event) => save(typeChanges(types.find((option) => option.key === event.target.value)!))}>
               {types.map((option) => (
@@ -408,33 +418,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
       )}
 
       <h3>Comments</h3>
-      {item.comments.map((comment) => (
-        <CommentView
-          key={comment.id}
-          comment={comment}
-          canChange={canEdit && comment.user_id === account.id}
-          canDelete={canEdit && (isAdmin || comment.user_id === account.id)}
-          pages={pages}
-          onAttach={attachPicture}
-          onSave={async (body) => {
-            await api("PATCH", `/comments/${comment.id}`, { body });
-            await reload();
-          }}
-          onDelete={() => attempt(() => api("DELETE", `/comments/${comment.id}`))}
-        />
-      ))}
-      {canEdit && (
-        <Form
-          submit="Comment"
-          clearAfter
-          onSubmit={async (data) => {
-            await api("POST", `/items/${item.id}/comments`, { body: textFrom(data, "body") });
-            await reload();
-          }}
-        >
-          <TextBox onAttach={attachPicture} name="body" required rows={3} aria-label="New comment" placeholder="Write a comment. Type @ to mention someone." />
-        </Form>
-      )}
+      <ItemComments item={item} pages={pages} onAttach={attachPicture} onChanged={reload} />
       <FollowerNames followers={item.followers} />
 
       <h3>History</h3>
@@ -502,58 +486,6 @@ function Description(props: {
         <p className="muted">No description</p>
       )}
     </>
-  );
-}
-
-/** A comment on a work item or a wiki page. */
-export function CommentView(props: {
-  comment: Comment;
-  canChange: boolean;
-  canDelete: boolean;
-  pages: PageSummary[];
-  onAttach: (file: File) => Promise<number>;
-  onSave: (body: string) => Promise<void>;
-  onDelete: () => Promise<void>;
-}) {
-  const { comment } = props;
-  const [editing, setEditing] = useState(false);
-  return (
-    <article className="comment">
-      <header>
-        <Avatar name={comment.user_name} /> <strong>{comment.user_name}</strong>
-        <span className="muted">
-          {formatTime(comment.created_at)}
-          {comment.edited_at && " (edited)"}
-        </span>
-        <span className="space" />
-        {props.canChange && !editing && (
-          <button className="quiet" onClick={() => setEditing(true)}>
-            Edit
-          </button>
-        )}
-        {props.canDelete && !editing && (
-          <ConfirmButton
-            label="Delete comment"
-            question="Delete this comment? It goes to the bin for 30 days."
-            onConfirm={props.onDelete}
-          />
-        )}
-      </header>
-      {editing ? (
-        <Form
-          submit="Save"
-          onCancel={() => setEditing(false)}
-          onSubmit={async (data) => {
-            await props.onSave(textFrom(data, "body"));
-            setEditing(false);
-          }}
-        >
-          <TextBox onAttach={props.onAttach} name="body" required rows={3} aria-label="Edit comment" defaultValue={comment.body} />
-        </Form>
-      ) : (
-        <Markdown text={comment.body} pages={props.pages} />
-      )}
-    </article>
   );
 }
 

@@ -7,7 +7,8 @@ import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
 import { type Surroundings, columnsOf } from "./table";
 import { ICONS } from "./type-icons";
-import { Avatar, Popover, PriorityIcon, formatDate, formatShortDate, localDay, today } from "./ui";
+import { People } from "./helpers";
+import { Popover, PriorityIcon, formatDate, formatShortDate, localDay, today } from "./ui";
 
 /** What one person has chosen to see on cards. */
 export interface CardLook {
@@ -69,8 +70,7 @@ export function Card({ item, look, facts }: { item: Item; look: CardLook; facts:
   const isFinished = ["done", "cancelled"].includes(stateOf(item)?.category ?? "");
   const concerns = isFinished ? [] : concernsOf(item, project);
   const labels = has("labels") ? project.labels.filter((label) => item.label_ids.includes(label.id)) : [];
-  const assignee = has("assignee") && project.members.find((member) => member.id === item.assignee_id);
-  const avatar = assignee && <Avatar name={assignee.name} />;
+  const avatar = has("assignee") && (item.assignee_id !== null || item.helper_ids.length > 0) && <People item={item} />;
   const title = <span className="title">{item.title}</span>;
   const known = facts.map(({ key, name, show }) => ({ key, name, value: show(item) })).filter(({ value }) => value || value === 0);
   const reasons = concerns.length > 0 && (

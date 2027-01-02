@@ -15,6 +15,7 @@ const FIELDS = {
   description: "Description",
   state_id: "Status",
   assignee_id: "Assignee",
+  helper_ids: "Helpers",
   priority: "Priority",
   sprint_id: "Sprint",
   team_id: "Team",

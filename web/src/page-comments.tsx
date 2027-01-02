@@ -2,8 +2,8 @@
 
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { type Comment, api, messageOf } from "./api";
+import { CommentView } from "./comments";
 import { attachTo } from "./files";
-import { CommentView } from "./item-panel";
 import type { PageSummary } from "./markdown";
 import { useProject } from "./project";
 import { type Quote, findQuotes, selectedQuote } from "./quotes";
@@ -11,7 +11,6 @@ import { TextBox } from "./text-box";
 import { Dialog, Form, Problem, count, textFrom } from "./ui";
 
 export interface PageComment extends Comment, Quote {
-  parent_id: number | null;
   is_resolved: boolean;
 }
 
@@ -122,6 +121,7 @@ export function PageComments({ pageId, comments, text, version, pages, onChanged
         await api("PATCH", `/page-comments/${comment.id}`, { body });
         await onChanged();
       }}
+      onReact={(emoji, is_on) => attempt(() => api("POST", `/page-comments/${comment.id}/reactions`, { emoji, is_on }))}
       onDelete={() => attempt(() => api("DELETE", `/page-comments/${comment.id}`))}
     />
   );

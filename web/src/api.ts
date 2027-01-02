@@ -427,6 +427,8 @@ export interface Item {
   milestone_id: number | null;
   parent_id: number | null;
   assignee_id: number | null;
+  /** People working on it besides the assignee. */
+  helper_ids: number[];
   skill_id: number | null;
   label_ids: number[];
   /** How many lines its checklists have, and how many of those are ticked off. */
@@ -454,6 +456,9 @@ export interface Comment {
   body: string;
   created_at: string;
   edited_at: string | null;
+  /** The comment it replies to. */
+  parent_id: number | null;
+  reactions: { emoji: string; count: number; names: string; is_mine: boolean }[];
 }
 
 export interface Attachment extends Named {
