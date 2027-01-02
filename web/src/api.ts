@@ -2,6 +2,8 @@
 
 import type { Filters } from "./filter-rules";
 
+import type { TypeLook } from "./type-icons";
+
 export type Role = "admin" | "member" | "viewer";
 export type Category = "backlog" | "todo" | "in_progress" | "done" | "cancelled";
 export type ItemType = "epic" | "feature" | "story" | "bug" | "task";
@@ -308,6 +310,61 @@ export interface Goal extends Named {
   work: LinkedProgress;
 }
 
+/** Something larger than an epic, which can span projects. */
+export interface Initiative extends Named {
+  description: string;
+  owner_id: number;
+  owner_name: string;
+  /** Either can be empty, to take it from the work. */
+  start_date: string | null;
+  end_date: string | null;
+  is_mine: boolean;
+  work: LinkedProgress;
+}
+
+export interface RoadmapEpic extends TypeLook {
+  id: number;
+  key: string;
+  title: string;
+  start_date: string | null;
+  due_date: string | null;
+  category: Category;
+  project_id: number;
+  project_name: string;
+  initiative_id: number | null;
+  work: LinkedProgress;
+}
+
+export type RiskResponse = "avoid" | "reduce" | "share" | "accept";
+/** What the teams agreed about a risk, in SAFe's words. */
+export type Roam = "resolved" | "owned" | "accepted" | "mitigated";
+
+/** Something that might go wrong. */
+export interface Risk {
+  id: number;
+  title: string;
+  description: string;
+  /** Each from 1 to 5. The score is one times the other. */
+  likelihood: number;
+  impact: number;
+  score: number;
+  owner_id: number | null;
+  owner_name: string | null;
+  response: RiskResponse | null;
+  plan: string;
+  status: "open" | "happened" | "closed";
+  review_date: string | null;
+  interval_id: number | null;
+  interval_name: string | null;
+  roam: Roam | null;
+  created_by: string;
+  raised_on: string;
+  items: (TypeLook & { id: number; key: string; title: string; state_name: string })[];
+}
+
+/** As much about a risk as the work it is linked to shows. */
+export type ItemRisk = Pick<Risk, "id" | "title" | "score" | "status">;
+
 /** Days when nobody works. Every project has the same ones. */
 export interface Holiday extends Named {
   start_date: string;
@@ -600,6 +657,7 @@ export interface FullItem extends Item {
   time: TimeEntry[];
   /** Wiki pages that mention it, which may be in another project. */
   pages: { id: number; title: string; project_key: string }[];
+  risks: ItemRisk[];
   goals: Pick<Goal, "id" | "name" | "status">[];
   git: GitLink[];
   followers: Named[];
@@ -607,7 +665,7 @@ export interface FullItem extends Item {
   is_unread: boolean;
 }
 
-export type ItemChanges = Partial<Omit<FullItem, "field_values" | "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "links" | "repeat" | "time" | "pages" | "goals" | "git" | "followers" | "voters" | "votes" | "is_unread">> & {
+export type ItemChanges = Partial<Omit<FullItem, "field_values" | "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "links" | "repeat" | "time" | "pages" | "goals" | "risks" | "git" | "followers" | "voters" | "votes" | "is_unread">> & {
   /** Only the fields to change. Null empties one. */
   field_values?: Record<string, FieldValue | boolean | null>;
 };

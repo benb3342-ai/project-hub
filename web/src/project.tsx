@@ -22,6 +22,7 @@ import { Timeline } from "./timeline";
 import { Overview } from "./overview";
 import { ArchivedNotice } from "./put-away";
 import { Releases } from "./releases";
+import { Risks } from "./risks";
 import { Requests } from "./requests";
 import { TypeIcon } from "./type-icons";
 import { Problem } from "./ui";
@@ -41,6 +42,7 @@ const TABS = [
   ["calendar", "Calendar"],
   ["timeline", "Timeline"],
   ["releases", "Releases"],
+  ["risks", "Risks"],
   ["estimates", "Estimates"],
   ["wiki", "Wiki"],
   ["requests", "Requests"],
@@ -59,6 +61,7 @@ const TAB_KEYS: Partial<Record<(typeof TABS)[number][0], string>> = {
   calendar: "c",
   timeline: "n",
   releases: "v",
+  risks: "k",
   estimates: "e",
   wiki: "w",
   requests: "r",
@@ -254,6 +257,7 @@ export function ProjectPage(props: {
       {tab === "calendar" && <Calendar selected={selected} />}
       {tab === "timeline" && <Timeline screen={selected} detail={detail} />}
       {tab === "releases" && <Releases screen={selected} />}
+      {tab === "risks" && <Risks selected={selected} />}
       {tab === "estimates" && value.project.role !== "viewer" && <Estimates selected={selected} screen={detail} />}
       {tab === "wiki" && <Wiki selected={selected} />}
       {tab === "requests" && value.project.role !== "viewer" && <Requests screen={selected} />}

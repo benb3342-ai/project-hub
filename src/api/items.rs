@@ -238,6 +238,7 @@ pub fn full_item(db: &Connection, user: &User, id: i64) -> Result<Value> {
     )?);
     item["followers"] = json!(notifications::followers(db, Subject::Item(id))?);
     item["goals"] = json!(super::goals::goals_of(db, id)?);
+    item["risks"] = json!(super::risks::risks_for(db, id)?);
     item["git"] = json!(super::git::links_for(db, id)?);
     Ok(item)
 }

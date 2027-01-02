@@ -6,6 +6,7 @@ import { FeatureRanking } from "./features";
 import { Objectives } from "./objectives";
 import { PlanningBoard } from "./planning-board";
 import { useProject } from "./project";
+import { RoamBoard } from "./roam-board";
 import { Link } from "./router";
 import { ConfirmButton, Dialog, Field, Form, Problem, formatDate, formatShortDate, textFrom, today } from "./ui";
 
@@ -45,6 +46,7 @@ const SCREENS = [
   ["board", "Board"],
   ["objectives", "Objectives"],
   ["features", "Features"],
+  ["risks", "Risks"],
 ] as const;
 
 export function Planning({ screen }: { screen: string }) {
@@ -108,6 +110,7 @@ export function Planning({ screen }: { screen: string }) {
       )}
       {current === "board" && interval && <PlanningBoard interval={interval} data={data} />}
       {current === "objectives" && interval && <Objectives interval={interval} objectives={data.objectives} />}
+      {current === "risks" && interval && <RoamBoard interval={interval} />}
       {dialog === "new" && <NewInterval onClose={() => setDialog(null)} onCreated={setChosenId} />}
       {dialog === "edit" && interval && <EditInterval interval={interval} onClose={() => setDialog(null)} />}
     </div>
