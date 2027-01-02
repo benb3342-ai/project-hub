@@ -333,6 +333,11 @@ async fn branches_can_be_created_from_work_items() {
         let eve = server.sign_in("eve@example.com").await;
         let link = json!({ "server_id": git, "name": "Ada/Rack", "token": TOKEN });
         let id = ada.call("POST", "/projects/1/repositories", link).await["id"].clone();
+        // Linking starts a check of its own, which may have to wait its turn behind other tests. Let it finish,
+        // as the stand-in server never lists new branches, so a late check would take them away again.
+        while ada.get("/projects/1/repositories").await[0]["checked_at"].is_null() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
         let item = ada.get("/items/by-key/WEB-2").await;
         let create = format!("/items/{}/branch", item["id"]);
         let named = |name: &str| json!({ "repository_id": id, "name": name });
