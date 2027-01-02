@@ -14,6 +14,8 @@ const NEEDS = {
   due_date: "Due date",
   sprint: "Sprint",
   milestone: "Milestone",
+  release: "Release",
+  module: "Module",
   parent: "Parent",
   labels: "A label",
   checklist: "Checklist ticked off",

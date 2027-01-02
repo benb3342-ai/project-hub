@@ -263,6 +263,51 @@ export interface Milestone extends Named {
   is_reached: boolean;
 }
 
+/** What goes out together, and when. */
+export interface Release extends Named {
+  /** When it is meant to go out. */
+  date: string | null;
+  /** When it did. */
+  released_on: string | null;
+}
+
+/** A part that the product is made of. */
+export interface Module extends Named {
+  description: string;
+  lead_id: number | null;
+  lead_name: string | null;
+}
+
+/** How much of the work linked to something is done, in every project. */
+export interface LinkedProgress {
+  total: number;
+  done: number;
+  start_date: string | null;
+  due_date: string | null;
+}
+
+/** A number that says whether a goal is being reached. */
+export interface GoalMeasure {
+  id?: number;
+  name: string;
+  start: number;
+  target: number;
+  current: number;
+  unit: string;
+}
+
+export interface Goal extends Named {
+  description: string;
+  owner_id: number;
+  owner_name: string;
+  due_date: string | null;
+  status: "open" | "met" | "missed";
+  /** Whether the person can change it. */
+  is_mine: boolean;
+  measures: GoalMeasure[];
+  work: LinkedProgress;
+}
+
 /** Days when nobody works. Every project has the same ones. */
 export interface Holiday extends Named {
   start_date: string;
@@ -445,6 +490,8 @@ export interface Project extends ProjectSummary {
   card_colours: Record<Concern, string | null>;
   intervals: Interval[];
   milestones: Milestone[];
+  releases: Release[];
+  modules: Module[];
   holidays: Holiday[];
   views: SavedView[];
   /** The dashboard, in order. */
@@ -480,6 +527,8 @@ export interface Item {
   sprint_id: number | null;
   /** The milestone it is needed for. */
   milestone_id: number | null;
+  release_id: number | null;
+  module_id: number | null;
   parent_id: number | null;
   assignee_id: number | null;
   /** People working on it besides the assignee. */
@@ -551,13 +600,14 @@ export interface FullItem extends Item {
   time: TimeEntry[];
   /** Wiki pages that mention it, which may be in another project. */
   pages: { id: number; title: string; project_key: string }[];
+  goals: Pick<Goal, "id" | "name" | "status">[];
   git: GitLink[];
   followers: Named[];
   /** Whether the person's inbox has something new about it. */
   is_unread: boolean;
 }
 
-export type ItemChanges = Partial<Omit<FullItem, "field_values" | "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "links" | "repeat" | "time" | "pages" | "git" | "followers" | "voters" | "votes" | "is_unread">> & {
+export type ItemChanges = Partial<Omit<FullItem, "field_values" | "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "links" | "repeat" | "time" | "pages" | "goals" | "git" | "followers" | "voters" | "votes" | "is_unread">> & {
   /** Only the fields to change. Null empties one. */
   field_values?: Record<string, FieldValue | boolean | null>;
 };

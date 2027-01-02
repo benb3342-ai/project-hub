@@ -87,15 +87,15 @@ fn copy_item(db: &Connection, user: &User, project_id: i64, original: i64, paren
     db.prepare_cached(&format!(
         "INSERT INTO items (project_id, number, type, work_type_id, title, description, priority, points, hours,
                             start_date, due_date, rank, state_id, team_id, sprint_id, parent_id, assignee_id, skill_id,
-                            milestone_id, interval_id, business_value, time_criticality, risk_reduction, job_size,
-                            is_private, created_by, created_at, updated_at, state_since)
+                            milestone_id, release_id, module_id, interval_id, business_value, time_criticality,
+                            risk_reduction, job_size, is_private, created_by, created_at, updated_at, state_since)
          SELECT project_id, ?2, type, work_type_id, title, description, priority, points, hours,
                 start_date, due_date, (SELECT max(rank) + 1 FROM items WHERE project_id = ?6), ?3, team_id,
                 (SELECT id FROM sprints WHERE id = sprint_id AND status <> 'completed'), ?4,
                 (SELECT user_id FROM memberships JOIN users ON users.id = user_id
                  WHERE user_id = assignee_id AND memberships.project_id = ?6 AND role <> 'viewer' AND is_active),
-                skill_id, milestone_id, interval_id, business_value, time_criticality, risk_reduction, job_size,
-                is_private, ?5, {now}, {now}, {now}
+                skill_id, milestone_id, release_id, module_id, interval_id, business_value, time_criticality,
+                risk_reduction, job_size, is_private, ?5, {now}, {now}, {now}
          FROM items WHERE id = ?1",
         now = db::NOW
     ))?

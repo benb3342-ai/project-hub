@@ -1008,10 +1008,9 @@ legend { font-weight: 600; padding: 0; }
 .timesheet .is-today { color: var(--accent); }
 .timesheet .sum .number { padding-right: 17px; }
 .timesheet tbody td.number:last-child { padding-right: 17px; }
-.add-to-sheet { max-width: 560px; }
-.add-to-sheet input { width: 100%; }
-.add-to-sheet .rows { margin-top: 6px; }
-.add-to-sheet .row { width: 100%; border: 0; color: inherit; text-align: left; }
+.find-work { max-width: 560px; margin-top: 10px; }
+.find-work input { width: 100%; }
+.find-work .row { width: 100%; border: 0; color: inherit; text-align: left; }
 .report-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
 .time-report .share-bar { width: 40%; vertical-align: middle; }
 .time-report th.number { white-space: nowrap; }
@@ -1156,3 +1155,20 @@ progress::-moz-progress-bar { background: var(--green); }
 .audit-filters > a { padding: 0 0 20px; }
 .audit { list-style: none; padding: 0; }
 .audit li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+
+/* Releases, modules and goals */
+
+.progress-row { flex-wrap: wrap; gap: 6px 14px; }
+.progress-row .title { flex: 1 1 200px; }
+.page-header h1 { overflow-wrap: anywhere; }
+.measures { display: grid; gap: 12px; }
+.measures li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.measures strong { flex: 1 1 180px; }
+.measures .inline-form input:not([type="color"]) { flex: none; width: 100px; min-width: 0; }
+.measure-choices { padding: 0; border: 0; min-width: 0; }
+.measure-choices legend { padding: 0; font-weight: 600; }
+.measure-choice { display: grid; grid-template-columns: minmax(0, 3fr) repeat(3, minmax(0, 1fr)) auto; gap: 6px; margin-bottom: 8px; }
+@media (max-width: 600px) { .measure-choice { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; } .measure-choice > :first-child { grid-column: 1 / -1; } }
+.find-work .rows { margin-top: 6px; }
+.page .prose + .buttons { margin-top: 14px; }
+p > progress { vertical-align: middle; margin-right: 6px; }

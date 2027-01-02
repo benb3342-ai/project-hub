@@ -11,7 +11,7 @@ import { ImportButton } from "./import";
 import { Lock } from "./private";
 import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
-import { milestonesFor } from "./milestones";
+import { milestonesFor, releasesFor } from "./milestones";
 import { sprintName } from "./sprints";
 import { PRIORITY_NAMES, Popover, PriorityIcon, formatDate, today } from "./ui";
 
@@ -128,6 +128,20 @@ const COLUMNS = {
     edit: (item, { project }, save) => (
       <IdCell value={item.milestone_id} options={milestonesFor(project.milestones, item)} none="None" onSave={(id) => save({ milestone_id: id })} />
     ),
+  },
+  release: {
+    name: "Release",
+    order: (item, { project }) => placeIn(project.releases, item.release_id),
+    show: (item, { project }) => nameIn(project.releases, item.release_id),
+    edit: (item, { project }, save) => (
+      <IdCell value={item.release_id} options={releasesFor(project.releases, item)} none="None" onSave={(id) => save({ release_id: id })} />
+    ),
+  },
+  module: {
+    name: "Module",
+    order: (item, { project }) => nameIn(project.modules, item.module_id),
+    show: (item, { project }) => nameIn(project.modules, item.module_id),
+    edit: (item, { project }, save) => <IdCell value={item.module_id} options={project.modules} none="None" onSave={(id) => save({ module_id: id })} />,
   },
   team: {
     name: "Team",

@@ -36,6 +36,8 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Calendar:** see dated work and milestones a month at a time, and drag work to another day.
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week, leaving out holidays and people's days off. Show the critical path, which is the work that decides when the plan ends. Save a baseline of the plan you agreed, and see what has slipped since. Link work to a milestone to see what is left before it. Print the timeline, or save it as a PDF or a picture.
 - **Workload:** see who has too much or too little to do, week by week, counting holidays, days off and their work in other projects. Level it to find later dates, so that nobody is double-booked.
+- **Releases and modules:** plan what goes out together and when, and start its release notes from the finished work. Say which part of the product each piece of work belongs to, and see how each part is getting on.
+- **Goals:** say what the work is for, with numbers to watch, and see how much of the work is done across every project.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Add materials, travel and other costs, a contingency and a margin, and give tasks a best and worst case to see a range. Print an estimate or save it as a PDF, choosing whether the reader sees your rates and margin. Turn an approved estimate into work items. Save versions to see what changed between them and by how much, and follow the budget: what has been spent, and what the work is likely to cost in the end. Earned value shows whether the work done so far is ahead or behind, and worth what it cost. Rates can change on a date, and overtime can have its own.
 - **Time:** fill in your whole week on one page, across all your projects. Add up everyone's hours by person, project, skill, week and more, and save the result for Excel. A timer records the time as you work, and a manager can approve each week if you want that.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
@@ -170,6 +172,7 @@ node tests/browser/estimating.mjs target/release/project-hub
 node tests/browser/all-projects.mjs target/release/project-hub
 node tests/browser/what-if.mjs target/release/project-hub
 node tests/browser/earning.mjs target/release/project-hub
+node tests/browser/releases.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

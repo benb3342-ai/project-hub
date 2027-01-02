@@ -97,6 +97,8 @@ struct Before {
     sprint: Option<String>,
     interval: Option<String>,
     milestone: Option<String>,
+    release: Option<String>,
+    module: Option<String>,
     work_type: Option<String>,
     assignee_id: Option<i64>,
     assignee: Option<String>,
@@ -161,7 +163,8 @@ impl Mover<'_> {
                     (SELECT name FROM sprints WHERE id = sprint_id), (SELECT name FROM intervals WHERE id = interval_id),
                     (SELECT name FROM work_types WHERE id = work_type_id), assignee_id,
                     (SELECT name FROM users WHERE id = assignee_id),
-                    (SELECT name FROM milestones WHERE id = milestone_id)
+                    (SELECT name FROM milestones WHERE id = milestone_id),
+                    (SELECT name FROM releases WHERE id = release_id), (SELECT name FROM modules WHERE id = module_id)
              FROM items JOIN states ON states.id = state_id JOIN teams ON teams.id = team_id WHERE items.id = ?",
             [id],
             |row| {
@@ -177,6 +180,8 @@ impl Mover<'_> {
                     assignee_id: row.get(8)?,
                     assignee: row.get(9)?,
                     milestone: row.get(10)?,
+                    release: row.get(11)?,
+                    module: row.get(12)?,
                 })
             },
         )?)
@@ -213,6 +218,7 @@ impl Mover<'_> {
             ("sprint_id", "sprint", &before.sprint),
             ("interval_id", "Planning Interval", &before.interval),
             ("milestone_id", "milestone", &before.milestone),
+            ("release_id", "release", &before.release),
         ] {
             if let Some(name) = name {
                 self.note(id, field, Some(name), None)?;
@@ -226,6 +232,14 @@ impl Mover<'_> {
             if work_type_id.is_none() {
                 self.note(id, "type", Some(name), Some(&before.item_type))?;
                 self.say(format!("The type {name} becomes {}, as {} doesn't have it.", before.item_type, self.to_name));
+            }
+        }
+        let mut module_id = None;
+        if let Some(name) = &before.module {
+            module_id = self.find("SELECT id FROM modules WHERE project_id = ? AND name = ?", name)?;
+            if module_id.is_none() {
+                self.note(id, "module_id", Some(name), None)?;
+                self.say(format!("It leaves the module {name}, as {} doesn't have it.", self.to_name));
             }
         }
         let can_work = "SELECT 1 FROM memberships WHERE user_id = ? AND project_id = ? AND role <> 'viewer'";
@@ -248,13 +262,23 @@ impl Mover<'_> {
             &format!(
                 "UPDATE items SET project_id = ?1, number = ?2, state_id = ?3, team_id = ?4, work_type_id = ?5,
                         assignee_id = ?6, sprint_id = NULL, interval_id = NULL, milestone_id = NULL,
-                        repeat_id = NULL,
+                        release_id = NULL, module_id = ?9, repeat_id = NULL,
                         parent_id = iif(parent_id IN (SELECT value FROM json_each(?7)), parent_id, NULL),
                         rank = (SELECT coalesce(max(rank), 0) + 1 FROM items WHERE project_id = ?1),
                         updated_at = {} WHERE id = ?8",
                 db::NOW
             ),
-            params![to, number, state_id, team_id, work_type_id, assignee_id, json!(self.moving).to_string(), id],
+            params![
+                to,
+                number,
+                state_id,
+                team_id,
+                work_type_id,
+                assignee_id,
+                json!(self.moving).to_string(),
+                id,
+                module_id
+            ],
         )?;
         db.execute(
             "INSERT INTO old_numbers (project_id, number, item_id) VALUES (?, ?, ?)",

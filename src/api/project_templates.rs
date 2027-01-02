@@ -191,7 +191,7 @@ fn take_work(db: &Connection, project_id: i64, contents: &mut Value) -> Result<(
     let mut work = db::rows(
         db,
         "SELECT items.id, title, description, type, work_type_id, priority, points, hours, skill_id, milestone_id,
-                start_date, due_date,
+                module_id, start_date, due_date,
                 (SELECT id FROM live_items AS parents WHERE parents.id = items.parent_id) AS parent_id,
                 (SELECT json_group_array(json_object('id', waits_for_id, 'kind', kind, 'gap', gap))
                  FROM dependencies WHERE item_id = items.id) AS waits_for,
@@ -237,6 +237,8 @@ fn take_work(db: &Connection, project_id: i64, contents: &mut Value) -> Result<(
         }
     }
     contents["milestones"] = json!(milestones);
+    contents["modules"] =
+        json!(db::rows(db, "SELECT id, name, description FROM modules WHERE project_id = ?", [project_id])?);
     contents["work"] = json!(work);
     Ok(())
 }
@@ -297,6 +299,7 @@ impl Ids {
             let value = match name.as_str() {
                 "state_id" => self.get("state", value).map(Value::from),
                 "milestone_id" => self.get("milestone", value).map(Value::from),
+                "module_id" => self.get("module", value).map(Value::from),
                 "work_type_id" => self.get("type", value).map(Value::from),
                 "label_ids" => {
                     let labels = value.as_array().into_iter().flatten();
@@ -342,6 +345,13 @@ pub fn fill(db: &Connection, user: &User, project_id: i64, contents: &Value, sta
             params![project_id, milestone["name"].as_str(), date(&milestone["day"])],
         )?;
         ids.add("milestone", &milestone["id"], db.last_insert_rowid());
+    }
+    for module in list_in(contents, "modules") {
+        db.execute(
+            "INSERT INTO modules (project_id, name, description) VALUES (?, ?, ?)",
+            params![project_id, module["name"].as_str(), module["description"].as_str()],
+        )?;
+        ids.add("module", &module["id"], db.last_insert_rowid());
     }
     fill_work(db, user, project_id, contents, &mut ids, date)?;
 
