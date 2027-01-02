@@ -3,6 +3,7 @@
 mod access;
 mod accounts;
 mod admin;
+mod all_projects;
 mod attachments;
 mod audit;
 mod backups;
@@ -14,6 +15,7 @@ mod checklists;
 mod comments;
 mod copy;
 mod critical_path;
+mod dependencies;
 mod details;
 mod directory;
 mod estimate_costs;
@@ -37,6 +39,7 @@ mod page_drafts;
 mod page_templates;
 mod pages;
 mod panels;
+mod poker;
 mod project_templates;
 mod projects;
 mod put_away;
@@ -46,6 +49,7 @@ mod retrospectives;
 mod rules;
 mod safe;
 mod search;
+pub mod sprint_routines;
 mod sprints;
 mod status_reports;
 mod templates;
@@ -181,6 +185,10 @@ pub fn router(app: App) -> Router {
         .route("/projects/{id}/capacity", get(capacity::get))
         .route("/projects/{id}/days-off", post(capacity::add_days_off))
         .route("/projects/{id}/days-off/{day_off_id}", delete(capacity::delete_days_off))
+        .route("/teams/{id}/sprint-routine", put(sprint_routines::set).delete(sprint_routines::stop))
+        .route("/teams/{id}/poker", get(poker::get).put(poker::start).delete(poker::stop))
+        .route("/teams/{id}/poker/card", put(poker::pick))
+        .route("/teams/{id}/poker/show", post(poker::show))
         .route("/teams/{id}/members/{user_id}", patch(capacity::set_time_share))
         .route("/sprints/{id}/retrospective", get(retrospectives::get).post(retrospectives::add_card))
         .route("/retro-cards/{id}", patch(retrospectives::update_card).delete(retrospectives::delete_card))
@@ -225,7 +233,8 @@ pub fn router(app: App) -> Router {
         )
         .route("/projects/{id}/baselines", post(baselines::create))
         .route("/baselines/{id}", get(baselines::compare).delete(baselines::delete))
-        .route("/items/{id}/waits-for/{other}", put(timeline::add_dependency).delete(timeline::remove_dependency))
+        .route("/timeline", get(all_projects::timeline))
+        .route("/items/{id}/waits-for/{other}", put(dependencies::add).delete(dependencies::remove))
         // SAFe planning
         .route("/projects/{id}/planning", get(safe::get))
         .route("/projects/{id}/intervals", post(safe::create_interval))

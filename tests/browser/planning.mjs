@@ -114,11 +114,11 @@ await walkthrough("planning", 18082, async ({ page, address, picture }) => {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width + 61, box.y + 10, { steps: 5 });
   await page.mouse.up();
-  await page.getByText("before the work it waits for has finished").waitFor();
+  await page.getByText("too early for the work it waits for").waitFor();
   assert.deepEqual(await itemDates("OM-3"), [monday, from(3)]);
   await picture("timeline-clash");
   await page.getByRole("button", { name: /^Move (it|them) later$/ }).click();
-  await page.getByText("before the work it waits for has finished").waitFor({ state: "detached" });
+  await page.getByText("too early for the work it waits for").waitFor({ state: "detached" });
   assert.deepEqual(await itemDates("OM-5"), [from(4), from(4)]);
   // The last install skips the weekend.
   assert.deepEqual(await itemDates("OM-6"), [from(7), from(7)]);

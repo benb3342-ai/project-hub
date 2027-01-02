@@ -6,6 +6,7 @@ import { Account as AccountPage } from "./account";
 import { Admin } from "./admin";
 import { type Account, type ProjectSummary, api, messageOf } from "./api";
 import { AskForm, Asked } from "./ask";
+import { AllProjects } from "./all-projects";
 import { AuditLog } from "./audit";
 import { CommandKeys, open, useCommands } from "./commands";
 import { Home } from "./home";
@@ -77,6 +78,7 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
     { name: "Go to Home", group: "Everywhere", keys: "g h", run: go("/") },
     { name: "Go to Inbox", group: "Everywhere", keys: "g i", run: go("/inbox") },
     { name: "Go to Time", group: "Everywhere", keys: "g t", run: go("/time") },
+    { name: "Go to All timelines", group: "Everywhere", run: go("/timeline") },
     ...current.map((project) => ({ name: `Open ${project.name}`, group: "Projects", isQuiet: project.key === projectKey, run: go(`/p/${project.key}/board`) })),
     { name: "Create a project", group: "Everywhere", run: () => setCreating(true) },
     ...(account.is_admin ? [{ name: "Go to Admin", group: "Everywhere", run: go("/admin") }] : []),
@@ -131,6 +133,11 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
         <Link href="/time" aria-current={page === "time" ? "page" : undefined}>
           Time
         </Link>
+        {current.length > 1 && (
+          <Link href="/timeline" aria-current={here("/timeline")}>
+            All timelines
+          </Link>
+        )}
         <h2>Projects</h2>
         {current.map((project) => (
           <Link
@@ -168,6 +175,7 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
         )}
         {page === "projects" && <PutAwayProjects onChanged={loadProjects} />}
         {page === "inbox" && <Inbox unread={unread} />}
+        {page === "timeline" && <AllProjects />}
         {page === "time" && <Time screen={projectKey} projects={projects} />}
         {page === "admin" && account.is_admin && (projectKey === "audit" ? <AuditLog /> : <Admin account={account} />)}
         {page === "account" && (projectKey === "api" ? <ApiGuide /> : <AccountPage account={account} onChanged={onChanged} />)}

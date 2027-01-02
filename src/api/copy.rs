@@ -141,12 +141,16 @@ fn copy_item(db: &Connection, user: &User, project_id: i64, original: i64, paren
 /// Links the copies to each other the way their originals are. Links to any other work stay with the originals.
 fn copy_links(db: &Connection, copies: &HashMap<i64, i64>) -> Result<()> {
     for (&original, &copy) in copies {
-        let waits_for: Vec<i64> = db
-            .prepare_cached("SELECT waits_for_id FROM dependencies WHERE item_id = ?")?
-            .query_map([original], |row| row.get(0))?
+        let waits_for: Vec<(i64, String, i64)> = db
+            .prepare_cached("SELECT waits_for_id, kind, gap FROM dependencies WHERE item_id = ?")?
+            .query_map([original], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        for other in waits_for.iter().filter_map(|other| copies.get(other)) {
-            db.execute("INSERT INTO dependencies (item_id, waits_for_id) VALUES (?, ?)", [copy, *other])?;
+        for (other, kind, gap) in waits_for {
+            let Some(other) = copies.get(&other) else { continue };
+            db.execute(
+                "INSERT INTO dependencies (item_id, waits_for_id, kind, gap) VALUES (?, ?, ?, ?)",
+                params![copy, other, kind, gap],
+            )?;
         }
         let links: Vec<(String, i64)> = db
             .prepare_cached("SELECT kind, other_id FROM links WHERE item_id = ?")?

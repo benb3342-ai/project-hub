@@ -180,11 +180,17 @@ pub async fn start(State(app): State<App>, user: User, Path(id): Path<i64>) -> R
     if db::exists(&tx, "SELECT 1 FROM sprints WHERE team_id = ? AND status = 'active'", [sprint.team_id])? {
         return Err(conflict("This team already has a sprint running. Complete that one first."));
     }
-    tx.execute("UPDATE sprints SET status = 'active' WHERE id = ?", [id])?;
-    snapshot_active(&tx, sprint.project_id)?;
-    tx.execute("UPDATE sprint_work SET is_planned = 1, planned_points = points WHERE sprint_id = ?", [id])?;
+    begin(&tx, id, sprint.project_id)?;
     tx.commit()?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Starts a sprint, and notes what was planned for it.
+pub fn begin(db: &Connection, id: i64, project_id: i64) -> Result<()> {
+    db.execute("UPDATE sprints SET status = 'active' WHERE id = ?", [id])?;
+    snapshot_active(db, project_id)?;
+    db.execute("UPDATE sprint_work SET is_planned = 1, planned_points = points WHERE sprint_id = ?", [id])?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -214,22 +220,28 @@ pub async fn complete(
     }
     // Private work moves on too, even if this person can't see it.
     db::view_as(&tx, db::ITSELF)?;
-    // Save the final totals before unfinished work leaves, so the burndown stays true.
-    snapshot_active(&tx, sprint.project_id)?;
-    tx.execute("UPDATE sprints SET status = 'completed' WHERE id = ?", [id])?;
-    let unfinished: Vec<i64> = tx
-        .prepare(
-            "SELECT items.id FROM live_items AS items JOIN states ON states.id = state_id
-             WHERE sprint_id = ? AND category NOT IN ('done', 'cancelled')",
-        )?
-        .query_map([id], |row| row.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
+    let unfinished = finish(&tx, id, sprint.project_id)?;
     for item in &unfinished {
         let change = Map::from_iter([("sprint_id".to_owned(), json!(completion.move_to))]);
         apply_changes(&tx, &user, *item, change, History::Record)?;
     }
     tx.commit()?;
     Ok(Json(json!({ "moved": unfinished.len() })))
+}
+
+/// Completes a sprint, and returns the work that is unfinished, which needs somewhere else to go.
+/// Look as `db::ITSELF` first, so that private work isn't left behind.
+pub fn finish(db: &Connection, id: i64, project_id: i64) -> Result<Vec<i64>> {
+    // Save the final totals before unfinished work leaves, so the burndown stays true.
+    snapshot_active(db, project_id)?;
+    db.execute("UPDATE sprints SET status = 'completed' WHERE id = ?", [id])?;
+    Ok(db
+        .prepare(
+            "SELECT items.id FROM live_items AS items JOIN states ON states.id = state_id
+             WHERE sprint_id = ? AND category NOT IN ('done', 'cancelled')",
+        )?
+        .query_map([id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
 }
 
 pub async fn burndown(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {

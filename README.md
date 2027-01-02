@@ -11,6 +11,9 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Copying and moving:** copy a work item, with or without the work inside it, or move it to another project with its comments, files and history. Links to its old number keep working.
 - **Backlog and sprints:** drag work into order, plan it into sprints, and follow a burndown chart. Each sprint's report says what was finished, added late or carried over, and a velocity chart of past sprints helps you plan the next one.
 - **Capacity:** see the hours each person has in a sprint, after their days off and other commitments, against the work they have been given.
+- **Planning poker:** everyone in the team picks an estimate in secret, then all the cards are shown at once.
+- **Automatic sprints:** let each sprint start and finish on its dates by itself, with unfinished work moved to the next one.
+- **Forecast:** see which sprint each piece of work is likely to land in, and when each epic should finish, from how fast the team has been going.
 - **Retrospectives:** look back at each sprint on a board of what went well, what didn't, and actions. Turn an action into a work item with one button.
 - **Links:** say that work waits for, relates to, duplicates or was caused by other work. Each link shows on both work items.
 - **Finding things:** search every project's work, wiki pages and comments from one box with Ctrl+K. Filter boards and backlogs by status, person, sprint, dates and more, and save the filters as a view for yourself or the whole project.
@@ -23,6 +26,8 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Votes:** let people vote for the work they want most, and sort by it.
 - **Comments:** reply to one comment without losing the thread, or answer with a reaction.
 - **Cards:** choose what they show, or make them compact for a busy board. Blocked, overdue and urgent cards stand out in colours you choose, and each card says how long it has been in its column. Give a column a definition of done to remind people what must be true before work moves on.
+- **Dependencies:** work can wait for other work to finish or start, or finish together with it, with a gap or overlap in working days. It can wait for work in another project too.
+- **All timelines:** see every project on one timeline, with arrows for what one waits for in another.
 - **Dashboard:** put the charts and lists that matter on one page for the whole project, such as key numbers, overdue work, a saved view, milestones or the running sprint's burndown.
 - **Overview:** each project has a front page with its progress, key dates, people and useful links.
 - **Status reports:** write one page for a manager. Progress, dates, late work and recent changes are filled in for you, and each report keeps its figures.
@@ -160,6 +165,8 @@ node tests/browser/keyboard.mjs target/release/project-hub
 node tests/browser/phone.mjs target/release/project-hub
 node tests/browser/pairing.mjs target/release/project-hub
 node tests/browser/privacy.mjs target/release/project-hub
+node tests/browser/estimating.mjs target/release/project-hub
+node tests/browser/all-projects.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

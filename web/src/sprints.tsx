@@ -2,10 +2,13 @@ import { useState } from "react";
 import { type Project, type Sprint, api } from "./api";
 import { BurndownChart } from "./burndown";
 import { CapacityScreen } from "./capacity";
+import { ForecastScreen } from "./forecast-screen";
+import { PokerScreen } from "./poker";
 import { useProject } from "./project";
 import { RetrospectiveScreen } from "./retrospective";
 import { Link, navigate } from "./router";
 import { SprintReport } from "./sprint-report";
+import { AutomaticSprints } from "./sprint-routines";
 import { ConfirmButton, Dialog, Field, Form, formatDate, formatShortDate, textFrom } from "./ui";
 import { PlanningHint, VelocityScreen } from "./velocity";
 
@@ -27,10 +30,12 @@ const SCREENS = [
   { name: "", title: "Each sprint" },
   { name: "capacity", title: "Capacity" },
   { name: "retrospective", title: "Retrospective" },
+  { name: "poker", title: "Planning poker" },
   { name: "velocity", title: "Velocity" },
+  { name: "forecast", title: "Forecast" },
 ];
-/** Viewers may be from outside the team, so they don't see who is away or what was said. */
-const TEAM_ONLY = ["capacity", "retrospective"];
+/** Viewers may be from outside the team, so they don't see who is away, or what was said or guessed. */
+const TEAM_ONLY = ["capacity", "retrospective", "poker"];
 
 /** `sprintId` is the sprint that the address names, if any. */
 export function Sprints({ screen, sprintId }: { screen: string; sprintId: number | null }) {
@@ -49,7 +54,9 @@ export function Sprints({ screen, sprintId }: { screen: string; sprintId: number
       {shown === "" && <EachSprint />}
       {shown === "capacity" && <CapacityScreen sprintId={sprintId} />}
       {shown === "retrospective" && <RetrospectiveScreen sprintId={sprintId} />}
+      {shown === "poker" && <PokerScreen />}
       {shown === "velocity" && <VelocityScreen />}
+      {shown === "forecast" && <ForecastScreen />}
     </div>
   );
 }
@@ -95,6 +102,7 @@ function EachSprint() {
           </label>
         )}
         <span className="space" />
+        <AutomaticSprints />
         {canEdit && <button onClick={() => setDialog("new")}>New sprint</button>}
       </div>
       {!sprint && <p className="muted">There are no sprints yet. Create one, then drag work into it from the backlog.</p>}

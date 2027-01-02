@@ -36,7 +36,7 @@ export interface Velocity {
   averaged: number;
 }
 
-const amount = (value: number, unit: Velocity["unit"]) => `${round(value)} ${round(value) === 1 ? unit.slice(0, -1) : unit}`;
+export const amount = (value: number, unit: Velocity["unit"]) => `${round(value)} ${round(value) === 1 ? unit.slice(0, -1) : unit}`;
 
 /** Uses points if the team has given any, and otherwise counts work items. */
 function velocityOf(totals: SprintTotals[]): Velocity {
@@ -90,26 +90,33 @@ export function PlanningHint({ sprintId, teamId }: { sprintId: number; teamId: n
 }
 
 export function VelocityScreen() {
-  const { project } = useProject();
-  const [chosenId, setChosenId] = useState<number | null>(null);
-  const team = project.teams.find((option) => option.id === chosenId) ?? project.teams[0];
+  const [team, choice] = useTeam();
   return (
     <section>
-      {project.teams.length > 1 && (
-        <label>
-          Team{" "}
-          <select value={team?.id} onChange={(event) => setChosenId(Number(event.target.value))}>
-            {project.teams.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {choice}
       <TeamVelocity teamId={team?.id} />
     </section>
   );
+}
+
+/** Lets someone choose a team. Returns it, and the list to choose from if there are several. */
+export function useTeam() {
+  const { project } = useProject();
+  const [chosenId, setChosenId] = useState<number | null>(null);
+  const team = project.teams.find((option) => option.id === chosenId) ?? project.teams[0];
+  const choice = project.teams.length > 1 && (
+    <label>
+      Team{" "}
+      <select value={team?.id} onChange={(event) => setChosenId(Number(event.target.value))}>
+        {project.teams.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return [team, choice] as const;
 }
 
 export function TeamVelocity({ teamId }: { teamId: number | undefined }) {

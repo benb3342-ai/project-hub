@@ -115,6 +115,30 @@ impl WorkingDays {
         day
     }
 
+    /// The day some working days later, or earlier if `count` is below zero.
+    pub fn shift(&self, day: NaiveDate, count: i64) -> NaiveDate {
+        let mut day = self.on_or_after(day);
+        for _ in 0..count.abs() {
+            day = if count > 0 { self.after(day) } else { self.last_before(day) };
+        }
+        day
+    }
+
+    /// Starts work later, so that it doesn't finish before a certain day. `finish` says when it ends, given a start.
+    pub fn later_to_finish(
+        &self,
+        start: NaiveDate,
+        earliest: NaiveDate,
+        finish: impl Fn(NaiveDate) -> NaiveDate,
+    ) -> (NaiveDate, NaiveDate) {
+        let mut start = self.shift(start, self.days_later(finish(start), earliest).max(0));
+        // Half days can leave it a little short.
+        while finish(start) < earliest {
+            start = self.after(start);
+        }
+        (start, finish(start))
+    }
+
     /// Moves work to a new start, keeping the same number of working days.
     pub fn finish_after_move(&self, old_start: NaiveDate, old_end: NaiveDate, new_start: NaiveDate) -> NaiveDate {
         let mut day = self.on_or_after(new_start);

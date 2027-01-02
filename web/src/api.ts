@@ -145,7 +145,18 @@ export interface OwnField extends Named {
 export type FieldValue = string | number;
 
 export interface Team extends Named {
+  /** How long each new sprint is, if the team's sprints start and finish by themselves. */
+  sprint_weeks: number | null;
   member_ids: number[];
+}
+
+/** What a team is estimating together. */
+export interface PokerRound {
+  item_id: number | null;
+  /** Until the cards are shown, the only points here are your own. */
+  is_shown: boolean;
+  /** Points are null for someone who isn't sure, and for a card that is still secret. */
+  cards: { user_id: number; user_name: string; points: number | null }[];
 }
 
 export interface Member extends Named {
@@ -169,6 +180,11 @@ export interface LinkedItem {
   start_date: string | null;
   due_date: string | null;
   state_name: string;
+}
+
+export interface WaitingItem extends LinkedItem {
+  timing: Timing;
+  gap: number;
 }
 
 /** A list of things to do, or the criteria that finished work must meet. */
@@ -272,9 +288,25 @@ export interface CriticalPath {
   spare: Record<string, number>;
 }
 
+/** How one piece of work waits for another: until it has finished, until it has started, or to finish no sooner. */
+export type Timing = "finish_start" | "start_start" | "finish_finish";
+
 export interface Dependency {
   item_id: number;
   waits_for_id: number;
+  kind: Timing;
+  /** How many working days later it must be. Below zero, it can be that many earlier. */
+  gap: number;
+  /** Whether its dates are too early for what it waits for. */
+  is_clash: boolean;
+}
+
+/** A project's dated work on the timeline of every project. */
+export interface ProjectPlan extends Named {
+  key: string;
+  items: (Pick<Item, "id" | "key" | "title" | "type" | "work_type_id" | "start_date" | "due_date" | "parent_id"> & { is_finished: boolean })[];
+  types: WorkType[];
+  milestones: Milestone[];
 }
 
 export interface ProjectSummary extends Named {
@@ -487,8 +519,8 @@ export interface FullItem extends Item {
   comments: Comment[];
   attachments: Attachment[];
   activity: Activity[];
-  waits_for: LinkedItem[];
-  blocks: LinkedItem[];
+  waits_for: WaitingItem[];
+  blocks: WaitingItem[];
   /** The other kinds of link. */
   links: (LinkedItem & { kind: LinkKind })[];
   /** How often it repeats, if repeating work created it. */

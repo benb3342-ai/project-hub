@@ -59,7 +59,6 @@ pub async fn transfer(
     for &item in &moving {
         mover.move_item(item)?;
     }
-    mover.loosen_dependencies()?;
     let changes = mover.changes;
     sprints::snapshot_active(&tx, from)?;
     sprints::snapshot_active(&tx, to)?;
@@ -332,39 +331,6 @@ impl Mover<'_> {
             } else {
                 self.note(id, &format!("field:{name}"), Some(&text), None)?;
                 self.say(format!("{name} ({text}) is left behind, as {} has nowhere for it.", self.to_name));
-            }
-        }
-        Ok(())
-    }
-
-    /// Only work in the same project can hold up dates, so waiting for other work becomes a plain link.
-    fn loosen_dependencies(&mut self) -> Result<()> {
-        let pairs: Vec<(i64, i64)> = self
-            .db
-            .prepare(
-                "DELETE FROM dependencies
-                 WHERE (item_id IN (SELECT value FROM json_each(?1))) <> (waits_for_id IN (SELECT value FROM json_each(?1)))
-                 RETURNING item_id, waits_for_id",
-            )?
-            .query_map([json!(self.moving).to_string()], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
-        for (waiting, other) in pairs {
-            let (waiting_name, other_name) = (key_and_title(self.db, waiting)?, key_and_title(self.db, other)?);
-            self.note(waiting, "waits_for", other_name.as_deref(), None)?;
-            let (from, kind, to) = super::links::stored(waiting, "relates_to", other)?;
-            let sql = "INSERT OR IGNORE INTO links (item_id, kind, other_id) VALUES (?, ?, ?)";
-            if self.db.execute(sql, params![from, kind, to])? > 0 {
-                self.note(waiting, kind, None, other_name.as_deref())?;
-                self.note(other, kind, None, waiting_name.as_deref())?;
-            }
-            // Nothing in the bin is worth mentioning.
-            let stays = if self.moving.contains(&waiting) { (other, other_name) } else { (waiting, waiting_name) };
-            if let (stays, Some(name)) = stays
-                && db::exists(self.db, "SELECT 1 FROM live_items WHERE id = ?", [stays])?
-            {
-                self.say(format!(
-                    "The link with {name} becomes “relates to”, as work can only wait for work in its own project."
-                ));
             }
         }
         Ok(())

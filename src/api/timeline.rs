@@ -1,7 +1,7 @@
-//! Waterfall planning: dependencies, milestones, scheduling and recorded time.
+//! Waterfall planning: milestones, scheduling and recorded time.
 
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 
 use axum::Json;
 use axum::extract::{Path, State};
@@ -10,8 +10,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::items::{History, apply_changes, key_and_title, project_of_item, record};
-use super::{amount, baselines, critical_path, holidays, optional_date, required_text};
+use super::items::{History, apply_changes, project_of_item};
+use super::{amount, baselines, critical_path, dependencies, holidays, optional_date, required_text};
 use crate::auth::{Role, User, require_role};
 use crate::calendar::{WorkingDays, parse_date};
 use crate::error::{Result, forbidden, invalid, not_found};
@@ -25,21 +25,13 @@ fn done() -> Result<Json<Value>> {
 pub async fn get(State(app): State<App>, user: User, Path(project_id): Path<i64>) -> Result<Json<Value>> {
     let db = app.read();
     require_role(&db, &user, project_id, Role::Viewer)?;
+    let (days, items) = (working_days(&db, project_id)?, load_plan(&db, project_id)?);
     Ok(Json(json!({
-        "dependencies": dependencies(&db, project_id)?,
+        "dependencies": dependencies::list(&days, &items, &dependencies::load(&db, project_id)?),
         "milestones": milestones(&db, project_id)?,
         "critical_path": critical_path::find(&db, project_id)?,
         "baselines": baselines::list(&db, project_id)?,
     })))
-}
-
-pub fn dependencies(db: &Connection, project_id: i64) -> Result<Vec<Value>> {
-    Ok(db::rows(
-        db,
-        "SELECT item_id, waits_for_id FROM dependencies JOIN live_items AS items ON items.id = item_id
-         WHERE project_id = ? AND waits_for_id IN (SELECT id FROM live_items)",
-        [project_id],
-    )?)
 }
 
 pub fn milestones(db: &Connection, project_id: i64) -> Result<Vec<Value>> {
@@ -48,56 +40,6 @@ pub fn milestones(db: &Connection, project_id: i64) -> Result<Vec<Value>> {
         "SELECT id, name, date, is_reached FROM milestones WHERE project_id = ? ORDER BY date, id",
         [project_id],
     )?)
-}
-
-// Dependencies
-
-/// Makes one work item wait for another to finish.
-pub async fn add_dependency(
-    State(app): State<App>,
-    user: User,
-    Path((id, waits_for)): Path<(i64, i64)>,
-) -> Result<Json<Value>> {
-    let mut db = app.db();
-    let tx = db.transaction()?;
-    let project_id = project_of_item(&tx, id)?;
-    require_role(&tx, &user, project_id, Role::Member)?;
-    if !db::exists(&tx, "SELECT 1 FROM live_items WHERE id = ? AND project_id = ?", [waits_for, project_id])? {
-        return Err(invalid("Choose a work item in the same project."));
-    }
-    // Follow the chain from the other item. If it leads back here, neither could ever start.
-    let loops = db::exists(
-        &tx,
-        "WITH RECURSIVE chain(id) AS (
-             SELECT ?1 UNION SELECT waits_for_id FROM dependencies JOIN chain ON item_id = chain.id)
-         SELECT 1 FROM chain WHERE id = ?2",
-        [waits_for, id],
-    )?;
-    if loops {
-        return Err(invalid("That would make the two work items wait for each other."));
-    }
-    let added =
-        tx.execute("INSERT OR IGNORE INTO dependencies (item_id, waits_for_id) VALUES (?, ?)", [id, waits_for])?;
-    if added > 0 {
-        record(&tx, id, user.id, "waits_for", None, key_and_title(&tx, waits_for)?.as_deref())?;
-    }
-    tx.commit()?;
-    done()
-}
-
-pub async fn remove_dependency(
-    State(app): State<App>,
-    user: User,
-    Path((id, waits_for)): Path<(i64, i64)>,
-) -> Result<Json<Value>> {
-    let mut db = app.db();
-    let tx = db.transaction()?;
-    require_role(&tx, &user, project_of_item(&tx, id)?, Role::Member)?;
-    if tx.execute("DELETE FROM dependencies WHERE item_id = ? AND waits_for_id = ?", [id, waits_for])? > 0 {
-        record(&tx, id, user.id, "waits_for", key_and_title(&tx, waits_for)?.as_deref(), None)?;
-    }
-    tx.commit()?;
-    done()
 }
 
 // Milestones
@@ -182,6 +124,8 @@ pub struct Planned {
     pub due: Option<NaiveDate>,
     assignee_id: Option<i64>,
     pub parent_id: Option<i64>,
+    /// Whether it is in another project, and only here because something waits for it.
+    pub is_elsewhere: bool,
 }
 
 impl Planned {
@@ -192,7 +136,7 @@ impl Planned {
 }
 
 /// Gives dates to the chosen work, and moves later anything that would start
-/// before the work it waits for has finished. Nothing is ever moved earlier.
+/// before the work it waits for allows. Nothing is ever moved earlier, and nothing in another project moves.
 /// Holidays don't count as working days, and nor do the days off of whoever has the work.
 pub async fn schedule(
     State(app): State<App>,
@@ -212,18 +156,17 @@ pub async fn schedule(
     // Private work can push other work back, so it counts whoever is asking.
     db::view_as(&tx, db::ITSELF)?;
     let mut items = load_plan(&tx, project_id)?;
-    let waits_for = load_dependencies(&tx, project_id)?;
+    let waits = dependencies::load(&tx, project_id)?;
 
     let mut changed = 0;
-    for id in in_order(&items, &waits_for) {
-        let earliest = waits_for
+    for id in dependencies::in_order(&items, &waits) {
+        let held_by: Vec<_> = waits
             .get(&id)
             .into_iter()
             .flatten()
-            .filter_map(|other| items.get(other))
-            .filter_map(|other| other.due.or(other.start))
-            .max();
-        let Some(item) = items.get_mut(&id).filter(|item| !item.is_finished) else { continue };
+            .filter_map(|wait| Some((wait, items.get(&wait.other)?.span()?)))
+            .collect();
+        let Some(item) = items.get_mut(&id).filter(|item| !item.is_finished && !item.is_elsewhere) else { continue };
         let days = match item.assignee_id {
             None => &everyone,
             Some(person) => match people.entry(person) {
@@ -231,15 +174,28 @@ pub async fn schedule(
                 Entry::Vacant(new) => new.insert(holidays::without_days_off(&tx, &everyone, person)?),
             },
         };
-        let earliest = earliest.map(|finish| days.after(finish));
+        let earliest = held_by.iter().filter_map(|(wait, other)| wait.earliest_start(days, *other)).max();
+        let earliest_finish = held_by.iter().filter_map(|(wait, other)| wait.earliest_finish(days, *other)).max();
         let (start, due) = match (item.span(), from) {
-            (Some((start, due)), _) => match earliest {
-                Some(earliest) if start < earliest => (earliest, days.finish_after_move(start, due, earliest)),
-                _ => continue,
-            },
+            (Some((start, due)), _) => {
+                let old_start = start;
+                let moved = earliest.filter(|earliest| start < *earliest);
+                let finish = |start| days.finish_after_move(old_start, due, start);
+                let begin = moved.unwrap_or(start);
+                let end = if moved.is_some() { finish(begin) } else { due };
+                match earliest_finish.filter(|earliest| end < *earliest) {
+                    Some(earliest) => days.later_to_finish(begin, earliest, finish),
+                    None if moved.is_some() => (begin, end),
+                    None => continue,
+                }
+            }
             (None, Some(from)) if request.item_ids.contains(&id) => {
                 let start = days.on_or_after(earliest.map_or(from, |earliest| earliest.max(from)));
-                (start, days.finish(start, item.hours.unwrap_or_default()))
+                let finish = |start| days.finish(start, item.hours.unwrap_or_default());
+                match earliest_finish.filter(|earliest| finish(start) < *earliest) {
+                    Some(earliest) => days.later_to_finish(start, earliest, finish),
+                    None => (start, finish(start)),
+                }
             }
             _ => continue,
         };
@@ -266,10 +222,15 @@ pub fn working_days(db: &Connection, project_id: i64) -> Result<WorkingDays> {
     holidays::without_holidays(db, working_week(db, project_id)?)
 }
 
+/// A project's work, and the work in other projects that it waits for.
 pub fn load_plan(db: &Connection, project_id: i64) -> Result<HashMap<i64, Planned>> {
     let mut statement = db.prepare(
-        "SELECT items.id, category IN ('done', 'cancelled'), hours, start_date, due_date, assignee_id, parent_id
-         FROM live_items AS items JOIN states ON states.id = state_id WHERE items.project_id = ?",
+        "SELECT items.id, category IN ('done', 'cancelled'), hours, start_date, due_date, assignee_id, parent_id,
+                items.project_id <> ?1
+         FROM live_items AS items JOIN states ON states.id = state_id
+         WHERE items.project_id = ?1
+            OR items.id IN (SELECT waits_for_id FROM dependencies JOIN live_items AS waiting ON waiting.id = item_id
+                            WHERE waiting.project_id = ?1)",
     )?;
     let date = |text: Option<String>| text.as_deref().and_then(parse_date);
     let rows = statement.query_map([project_id], |row| {
@@ -280,50 +241,11 @@ pub fn load_plan(db: &Connection, project_id: i64) -> Result<HashMap<i64, Planne
             due: date(row.get(4)?),
             assignee_id: row.get(5)?,
             parent_id: row.get(6)?,
+            is_elsewhere: row.get(7)?,
         };
         Ok((row.get(0)?, planned))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-/// For each work item, the ones it waits for.
-pub fn load_dependencies(db: &Connection, project_id: i64) -> Result<HashMap<i64, Vec<i64>>> {
-    let mut statement = db.prepare(
-        "SELECT item_id, waits_for_id FROM dependencies JOIN live_items AS items ON items.id = item_id
-         WHERE project_id = ? AND waits_for_id IN (SELECT id FROM live_items)",
-    )?;
-    let mut waits_for: HashMap<i64, Vec<i64>> = HashMap::new();
-    for pair in statement.query_map([project_id], |row| Ok((row.get(0)?, row.get(1)?)))? {
-        let (item, other) = pair?;
-        waits_for.entry(item).or_default().push(other);
-    }
-    Ok(waits_for)
-}
-
-/// Sorts work items so that each one comes after everything it waits for.
-pub fn in_order(items: &HashMap<i64, Planned>, waits_for: &HashMap<i64, Vec<i64>>) -> Vec<i64> {
-    let mut waiting: HashMap<i64, usize> = items.keys().map(|id| (*id, 0)).collect();
-    let mut blocks: HashMap<i64, Vec<i64>> = HashMap::new();
-    for (item, others) in waits_for {
-        waiting.insert(*item, others.len());
-        for other in others {
-            blocks.entry(*other).or_default().push(*item);
-        }
-    }
-    let mut ready: VecDeque<i64> = waiting.iter().filter(|(_, count)| **count == 0).map(|(id, _)| *id).collect();
-    let mut order = Vec::new();
-    while let Some(id) = ready.pop_front() {
-        order.push(id);
-        for next in blocks.get(&id).into_iter().flatten() {
-            if let Some(count) = waiting.get_mut(next) {
-                *count -= 1;
-                if *count == 0 {
-                    ready.push_back(*next);
-                }
-            }
-        }
-    }
-    order
 }
 
 // Recorded time

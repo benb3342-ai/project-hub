@@ -630,6 +630,30 @@ th, td { text-align: left; padding: 4px 24px 4px 0; border-bottom: 1px solid var
 .retro .card-end button { padding: 2px 8px; font-size: 12px; }
 .retro-add { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 
+/* Planning poker and the forecast */
+
+.poker { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 32px; }
+.page .poker section, .page .poker section > h2 { margin-top: 0; }
+.poker-item { font-size: 16px; overflow-wrap: anywhere; }
+.poker-item .type-icon { vertical-align: -2px; }
+.poker-hand { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.poker-hand button { justify-content: center; width: 52px; height: 72px; font-size: 20px; font-weight: 600; }
+.poker-hand button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.poker-cards { display: flex; flex-wrap: wrap; gap: 20px; margin: 20px 0; min-height: 116px; }
+.poker-cards li { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: 110px; text-align: center; font-size: 13px; }
+.poker-card { display: grid; place-items: center; width: 52px; height: 72px; margin-bottom: 4px; border-radius: 8px; font-size: 20px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+.poker-card.shown { background: var(--raised); color: var(--ink); border: 2px solid var(--accent); }
+.poker-card.waiting { background: none; border: 1px dashed var(--line); }
+.poker-work { max-height: 60vh; overflow: auto; margin-top: 8px; }
+.poker-work button.row { width: 100%; border: 0; border-radius: 0; background: none; text-align: left; font-weight: inherit; }
+.poker-work button.row[aria-pressed="true"] { background: var(--accent-soft); }
+.forecast-speed input { width: 90px; }
+.forecast-large { margin: 16px 0; }
+.forecast-large .type-icon { vertical-align: -2px; }
+@media (max-width: 760px) {
+  .poker { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Wiki */
 
 .wiki { display: grid; grid-template-columns: 220px minmax(0, 760px); gap: 32px; }
@@ -774,6 +798,11 @@ button.quoted:hover { color: var(--ink); }
 .milestone { position: absolute; top: 5px; display: flex; gap: 6px; align-items: center; margin-left: -7px; padding: 2px 4px 2px 1px; border: 0; background: none; font-size: 12px; }
 .diamond { width: 11px; height: 11px; transform: rotate(45deg); background: var(--purple); }
 .milestone.reached .diamond { background: var(--green); }
+.all-projects .diamond { position: absolute; outline: 2px solid var(--surface); }
+.all-projects .diamond.reached { background: var(--green); }
+.bar.whole { background: color-mix(in srgb, var(--accent) 35%, var(--surface)); }
+.timeline-name.whole { padding-left: 2px; font-weight: 600; }
+.timeline-name.whole button { padding: 2px 8px; }
 .in-use { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .shows-critical .bar:not(.critical) { opacity: 0.4; }
 .bar.critical { background: var(--amber); }
@@ -836,7 +865,10 @@ button.quoted:hover { color: var(--ink); }
 .week { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; }
 .currency { margin-top: 16px; align-items: center; }
 .currency select { flex: none; }
-.linked li { display: flex; align-items: center; }
+.linked li { display: flex; flex-wrap: wrap; align-items: center; }
+/* When one waits for the other goes on a line of its own. */
+.linked .popover, .linked li > .muted { order: 1; flex-basis: 100%; padding: 0 12px 8px; font-size: 12px; }
+.linked .popover > button { padding: 2px 8px; font-size: 12px; }
 .linked .row { flex: 1; min-width: 0; }
 .link-group h4 { margin: 10px 0 4px; font-size: 12px; font-weight: 400; color: var(--muted); }
 .add-link { display: flex; gap: 8px; margin-top: 8px; }

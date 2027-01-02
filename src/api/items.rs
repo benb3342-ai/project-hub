@@ -29,9 +29,7 @@ const SUMMARY: &str = "
            start_date, due_date, state_id, team_id, sprint_id, milestone_id, assignee_id, skill_id, is_private,
            (SELECT id FROM live_items AS parents WHERE parents.id = items.parent_id) AS parent_id,
            items.created_at, updated_at, state_since,
-           EXISTS (SELECT 1 FROM dependencies JOIN live_items AS others ON others.id = waits_for_id
-                   JOIN states ON states.id = others.state_id
-                   WHERE item_id = items.id AND category NOT IN ('done', 'cancelled')) AS is_blocked,
+           EXISTS (SELECT 1 FROM held_up WHERE item_id = items.id) AS is_blocked,
            (SELECT coalesce(sum(time_entries.hours), 0) FROM time_entries WHERE item_id = items.id) AS hours_spent,
            (SELECT group_concat(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids,
            (SELECT group_concat(user_id) FROM item_helpers WHERE item_id = items.id) AS helper_ids,
@@ -205,13 +203,17 @@ pub fn full_item(db: &Connection, user: &User, id: i64) -> Result<Value> {
          FROM activity JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY activity.id DESC",
         [id],
     )?);
-    let linked = "SELECT items.id, projects.key || '-' || number AS key, title, type, work_type_id, start_date, due_date, states.name AS state_name
+    let linked =
+        "SELECT items.id, projects.key || '-' || number AS key, title, type, work_type_id, start_date, due_date,
+                states.name AS state_name, kind AS timing, gap
          FROM dependencies JOIN live_items AS items ON items.id = LINKED JOIN projects ON projects.id = items.project_id
-         JOIN states ON states.id = state_id WHERE OWN = ? ORDER BY items.id";
+         JOIN states ON states.id = state_id
+         WHERE OWN = ?1 AND (?2 OR items.project_id IN (SELECT project_id FROM memberships WHERE user_id = ?3))
+         ORDER BY items.id";
     let waits_for = linked.replace("LINKED", "waits_for_id").replace("OWN", "item_id");
     let blocks = linked.replace("LINKED", "item_id").replace("OWN", "waits_for_id");
-    item["waits_for"] = json!(db::rows(db, &waits_for, [id])?);
-    item["blocks"] = json!(db::rows(db, &blocks, [id])?);
+    item["waits_for"] = json!(db::rows(db, &waits_for, params![id, user.is_admin, user.id])?);
+    item["blocks"] = json!(db::rows(db, &blocks, params![id, user.is_admin, user.id])?);
     item["links"] = json!(links::links_of(db, user, id)?);
     item["checklist_lines"] = json!(checklists::lines_of(db, id)?);
     item["repeat"] = json!(db::row(

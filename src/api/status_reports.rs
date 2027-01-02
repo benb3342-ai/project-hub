@@ -153,9 +153,7 @@ pub async fn delete(State(app): State<App>, user: User, Path(id): Path<i64>) -> 
 
 /// The work that reports count. Epics and features are left out, because they group other work.
 const WORK: &str = "SELECT items.id, key || '-' || number AS key, title, start_date, due_date, category, state_since,
-        items.created_at, EXISTS (SELECT 1 FROM dependencies JOIN live_items AS others ON others.id = waits_for_id
-                            JOIN states ON states.id = others.state_id
-                            WHERE item_id = items.id AND category NOT IN ('done', 'cancelled')) AS is_blocked,
+        items.created_at, EXISTS (SELECT 1 FROM held_up WHERE item_id = items.id) AS is_blocked,
         (SELECT name FROM users WHERE id = assignee_id) AS assignee
     FROM live_items AS items JOIN projects ON projects.id = items.project_id JOIN states ON states.id = state_id
     WHERE items.project_id = ?1 AND type NOT IN ('epic', 'feature') AND category <> 'cancelled'";
