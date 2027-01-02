@@ -16,6 +16,7 @@ import { NewProject } from "./new-project";
 import { ProjectPage } from "./project";
 import { PutAwayProjects } from "./put-away";
 import { Link, navigate, useLocation } from "./router";
+import { RoadmapPage } from "./roadmap";
 import { SearchButton } from "./search";
 import { SignIn } from "./sign-in";
 import { TimeApprovals, useWaitingWeeks } from "./time-approval";
@@ -83,6 +84,7 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
     { name: "Go to Inbox", group: "Everywhere", keys: "g i", run: go("/inbox") },
     { name: "Go to Time", group: "Everywhere", keys: "g t", run: go("/time") },
     { name: "Go to Goals", group: "Everywhere", run: go("/goals") },
+    { name: "Go to Roadmap", group: "Everywhere", run: go("/roadmap") },
     { name: "Go to All timelines", group: "Everywhere", run: go("/timeline") },
     ...current.map((project) => ({ name: `Open ${project.name}`, group: "Projects", isQuiet: project.key === projectKey, run: go(`/p/${project.key}/board`) })),
     { name: "Create a project", group: "Everywhere", run: () => setCreating(true) },
@@ -142,6 +144,9 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
         <Link href="/goals" aria-current={page === "goals" ? "page" : undefined}>
           Goals
         </Link>
+        <Link href="/roadmap" aria-current={here("/roadmap")}>
+          Roadmap
+        </Link>
         {current.length > 1 && (
           <Link href="/timeline" aria-current={here("/timeline")}>
             All timelines
@@ -185,6 +190,7 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
         {page === "projects" && <PutAwayProjects onChanged={loadProjects} />}
         {page === "inbox" && <Inbox unread={unread} />}
         {page === "goals" && <Goals selected={Number(projectKey) || null} projects={projects} account={account} />}
+        {page === "roadmap" && <RoadmapPage projects={projects} account={account} />}
         {page === "timeline" && <AllProjects />}
         {page === "time" && <Time screen={projectKey} projects={projects} waiting={waitingWeeks} />}
         {page === "admin" && account.is_admin && (projectKey === "audit" ? <AuditLog /> : <Admin account={account} />)}

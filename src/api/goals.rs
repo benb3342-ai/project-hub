@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::items::project_of_item;
+use super::types::LOOK;
 use super::{optional_date, progress, required_text};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, forbidden, invalid, not_found};
@@ -54,14 +55,15 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
     let mut goal = load(&db, &user, Some(id))?.pop().ok_or_else(|| not_found("That goal"))?;
     goal["items"] = json!(db::rows(
         &db,
-        "SELECT items.id, projects.key || '-' || number AS key, title, type,
-                work_types.name AS type_name, work_types.icon AS type_icon, work_types.colour AS type_colour,
+        &format!(
+            "SELECT items.id, projects.key || '-' || number AS key, title, type, {LOOK},
                 states.name AS state_name, category, due_date, projects.name AS project_name
          FROM goal_items JOIN live_items AS items ON items.id = item_id JOIN projects ON projects.id = items.project_id
-         JOIN states ON states.id = state_id LEFT JOIN work_types ON work_types.id = work_type_id
+         JOIN states ON states.id = state_id
          WHERE goal_id = ?1 AND projects.deleted_at IS NULL
            AND (?2 OR items.project_id IN (SELECT project_id FROM memberships WHERE user_id = ?3))
-         ORDER BY projects.name COLLATE NOCASE, number",
+         ORDER BY projects.name COLLATE NOCASE, number"
+        ),
         params![id, user.is_admin, user.id],
     )?);
     let linked = db::viewing_as(&db, db::ITSELF, || {
@@ -165,12 +167,7 @@ fn save(db: &Connection, user: &User, id: i64, goal: &GoalFields) -> Result<()> 
 }
 
 fn require_owner(db: &Connection, user: &User, id: i64) -> Result<()> {
-    let sql = "SELECT owner_id = ?2 OR created_by = ?2 FROM goals WHERE id = ?1";
-    match db::value::<bool>(db, sql, [id, user.id])? {
-        None => Err(not_found("That goal")),
-        Some(is_theirs) if is_theirs || user.is_admin => Ok(()),
-        Some(_) => Err(forbidden("Only a goal's owner, whoever added it, or an administrator can change it.")),
-    }
+    progress::require_keeper(db, user, "goals", id, "goal")
 }
 
 pub async fn create(State(app): State<App>, user: User, Json(new): Json<GoalFields>) -> Result<Json<Value>> {

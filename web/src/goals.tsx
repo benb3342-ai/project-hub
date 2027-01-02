@@ -1,8 +1,9 @@
 // Goals: what the work is for. Each has numbers to watch, and work from any project that should get it there.
 
 import { useCallback, useEffect, useState } from "react";
-import { type Account, type Category, type FullItem, type Goal, type LinkedProgress, type GoalMeasure, type Named, type ProjectSummary, api, messageOf } from "./api";
+import { type Account, type Category, type FullItem, type Goal, type LinkedProgress, type GoalMeasure, type ProjectSummary, api, messageOf } from "./api";
 import { FindWork } from "./find-work";
+import { PeoplePicker } from "./people-picker";
 import { Link, navigate } from "./router";
 import { TypeIcon, type TypeLook } from "./type-icons";
 import { ConfirmButton, Dialog, Field, Form, Problem, addressOf, count, formatDate, textFrom, today } from "./ui";
@@ -215,11 +216,8 @@ function GoalPage({ id, projects }: { id: number; projects: ProjectSummary[] }) 
 const NO_MEASURE = { name: "", start: "", target: "", unit: "" };
 
 function GoalForm({ goal, me, onClose, onSaved }: { goal: Goal | null; me: number; onClose: () => void; onSaved: (id: number) => Promise<void> }) {
-  const [people, setPeople] = useState<Named[] | null>(null);
   const [measures, setMeasures] = useState(() => (goal?.measures ?? []).map((measure) => ({ ...measure, start: String(measure.start), target: String(measure.target) })));
-  useEffect(() => void api<(Named & { is_active?: boolean })[]>("GET", "/users").then((found) => setPeople(found.filter((person) => person.is_active !== false || person.id === me)), () => setPeople([])), [me]);
   const change = (index: number, field: keyof typeof NO_MEASURE, value: string) => setMeasures(measures.map((measure, place) => (place === index ? { ...measure, [field]: value } : measure)));
-  if (!people) return null;
   return (
     <Dialog title={goal ? "Edit goal" : "Add goal"} className="wide-dialog" onClose={onClose}>
       <Form
@@ -246,13 +244,7 @@ function GoalForm({ goal, me, onClose, onSaved }: { goal: Goal | null; me: numbe
         </Field>
         <div className="properties">
           <Field label="Owner">
-            <select name="owner_id" defaultValue={me}>
-              {people.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.name}
-                </option>
-              ))}
-            </select>
+            <PeoplePicker name="owner_id" value={me} />
           </Field>
           <Field label="By">
             <input name="due_date" type="date" defaultValue={goal?.due_date ?? ""} />

@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use crate::error::Result;
-use crate::{auth::User, db};
+use crate::auth::User;
+use crate::db;
+use crate::error::{Result, forbidden, not_found};
 
 /// Adds up the work linked to each thing. `links` is a query for `owner` and `item_id`. What is inside linked work
 /// counts and the parents don't, so nothing counts twice. Cancelled work is left out. The sums include work that the
@@ -39,4 +40,17 @@ pub fn none() -> Value {
 pub fn can_work_somewhere(db: &Connection, user: &User) -> Result<bool> {
     let sql = "SELECT 1 FROM memberships WHERE user_id = ? AND role <> 'viewer'";
     Ok(user.is_admin || db::exists(db, sql, [user.id])?)
+}
+
+/// Checks that someone can change a goal or an initiative: its owner, whoever added it, or an administrator.
+/// `table` is always one of our own table names.
+pub fn require_keeper(db: &Connection, user: &User, table: &str, id: i64, what: &str) -> Result<()> {
+    let sql = format!("SELECT owner_id = ?2 OR created_by = ?2 FROM {table} WHERE id = ?1");
+    match db::value::<bool>(db, &sql, [id, user.id])? {
+        None => Err(not_found(&format!("That {what}"))),
+        Some(is_theirs) if is_theirs || user.is_admin => Ok(()),
+        Some(_) => {
+            Err(forbidden(format!("Only the {what}'s owner, whoever added it, or an administrator can change it.")))
+        }
+    }
 }

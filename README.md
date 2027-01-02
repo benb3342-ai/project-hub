@@ -40,7 +40,9 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Goals:** say what the work is for, with numbers to watch, and see how much of the work is done across every project.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Add materials, travel and other costs, a contingency and a margin, and give tasks a best and worst case to see a range. Print an estimate or save it as a PDF, choosing whether the reader sees your rates and margin. Turn an approved estimate into work items. Save versions to see what changed between them and by how much, and follow the budget: what has been spent, and what the work is likely to cost in the end. Earned value shows whether the work done so far is ahead or behind, and worth what it cost. Rates can change on a date, and overtime can have its own.
 - **Time:** fill in your whole week on one page, across all your projects. Add up everyone's hours by person, project, skill, week and more, and save the result for Excel. A timer records the time as you work, and a manager can approve each week if you want that.
-- **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
+- **Roadmap:** gather epics from any project into initiatives, and see them by quarter with how far each has got.
+- **Risks:** keep a list of what might go wrong in each project, how likely and how harmful it is, who owns it and what you will do about it.
+- **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, features ranked by Weighted Shortest Job First, and a board for agreeing what to do about each risk. This covers the Essential level. A project admin turns it on in Settings.
 - **Wiki:** pages with pictures, files, version history and links to work items. Comment on a page or on the words you select, start pages from templates, and drag them into order. Long pages get a contents list, versions show what changed, and a page can hold live lists of work. The editor has formatting buttons and a live preview, so nobody needs to know Markdown. Drafts save themselves as you type.
 - **Inbox:** type @ to mention someone, and follow the work items and pages you care about. Each person's inbox lists what they've been assigned, mentioned in or told about, and work that is nearly due. It needs no mail server, and if you have one it can send the same news by email.
 - **Requests:** give people outside a project a form to ask it for work, with or without an account. Requests wait in a queue to be accepted, and whoever asked can see how theirs is going.
@@ -173,6 +175,7 @@ node tests/browser/all-projects.mjs target/release/project-hub
 node tests/browser/what-if.mjs target/release/project-hub
 node tests/browser/earning.mjs target/release/project-hub
 node tests/browser/releases.mjs target/release/project-hub
+node tests/browser/roadmap.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

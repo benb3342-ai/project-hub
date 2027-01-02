@@ -6,7 +6,7 @@ use rusqlite::{Connection, params_from_iter, types};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::types::{BUILT_IN, LOOK};
+use super::types::LOOK;
 use crate::auth::User;
 use crate::error::Result;
 use crate::{App, db};
@@ -22,9 +22,6 @@ const AFTER: usize = 140;
 pub struct Search {
     #[serde(default)]
     q: String,
-    /// The only built-in type of work to find, such as "epic".
-    #[serde(default, rename = "type")]
-    item_type: String,
 }
 
 pub async fn search(State(app): State<App>, user: User, Query(search): Query<Search>) -> Result<Json<Value>> {
@@ -47,10 +44,6 @@ pub async fn search(State(app): State<App>, user: User, Query(search): Query<Sea
                        WHERE item_id = items.id), '')";
     let old_keys = "coalesce((SELECT ' ' || group_concat(projects.key || '-' || number, ' ') FROM old_numbers
                        JOIN projects ON projects.id = project_id WHERE item_id = items.id), '')";
-    let only_type = match BUILT_IN.iter().find(|name| **name == search.item_type) {
-        Some(name) => format!(" AND items.type = '{name}'"),
-        None => String::new(),
-    };
     let mut items = find.rows(
         &format!(
             "projects.key || '-' || number || {old_keys} || ' ' || items.title || ' ' || items.description || {} || {checklists}",
@@ -60,7 +53,7 @@ pub async fn search(State(app): State<App>, user: User, Query(search): Query<Sea
         &format!(
             "SELECT items.id, projects.key || '-' || number AS key, items.title, type, {LOOK}, items.description || {} || {checklists} AS text,
                 states.name AS state_name, projects.name AS project_name
-         FROM live_items AS items JOIN projects ON projects.id = items.project_id JOIN states ON states.id = state_id{only_type}",
+         FROM live_items AS items JOIN projects ON projects.id = items.project_id JOIN states ON states.id = state_id",
             own_fields("name || ': ' || text")
         ),
         "projects.key || '-' || number = upper(?3) DESC, TITLE_MATCHES DESC, items.updated_at DESC",

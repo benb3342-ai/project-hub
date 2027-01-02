@@ -51,6 +51,8 @@ mod releases;
 pub mod repeats;
 mod requests;
 mod retrospectives;
+mod risks;
+mod roadmap;
 mod rules;
 mod safe;
 mod search;
@@ -190,6 +192,15 @@ pub fn router(app: App) -> Router {
         .route("/goals/{id}", get(goals::get).put(goals::update).delete(goals::delete))
         .route("/goal-measures/{id}", put(goals::set_measure))
         .route("/goals/{id}/items/{item}", put(goals::link).delete(goals::unlink))
+        // The roadmap, and risks
+        .route("/roadmap", get(roadmap::get))
+        .route("/initiatives", post(roadmap::create))
+        .route("/initiatives/{id}", put(roadmap::update).delete(roadmap::delete))
+        .route("/items/{id}/initiative", put(roadmap::place))
+        .route("/projects/{id}/risks", get(risks::list).post(risks::create))
+        .route("/projects/{id}/risks/export", get(risks::export))
+        .route("/risks/{id}", patch(risks::update).delete(risks::delete))
+        .route("/risks/{id}/items/{item}", put(risks::link).delete(risks::unlink))
         // Sprints
         .route("/sprints/{id}", patch(sprints::update).delete(sprints::delete))
         .route("/sprints/{id}/start", post(sprints::start))

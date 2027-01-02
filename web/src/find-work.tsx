@@ -1,7 +1,7 @@
 // A box that finds work in any project the person can change, for screens that cover several projects.
 
 import { useEffect, useState } from "react";
-import { type ItemType, type ProjectSummary, api, messageOf } from "./api";
+import { type ProjectSummary, api, messageOf } from "./api";
 import { TypeIcon, type TypeLook } from "./type-icons";
 import { Problem } from "./ui";
 
@@ -19,8 +19,6 @@ export function FindWork(props: {
   label: string;
   placeholder?: string;
   projects: ProjectSummary[];
-  /** The only type of work to offer. */
-  type?: ItemType;
   /** The ids of work that is there already. */
   leaveOut: number[];
   onChoose: (item: FoundWork) => void;
@@ -37,8 +35,7 @@ export function FindWork(props: {
     let isCurrent = true;
     const timer = setTimeout(async () => {
       try {
-        const type = props.type ? `&type=${props.type}` : "";
-        const { items } = await api<{ items: FoundWork[] }>("GET", `/search?q=${encodeURIComponent(text)}${type}`);
+        const { items } = await api<{ items: FoundWork[] }>("GET", `/search?q=${encodeURIComponent(text)}`);
         if (isCurrent) setFound(items);
       } catch (cause) {
         if (isCurrent) setProblem(messageOf(cause));
@@ -48,7 +45,7 @@ export function FindWork(props: {
       isCurrent = false;
       clearTimeout(timer);
     };
-  }, [text, props.type]);
+  }, [text]);
 
   const canChange = (item: FoundWork) => props.projects.some((project) => item.key.startsWith(`${project.key}-`) && project.role !== "viewer" && !project.is_archived);
   const offered = found?.filter((item) => canChange(item) && !props.leaveOut.includes(item.id)).slice(0, MOST_OFFERED);

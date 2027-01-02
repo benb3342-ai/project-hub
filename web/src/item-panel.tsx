@@ -15,6 +15,7 @@ import { CreateBranch, GitLinks } from "./git";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Links } from "./links";
 import { Markdown, type PageSummary } from "./markdown";
+import { ItemRisks } from "./risks";
 import { ItemGoals } from "./goals";
 import { milestonesFor, releasesFor } from "./milestones";
 import { canMove } from "./moves";
@@ -364,6 +365,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
       )}
 
       <Links item={item} attempt={attempt} />
+      <ItemRisks risks={item.risks} />
       <ItemGoals item={item} canEdit={canEdit} attempt={attempt} />
 
       <div className="section-title">
