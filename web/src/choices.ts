@@ -17,7 +17,7 @@ export interface TypeOption extends TypeLook {
 }
 
 /** Every type of work in a project, from the largest to the smallest. */
-export function typesIn(project: Project): TypeOption[] {
+export function typesIn(project: Pick<Project, "types">): TypeOption[] {
   const builtIn = (Object.keys(TYPE_NAMES) as ItemType[]).map((type) => ({ key: type, name: TYPE_NAMES[type], type, work_type_id: null }));
   const own = project.types.map(({ id, name, base, icon, colour }) => ({
     key: String(id),
@@ -37,7 +37,7 @@ type HasType = Pick<Item, "type" | "work_type_id">;
 /** The `key` of a work item's type. */
 export const typeKey = ({ type, work_type_id }: HasType) => String(work_type_id ?? type);
 
-export function typeOf(item: HasType, project: Project): TypeOption {
+export function typeOf(item: HasType, project: Pick<Project, "types">): TypeOption {
   const types = typesIn(project);
   return types.find((option) => option.key === typeKey(item)) ?? types.find((option) => option.key === item.type)!;
 }

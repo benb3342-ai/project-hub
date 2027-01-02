@@ -26,6 +26,8 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Votes:** let people vote for the work they want most, and sort by it.
 - **Comments:** reply to one comment without losing the thread, or answer with a reaction.
 - **Cards:** choose what they show, or make them compact for a busy board. Blocked, overdue and urgent cards stand out in colours you choose, and each card says how long it has been in its column. Give a column a definition of done to remind people what must be true before work moves on.
+- **Dependencies:** work can wait for other work to finish or start, or finish together with it, with a gap or overlap in working days. It can wait for work in another project too.
+- **All timelines:** see every project on one timeline, with arrows for what one waits for in another.
 - **Dashboard:** put the charts and lists that matter on one page for the whole project, such as key numbers, overdue work, a saved view, milestones or the running sprint's burndown.
 - **Overview:** each project has a front page with its progress, key dates, people and useful links.
 - **Status reports:** write one page for a manager. Progress, dates, late work and recent changes are filled in for you, and each report keeps its figures.
@@ -164,6 +166,7 @@ node tests/browser/phone.mjs target/release/project-hub
 node tests/browser/pairing.mjs target/release/project-hub
 node tests/browser/privacy.mjs target/release/project-hub
 node tests/browser/estimating.mjs target/release/project-hub
+node tests/browser/all-projects.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

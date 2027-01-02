@@ -6,7 +6,7 @@ import { useComparison } from "./baselines";
 import { addDays, dayNumber, fromNumber, weekday } from "./days";
 import { useProject } from "./project";
 import { Link } from "./router";
-import { type Row, type TimelineData, buildRows } from "./timeline-rows";
+import { type Row, type TimelineData, arrowBetween, buildRows } from "./timeline-rows";
 import { Problem, formatDate, formatShortDate, today } from "./ui";
 
 /** The shape of a sheet of A4 on its side, less its margins. Every measurement here is out of this width. */
@@ -309,21 +309,16 @@ function Sheet({ plan, rows, lanes, page, margin = 0 }: { plan: Plan; rows: Row[
         );
       })}
 
-      {data.dependencies.map(({ item_id, waits_for_id }) => {
+      {data.dependencies.map(({ item_id, waits_for_id, kind }) => {
         const [to, from] = [placeIn.get(item_id), placeIn.get(waits_for_id)];
         if (!to || !from) return null;
-        const [startX, endX] = [x(from.row.end) + dayWidth, x(to.row.start)];
-        const between = to.middle + (to.middle > from.middle ? -ROW / 2 : ROW / 2);
-        const turn = startX + 5;
-        const path =
-          endX - turn >= 5
-            ? `M${startX} ${from.middle}H${turn}V${to.middle}H${endX - 4}`
-            : `M${startX} ${from.middle}H${turn}V${between}H${endX - 9}V${to.middle}H${endX - 4}`;
+        const place = ({ row, middle }: typeof to) => ({ left: x(row.start), right: x(row.end) + dayWidth, middle });
+        const arrow = arrowBetween(kind, place(from), place(to), ROW);
         const colour = isCritical(item_id) && isCritical(waits_for_id) ? COLOURS.critical : COLOURS.planned;
         return (
           <g key={`${waits_for_id} ${item_id}`}>
-            <path d={path} fill="none" stroke={colour} strokeWidth={1.2} />
-            <path d={`M${endX - 5} ${to.middle - 3.5}L${endX} ${to.middle}L${endX - 5} ${to.middle + 3.5}z`} fill={colour} />
+            <path d={arrow.line} fill="none" stroke={colour} strokeWidth={1.2} />
+            <path d={arrow.tip} fill={colour} />
           </g>
         );
       })}

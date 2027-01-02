@@ -223,7 +223,6 @@ async fn work_can_move_to_another_project_and_back() {
             "Grace is no longer assigned, as they can't change work in OPS.",
             "The label Website is left behind, as OPS doesn't have it.",
             "Room (12) is left behind, as OPS has nowhere for it.",
-            "The link with WEB-4 Order parts becomes “relates to”, as work can only wait for work in its own project.",
         ]
     );
     assert_eq!(ada.call("POST", &path, request(false)).await, expected);
@@ -233,17 +232,12 @@ async fn work_can_move_to_another_project_and_back() {
     assert_eq!((&moved["key"], &moved["id"], &moved["parent_id"]), (&json!("OPS-1"), &story["id"], &json!(null)));
     assert_eq!((&moved["label_ids"], &moved["field_values"]), (&json!([urgent]), &json!({ &ops_site: ops_york })));
     assert_eq!((&moved["comments"][0]["body"], &moved["hours_spent"]), (&json!("Hello"), &json!(2.0)));
-    assert_eq!((&moved["links"][0]["key"], &moved["waits_for"]), (&json!("WEB-4"), &json!([])));
+    assert_eq!((&moved["waits_for"][0]["key"], &moved["links"]), (&json!("WEB-4"), &json!([])));
     assert_eq!(
         (&moved["pages"][0]["project_key"], lines(&moved, "checklist")),
         (&json!("WEB"), vec!["Fit".to_owned()])
     );
-    let latest = &moved["activity"][0];
     let created = moved["activity"].as_array().unwrap().last().unwrap();
-    assert_eq!(
-        (&latest["field"], &latest["old_value"], &latest["new_value"]),
-        (&json!("relates_to"), &json!(null), &json!("WEB-4 Order parts"))
-    );
     assert_eq!(created["field"], "created");
     assert!(
         moved["activity"]
@@ -264,8 +258,8 @@ async fn work_can_move_to_another_project_and_back() {
     // Someone who can't open the new project can't follow the old number there, or see it among the links.
     let grace = server.sign_in("grace@example.com").await;
     grace.refused("GET", "/items/by-key/WEB-2", json!(null), StatusCode::NOT_FOUND, "").await;
-    assert_eq!(find(&grace, "WEB-4").await["links"], json!([]));
-    assert_eq!(find(&ada, "WEB-4").await["links"][0]["key"], "OPS-1");
+    assert_eq!(find(&grace, "WEB-4").await["blocks"], json!([]));
+    assert_eq!(find(&ada, "WEB-4").await["blocks"][0]["key"], "OPS-1");
     let hers = json!({ "project_id": ops["id"] });
     grace.refused("POST", &format!("/items/{}/transfer", other["id"]), hers, StatusCode::NOT_FOUND, "").await;
 

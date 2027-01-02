@@ -3,6 +3,7 @@
 mod access;
 mod accounts;
 mod admin;
+mod all_projects;
 mod attachments;
 mod audit;
 mod backups;
@@ -14,6 +15,7 @@ mod checklists;
 mod comments;
 mod copy;
 mod critical_path;
+mod dependencies;
 mod details;
 mod directory;
 mod estimate_costs;
@@ -231,7 +233,8 @@ pub fn router(app: App) -> Router {
         )
         .route("/projects/{id}/baselines", post(baselines::create))
         .route("/baselines/{id}", get(baselines::compare).delete(baselines::delete))
-        .route("/items/{id}/waits-for/{other}", put(timeline::add_dependency).delete(timeline::remove_dependency))
+        .route("/timeline", get(all_projects::timeline))
+        .route("/items/{id}/waits-for/{other}", put(dependencies::add).delete(dependencies::remove))
         // SAFe planning
         .route("/projects/{id}/planning", get(safe::get))
         .route("/projects/{id}/intervals", post(safe::create_interval))

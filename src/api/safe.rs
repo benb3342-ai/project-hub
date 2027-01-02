@@ -7,7 +7,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::timeline::{dependencies, milestones, working_week};
+use super::dependencies;
+use super::timeline::{load_plan, milestones, working_days, working_week};
 use super::{optional_date, required_text};
 use crate::auth::{Role, User, require_role};
 use crate::calendar::{WorkingDays, parse_date};
@@ -44,7 +45,7 @@ pub async fn get(State(app): State<App>, user: User, Path(project_id): Path<i64>
     Ok(Json(json!({
         "features": features,
         "objectives": objectives,
-        "dependencies": dependencies(&db, project_id)?,
+        "dependencies": dependencies::list(&working_days(&db, project_id)?, &load_plan(&db, project_id)?, &dependencies::load(&db, project_id)?),
         "milestones": milestones(&db, project_id)?,
     })))
 }

@@ -65,6 +65,8 @@ A token can't change your password, your other tokens or how you sign in. It can
 | POST | `/api/projects/1/items/change` | Changes several. Send `item_ids` and `changes`, and `add_label_ids` or `remove_label_ids` for labels |
 | POST | `/api/items/34/comments` | Comments. Send `body`, and `parent_id` to reply to another comment |
 | PUT | `/api/items/34/vote` | Votes for it. DELETE takes your vote back |
+| PUT | `/api/items/34/waits-for/12` | Makes item 34 wait for item 12. Send `kind` (`finish_start`, `start_start` or `finish_finish`) and `gap` in working days, or nothing. DELETE stops it |
+| GET | `/api/timeline` | The dated work in every project you can open, and what waits for what |
 | POST | `/api/items/34/time` | Records time. Send `day`, `hours` and `note` |
 | POST | `/api/items/34/attachments?name=plan.pdf` | Attaches a file. Send the file itself as the body |
 

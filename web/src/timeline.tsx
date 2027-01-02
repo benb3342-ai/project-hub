@@ -9,15 +9,29 @@ import { MilestoneList } from "./milestones";
 import { ItemIcon, useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
 import { Problem, count, formatDate, formatShortDate, today } from "./ui";
-import { type Row, type TimelineData, buildRows } from "./timeline-rows";
+import { type Row, type TimelineData, arrowBetween, buildRows } from "./timeline-rows";
 import { PrintTimeline } from "./timeline-print";
 import { WorkloadScreen } from "./workload";
 import { holidayOn, hoursOn } from "./working-days";
 
-const ROW = 36;
-const HEADER = 48;
+export const ROW = 36;
+export const HEADER = 48;
 /** How wide a day is at each zoom level, in pixels. */
-const ZOOMS = { Days: 32, Weeks: 13, Months: 5 };
+export const ZOOMS = { Days: 32, Weeks: 13, Months: 5 };
+
+export type ZoomName = keyof typeof ZOOMS;
+
+export function Zoom({ zoom, onChoose }: { zoom: ZoomName; onChoose: (zoom: ZoomName) => void }) {
+  return (
+    <div className="segments" role="group" aria-label="Zoom">
+      {(Object.keys(ZOOMS) as ZoomName[]).map((name) => (
+        <button key={name} aria-pressed={zoom === name} onClick={() => onChoose(name)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** The timeline itself, or another screen about when the work happens. */
 export function Timeline({ screen }: { screen: string }) {
@@ -35,6 +49,7 @@ export function Timeline({ screen }: { screen: string }) {
         <Link href={`/p/${project.key}/timeline/workload`} aria-current={isWorkload ? "page" : undefined}>
           Workload
         </Link>
+        <Link href="/timeline">All projects</Link>
       </nav>
       {isWorkload ? <WorkloadScreen /> : <Plan />}
     </>
@@ -45,7 +60,7 @@ function Plan() {
   const { project, items, canEdit, stateOf, attempt } = useProject();
   const [data, setData] = useState<TimelineData | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [zoom, setZoom] = useState<keyof typeof ZOOMS>("Weeks");
+  const [zoom, setZoom] = useState<ZoomName>("Weeks");
   const [isCriticalShown, setCriticalShown] = useState(false);
   const [baselineId, setBaselineId] = useState<number | null>(null);
   const comparison = useComparison(baselineId, setProblem);
@@ -58,11 +73,7 @@ function Plan() {
 
   const isFinished = (item: Item) => ["done", "cancelled"].includes(stateOf(item)?.category ?? "");
   const rows = buildRows(items);
-  const rowOf = new Map(rows.map((row, index) => [row.item.id, { ...row, index }]));
-  const clashes = data.dependencies.filter(({ item_id, waits_for_id }) => {
-    const [later, earlier] = [rowOf.get(item_id), rowOf.get(waits_for_id)];
-    return later && earlier && !later.isSummary && !earlier.isSummary && !isFinished(later.item) && later.start <= earlier.end;
-  });
+  const clashes = data.dependencies.filter((wait) => wait.is_clash);
   const clashing = new Set(clashes.map((clash) => clash.item_id));
   const baseline = data.baselines.find((option) => option.id === baselineId);
   const undated = items.filter((item) => !item.start_date && !item.due_date && !isFinished(item) && !["epic", "feature"].includes(item.type));
@@ -70,13 +81,7 @@ function Plan() {
   return (
     <div className="timeline-page">
       <div className="toolbar">
-        <div className="segments" role="group" aria-label="Zoom">
-          {(Object.keys(ZOOMS) as (keyof typeof ZOOMS)[]).map((name) => (
-            <button key={name} aria-pressed={zoom === name} onClick={() => setZoom(name)}>
-              {name}
-            </button>
-          ))}
-        </div>
+        <Zoom zoom={zoom} onChoose={setZoom} />
         <button aria-pressed={isCriticalShown} className={isCriticalShown ? "in-use" : ""} onClick={() => setCriticalShown(!isCriticalShown)}>
           Critical path
         </button>
@@ -92,7 +97,7 @@ function Plan() {
       {clashing.size > 0 && (
         <div className="notice" role="status">
           <span>
-            {clashing.size === 1 ? "1 work item starts" : `${clashing.size} work items start`} before the work it waits for has finished.
+            {clashing.size === 1 ? "1 work item is too early for the work it waits for." : `${clashing.size} work items are too early for the work they wait for.`}
           </span>
           {canEdit && (
             <button onClick={() => attempt(() => api("POST", `/projects/${project.id}/schedule`, {}))}>
@@ -166,7 +171,6 @@ function Chart(props: {
   const count = Math.max(Math.max(...dates) - first + 21, Math.ceil(900 / dayWidth));
   const x = (day: string) => (dayNumber(day) - first) * dayWidth;
   const days = Array.from({ length: count }, (_, index) => first + index);
-  const months = days.filter((day, index) => index === 0 || fromNumber(day).endsWith("-01"));
   const scroller = useRef<HTMLDivElement>(null);
   // Open with today in view, however long ago the project began.
   useEffect(() => {
@@ -176,23 +180,12 @@ function Chart(props: {
   const height = (rows.length + top) * ROW;
   const rowOf = new Map(rows.map((row, index) => [row.item.id, { ...row, index }]));
 
-  const arrows = data.dependencies.flatMap(({ item_id, waits_for_id }) => {
+  const arrows = data.dependencies.flatMap(({ item_id, waits_for_id, kind, is_clash }) => {
     const [to, from] = [rowOf.get(item_id), rowOf.get(waits_for_id)];
     if (!to || !from) return [];
-    const startX = x(from.end) + dayWidth;
-    const endX = x(to.start);
-    const startY = (from.index + top + 0.5) * ROW;
-    const endY = (to.index + top + 0.5) * ROW;
-    const turn = startX + 6;
-    const between = endY > startY ? endY - ROW / 2 : endY + ROW / 2;
-    // Go straight across when there's room, and otherwise loop back between the rows.
-    const path =
-      endX - turn >= 6
-        ? `M${startX} ${startY}H${turn}V${endY}H${endX - 2}`
-        : `M${startX} ${startY}H${turn}V${between}H${endX - 10}V${endY}H${endX - 2}`;
-    const isClash = props.clashing.has(item_id) && to.start <= from.end;
-    const look = isClash ? "clash" : isCritical(item_id) && isCritical(waits_for_id) ? "critical" : "";
-    return [{ key: `${waits_for_id} ${item_id}`, path, tip: `M${endX - 6} ${endY - 4}L${endX} ${endY}L${endX - 6} ${endY + 4}z`, look }];
+    const place = (row: typeof to) => ({ left: x(row.start), right: x(row.end) + dayWidth, middle: (row.index + top + 0.5) * ROW });
+    const look = is_clash ? "clash" : isCritical(item_id) && isCritical(waits_for_id) ? "critical" : "";
+    return [{ key: `${waits_for_id} ${item_id}`, ...arrowBetween(kind, place(from), place(to), ROW), look }];
   });
 
   return (
@@ -211,19 +204,7 @@ function Chart(props: {
       </div>
       <div className="timeline-scroll" ref={scroller}>
         <div className="timeline-chart" style={{ width: count * dayWidth, height: HEADER + height }}>
-          {months.map((day) => (
-            <span key={day} className="month" style={{ left: (day - first) * dayWidth }}>
-              {MONTH.format(new Date(fromNumber(day)))}
-            </span>
-          ))}
-          {days.map((day) => {
-            const isLabelled = dayWidth > 20 || (weekday(day) === 0 && dayWidth > 10);
-            return isLabelled ? (
-              <span key={day} className="day" style={{ left: (day - first) * dayWidth }}>
-                {Number(fromNumber(day).slice(8))}
-              </span>
-            ) : null;
-          })}
+          <Dates first={first} count={count} dayWidth={dayWidth} />
           <div className="timeline-body" style={{ top: HEADER, height }}>
             {days.map((day) =>
               hoursOn(project, day) === 0 ? (
@@ -234,7 +215,7 @@ function Chart(props: {
             <svg width={count * dayWidth} height={height} aria-hidden="true">
               {arrows.map((arrow) => (
                 <g key={arrow.key} className={arrow.look}>
-                  <path className="arrow" d={arrow.path} />
+                  <path className="arrow" d={arrow.line} />
                   <path className="arrow-tip" d={arrow.tip} />
                 </g>
               ))}
@@ -281,6 +262,27 @@ function Chart(props: {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The months and days along the top, from the day numbered `first`. */
+export function Dates({ first, count, dayWidth }: { first: number; count: number; dayWidth: number }) {
+  const days = Array.from({ length: count }, (_, index) => first + index);
+  const months = days.filter((day, index) => index === 0 || fromNumber(day).endsWith("-01"));
+  const isLabelled = (day: number) => dayWidth > 20 || (weekday(day) === 0 && dayWidth > 10);
+  return (
+    <>
+      {months.map((day) => (
+        <span key={day} className="month" style={{ left: (day - first) * dayWidth }}>
+          {MONTH.format(new Date(fromNumber(day)))}
+        </span>
+      ))}
+      {days.filter(isLabelled).map((day) => (
+        <span key={day} className="day" style={{ left: (day - first) * dayWidth }}>
+          {Number(fromNumber(day).slice(8))}
+        </span>
+      ))}
+    </>
   );
 }
 

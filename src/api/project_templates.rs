@@ -193,7 +193,8 @@ fn take_work(db: &Connection, project_id: i64, contents: &mut Value) -> Result<(
         "SELECT items.id, title, description, type, work_type_id, priority, points, hours, skill_id, milestone_id,
                 start_date, due_date,
                 (SELECT id FROM live_items AS parents WHERE parents.id = items.parent_id) AS parent_id,
-                (SELECT json_group_array(waits_for_id) FROM dependencies WHERE item_id = items.id) AS waits_for,
+                (SELECT json_group_array(json_object('id', waits_for_id, 'kind', kind, 'gap', gap))
+                 FROM dependencies WHERE item_id = items.id) AS waits_for,
                 (SELECT json_group_array(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids
          FROM live_items AS items JOIN states ON states.id = state_id
          WHERE items.project_id = ? AND category <> 'cancelled' ORDER BY rank, items.id",
@@ -483,8 +484,13 @@ fn fill_work(
         if let Some(parent) = ids.get("item", &item["parent_id"]) {
             db.execute("UPDATE items SET parent_id = ? WHERE id = ?", params![parent, id])?;
         }
-        for other in list_in(item, "waits_for").iter().filter_map(|other| ids.get("item", other)) {
-            db.execute("INSERT INTO dependencies (item_id, waits_for_id) VALUES (?, ?)", params![id, other])?;
+        for wait in list_in(item, "waits_for") {
+            // Templates saved before version 1.21 only have the other item's id.
+            let Some(other) = ids.get("item", if wait.is_object() { &wait["id"] } else { wait }) else { continue };
+            db.execute(
+                "INSERT INTO dependencies (item_id, waits_for_id, kind, gap) VALUES (?, ?, ?, ?)",
+                params![id, other, wait["kind"].as_str().unwrap_or("finish_start"), wait["gap"].as_i64().unwrap_or(0)],
+            )?;
         }
     }
     Ok(())

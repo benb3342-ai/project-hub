@@ -34,7 +34,7 @@ jobs:
         run: |
           npm install --global playwright
           npx playwright install --with-deps chromium
-          for walkthrough in sprint planning tracking costs budgets timesheets milestones sharing git safe inbox writing finding table customise repeating reorganising board cards calendar reports dashboard capacity retrospective wiki pages reading two-step rules starting overview access company keyboard phone pairing privacy estimating csv safety; do
+          for walkthrough in sprint planning tracking costs budgets timesheets milestones sharing git safe inbox writing finding table customise repeating reorganising board cards calendar reports dashboard capacity retrospective wiki pages reading two-step rules starting overview access company keyboard phone pairing privacy estimating all-projects csv safety; do
             sudo env "PATH=$PATH" "PLAYWRIGHT=$(npm root --global)/playwright" "PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright" \
               unshare --net python3 tests/offline.py node "tests/browser/$walkthrough.mjs" target/release/project-hub
           done
