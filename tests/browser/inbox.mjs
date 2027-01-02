@@ -101,7 +101,8 @@ await walkthrough("inbox", 18085, async ({ page, address, picture }) => {
   await picture("wiki-mention");
   await body.press("Enter");
   await page.getByRole("button", { name: "Save page" }).click();
-  await page.locator(".prose .mention", { hasText: "@Mel Smith" }).waitFor();
+  // The preview shows the mention too, so look for it on the page itself, which comes once it is saved.
+  await page.locator("article .prose .mention", { hasText: "@Mel Smith" }).waitFor();
   await other.goto(`${address}/inbox`);
   await rows.first().getByText("mentioned you").waitFor();
   assert.match(await rows.first().innerText(), /OM wiki/);

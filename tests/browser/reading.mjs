@@ -105,8 +105,8 @@ await walkthrough("reading", 18129, async ({ page, address, picture }) => {
   // It keeps up with the work, and opens it.
   await lists.nth(0).getByRole("link", { name: /Order the racks/ }).click();
   await page.waitForURL(new RegExp(`item=${order.key}`));
-  await page.goto(`${address}/p/OM/wiki/${second.id}`);
   await send("PATCH", `/items/${order.id}`, { due_date: day(5) });
+  await page.goto(`${address}/p/OM/wiki/${second.id}`);
   await lists.nth(0).getByText("There is nothing here at the moment.").waitFor();
 
   // Written by hand: several choices, leaving out, a list with a filter, and mistakes.
