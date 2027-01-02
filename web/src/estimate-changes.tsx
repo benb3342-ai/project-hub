@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { type Named, api, messageOf } from "./api";
 import { type Cost, quantityOf } from "./estimate-costs";
-import { type Estimate, type Line, rangeOf } from "./estimates";
+import { type Estimate, type Line, rangeOf, perUnit } from "./estimates";
 import { useProject } from "./project";
 import { Link } from "./router";
 import { ConfirmButton, Form, Problem, formatTime, textFrom, useMoney } from "./ui";
@@ -57,7 +57,7 @@ function pair<T extends { id: number }>(before: T[], after: T[], sameName: (a: T
 const was = (what: string, before: string, after: string) => (before === after ? [] : [`${what} was ${before || "empty"}, now ${after || "empty"}`]);
 
 function lineChanges(before: Line[], after: Line[], money: Money): Change[] {
-  const rate = (line: Line) => (line.rate === null ? "none" : `${money(line.rate)} ${line.rate_type === "day" ? "a day" : "an hour"}`);
+  const rate = (line: Line) => (line.rate === null ? "none" : `${money(line.rate)} ${perUnit(line.rate_type)}`);
   return pair(before, after, (a, b) => a.task === b.task && a.phase === b.phase).map(([old, now]) => ({
     id: `task ${(now ?? old)!.id}`,
     name: (now ?? old)!.task,

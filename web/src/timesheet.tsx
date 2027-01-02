@@ -4,6 +4,7 @@ import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "re
 import { type DaysOff, type Holiday, type ProjectSummary, api, messageOf } from "./api";
 import { addDays, dayNumber, weekday } from "./days";
 import { Link } from "./router";
+import { type Approval, WeekApproval } from "./time-approval";
 import { TypeIcon, type TypeLook } from "./type-icons";
 import { Problem, addressOf, formatDate, formatShortDate, today } from "./ui";
 
@@ -23,6 +24,7 @@ interface SheetItem extends Work {
 
 interface Sheet {
   monday: string;
+  approval: Approval;
   items: SheetItem[];
   holidays: Holiday[];
   days_off: DaysOff[];
@@ -58,11 +60,17 @@ export function Timesheet({ projects }: { projects: ProjectSummary[] }) {
     // Someone pressing the arrows quickly can have moved on before this arrives.
     if (wanted.current === monday) setSheet(loaded);
   }, [monday]);
-  useEffect(() => void reload().catch((cause) => setProblem(messageOf(cause))), [reload]);
+  useEffect(() => {
+    const refresh = () => void reload().catch((cause) => setProblem(messageOf(cause)));
+    refresh();
+    window.addEventListener("time-recorded", refresh);
+    return () => window.removeEventListener("time-recorded", refresh);
+  }, [reload]);
 
   const days = Array.from({ length: WEEK }, (_, index) => addDays(monday, index));
   const loaded = sheet?.monday === monday ? sheet : null;
   const items = loaded ? [...loaded.items, ...(added[monday] ?? []).filter((item) => !loaded.items.some((other) => other.id === item.id))] : [];
+  const isLocked = loaded?.approval.status === "waiting" || loaded?.approval.status === "approved";
   const hoursOn = (item: SheetItem, day: string) => item.days.find((entry) => entry.day === day)?.hours ?? 0;
   const sum = (entries: number[]) => entries.reduce((total, hours) => total + hours, 0);
   const nameOfDayOff = (day: string) => {
@@ -108,6 +116,9 @@ export function Timesheet({ projects }: { projects: ProjectSummary[] }) {
       </div>
       <Problem message={problem} />
       {loaded && (
+        <WeekApproval monday={monday} approval={loaded.approval} hours={sum(loaded.items.flatMap((item) => item.days.map((entry) => entry.hours)))} onChanged={reload} />
+      )}
+      {loaded && (
         <div className="table-scroll">
           <table className="lines timesheet" ref={table}>
             <thead>
@@ -142,7 +153,7 @@ export function Timesheet({ projects }: { projects: ProjectSummary[] }) {
                           day={day}
                           hours={entry?.hours ?? 0}
                           notes={entry?.notes ?? undefined}
-                          isOpen={item.is_open}
+                          isOpen={item.is_open && !isLocked}
                           onKeyDown={press}
                           onSave={(hours) => save(item, day, hours)}
                         />
@@ -170,7 +181,7 @@ export function Timesheet({ projects }: { projects: ProjectSummary[] }) {
         </div>
       )}
       {loaded && items.length === 0 && <p className="muted">Nothing here yet. Find the work you did below, and type your hours.</p>}
-      {loaded && (
+      {loaded && !isLocked && (
         <AddWork
           projects={projects}
           shown={items}

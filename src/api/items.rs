@@ -223,7 +223,7 @@ pub fn full_item(db: &Connection, user: &User, id: i64) -> Result<Value> {
     )?);
     item["time"] = json!(db::rows(
         db,
-        "SELECT time_entries.id, user_id, name AS user_name, day, hours, note
+        "SELECT time_entries.id, user_id, name AS user_name, day, hours, note, is_overtime
          FROM time_entries JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY day DESC, time_entries.id DESC",
         [id],
     )?);

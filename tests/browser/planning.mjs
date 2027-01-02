@@ -177,7 +177,7 @@ await walkthrough("planning", 18082, async ({ page, address, picture }) => {
       "[bad link](javascript:window.broken=true) ![plan](https://example.com/plan.png)",
     ].join("\n"),
   );
-  const prose = page.locator(".prose");
+  const prose = page.locator("article .prose");
   await prose.getByRole("cell", { name: "fw-01" }).waitFor();
   assert.equal(await page.evaluate(() => window.broken), undefined);
   assert.equal(await prose.locator("img, script, [href^=javascript]").count(), 0);

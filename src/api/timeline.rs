@@ -12,7 +12,9 @@ use serde_json::{Value, json};
 
 use super::dependencies::Wait;
 use super::items::{History, apply_changes, project_of_item};
-use super::{amount, baselines, critical_path, dependencies, holidays, optional_date, required_text, what_if};
+use super::{
+    amount, baselines, critical_path, dependencies, holidays, optional_date, required_text, sent_weeks, what_if,
+};
 use crate::auth::{Role, User, require_role};
 use crate::calendar::{WorkingDays, parse_date};
 use crate::error::{Result, forbidden, invalid, not_found};
@@ -296,6 +298,14 @@ pub struct TimeEntry {
     hours: f64,
     #[serde(default)]
     note: String,
+    #[serde(default)]
+    is_overtime: bool,
+}
+
+impl TimeEntry {
+    pub fn of(day: Value, hours: f64) -> TimeEntry {
+        TimeEntry { day, hours, note: String::new(), is_overtime: false }
+    }
 }
 
 pub async fn record_time(
@@ -304,6 +314,11 @@ pub async fn record_time(
     Path(item_id): Path<i64>,
     Json(entry): Json<TimeEntry>,
 ) -> Result<Json<Value>> {
+    Ok(Json(json!({ "id": add_time(&app.db(), &user, item_id, &entry)? })))
+}
+
+/// Records a person's own time on some work, and returns its id.
+pub fn add_time(db: &Connection, user: &User, item_id: i64, entry: &TimeEntry) -> Result<i64> {
     let day = optional_date(&entry.day)?.ok_or_else(|| invalid("Choose the day you did the work."))?;
     if amount(entry.hours, "The hours")? == 0.0 || entry.hours > 24.0 {
         return Err(invalid("Record more than 0 and up to 24 hours for a day."));
@@ -312,25 +327,28 @@ pub async fn record_time(
     if note.chars().count() > 500 {
         return Err(invalid("The note can be at most 500 characters."));
     }
-    let db = app.db();
-    require_role(&db, &user, project_of_item(&db, item_id)?, Role::Member)?;
+    require_role(db, user, project_of_item(db, item_id)?, Role::Member)?;
+    sent_weeks::check_open(db, user.id, &day)?;
     db.execute(
-        "INSERT INTO time_entries (item_id, user_id, day, hours, note) VALUES (?, ?, ?, ?, ?)",
-        params![item_id, user.id, day, entry.hours, note],
+        "INSERT INTO time_entries (item_id, user_id, day, hours, note, is_overtime) VALUES (?, ?, ?, ?, ?, ?)",
+        params![item_id, user.id, day, entry.hours, note, entry.is_overtime],
     )?;
-    Ok(Json(json!({ "id": db.last_insert_rowid() })))
+    Ok(db.last_insert_rowid())
 }
 
 pub async fn delete_time(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
     let db = app.db();
-    let (item_id, owner): (i64, i64) = db
-        .query_row("SELECT item_id, user_id FROM time_entries WHERE id = ?", [id], |row| Ok((row.get(0)?, row.get(1)?)))
+    let (item_id, owner, day): (i64, i64, String) = db
+        .query_row("SELECT item_id, user_id, day FROM time_entries WHERE id = ?", [id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
         .optional()?
         .ok_or_else(|| not_found("That time entry"))?;
     let role = require_role(&db, &user, project_of_item(&db, item_id)?, Role::Member)?;
     if owner != user.id && role < Role::Admin {
         return Err(forbidden("Only the person who recorded this time, or a project admin, can delete it."));
     }
+    sent_weeks::check_open(&db, owner, &day)?;
     db.execute("DELETE FROM time_entries WHERE id = ?", [id])?;
     done()
 }

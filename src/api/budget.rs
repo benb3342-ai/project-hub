@@ -2,6 +2,8 @@
 //!
 //! The budget is the estimate without its margin, because margin isn't spent.
 
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Path, State};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -12,6 +14,7 @@ use super::estimates::{cost, open, whole};
 use super::{amount, optional_date, required_text};
 use crate::auth::{Role, User};
 use crate::error::{Result, forbidden, invalid, not_found};
+use crate::rates::{Rates, today};
 use crate::{App, db};
 
 /// The most that one payment or refund can be, in hundredths.
@@ -23,21 +26,147 @@ fn forecast<T: PartialOrd>(is_finished: bool, expected: T, so_far: T) -> T {
     if is_finished || so_far > expected { so_far } else { expected }
 }
 
+/// Time that someone recorded.
+pub struct Spent {
+    pub day: String,
+    pub hours: f64,
+    is_overtime: bool,
+}
+
+/// The time recorded on some work, by the id of the work item.
+pub struct Time(HashMap<i64, Vec<Spent>>);
+
+impl Time {
+    /// Loads it for every row whose `name` is the id of a work item.
+    pub fn load(db: &Connection, rows: &[Value], name: &str) -> Result<Time> {
+        let ids: Vec<&Value> = rows.iter().map(|row| &row[name]).collect();
+        let mut statement = db.prepare_cached(
+            "SELECT item_id, day, hours, is_overtime FROM time_entries WHERE item_id IN (SELECT value FROM json_each(?))",
+        )?;
+        let mut found = statement.query([json!(ids).to_string()])?;
+        let mut time = Time(HashMap::new());
+        while let Some(row) = found.next()? {
+            let spent = Spent { day: row.get(1)?, hours: row.get(2)?, is_overtime: row.get(3)? };
+            time.0.entry(row.get(0)?).or_default().push(spent);
+        }
+        Ok(time)
+    }
+
+    pub fn on(&self, item: &Value) -> &[Spent] {
+        item.as_i64().and_then(|id| self.0.get(&id)).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// What some work costs: the rate that the estimate agreed for it.
+pub struct Price {
+    skill_id: Option<i64>,
+    /// "hour", "day" or "overtime".
+    kind: String,
+    rate: Option<i64>,
+}
+
+impl Price {
+    /// Reads it from a row with a `skill_id`, `rate_type` and `rate`.
+    pub fn of(row: &Value) -> Price {
+        let kind = row["rate_type"].as_str().unwrap_or("hour").to_owned();
+        Price { skill_id: row["skill_id"].as_i64(), kind, rate: row["rate"].as_i64() }
+    }
+}
+
+/// Puts a price on time. It costs what the estimate agreed, unless the skill has new rates that started since.
+pub struct Pricing {
+    rates: Rates,
+    /// The day that the estimate's own rates are from. Empty for work that nobody agreed a rate for.
+    agreed_on: Option<String>,
+    average_day: f64,
+}
+
+impl Pricing {
+    pub fn load(db: &Connection, estimate_id: i64, average_day: f64) -> Result<Pricing> {
+        let sql = "SELECT coalesce(rates_on, substr(created_at, 1, 10)) FROM estimates WHERE id = ?";
+        let agreed_on = db::value(db, sql, [estimate_id])?;
+        Ok(Pricing { rates: Rates::load(db)?, agreed_on, average_day })
+    }
+
+    /// What some hours on one day cost, in hundredths but not rounded. Without a rate we can't say.
+    fn cost(&self, price: &Price, day: &str, hours: f64, is_overtime: bool) -> Option<f64> {
+        let now = price.skill_id.and_then(|skill| self.rates.on(skill, day));
+        let overtime = now.and_then(|(_, rate)| rate.overtime).filter(|_| is_overtime && price.kind != "overtime");
+        if let Some(rate) = overtime {
+            return Some(hours * rate as f64);
+        }
+        let latest = now
+            .filter(|(started, _)| self.agreed_on.as_deref().is_none_or(|agreed_on| *started > agreed_on))
+            .map(|(_, rate)| rate);
+        let rate = latest.and_then(|rate| rate.of(&price.kind)).or(price.rate)?;
+        let units = if price.kind == "day" { hours / self.average_day } else { hours };
+        Some(units * rate as f64)
+    }
+
+    /// What recorded time cost, in hundredths but not rounded.
+    pub fn spent<'a>(&self, price: &Price, time: impl IntoIterator<Item = &'a Spent>) -> Option<f64> {
+        time.into_iter().map(|spent| self.cost(price, &spent.day, spent.hours, spent.is_overtime)).sum()
+    }
+
+    /// Works out what some work has cost and will cost, from its hours and rate.
+    /// Returns any hours that we can't put a price on.
+    fn add_costs(&self, work: &mut Value, expected: f64, time: &[Spent]) -> f64 {
+        let price = Price::of(work);
+        let hours: f64 = time.iter().map(|spent| spent.hours).sum();
+        let in_all = forecast(work["is_finished"] == true, expected, hours);
+        // Even no time at all has no price without a rate.
+        let left = self.cost(&price, &today(), in_all - hours, false);
+        let spent = self.spent(&price, time).filter(|_| left.is_some());
+        let rounded = |cost: f64| cost.round() as i64;
+        let planned = work["hours"].as_f64().unwrap_or_default();
+        work["cost"] = json!(cost(planned, &price.kind, price.rate, self.average_day));
+        work["spent_cost"] = json!(spent.map(rounded));
+        work["forecast_cost"] = json!(spent.zip(left).map(|(spent, left)| rounded(spent + left)));
+        work["hours_spent"] = json!(hours);
+        work["forecast_hours"] = json!(in_all);
+        if spent.is_none() { hours } else { 0.0 }
+    }
+}
+
 /// Everything about one estimate's budget. Money is in hundredths.
+pub struct Budget {
+    pub estimate: Value,
+    /// The estimate's own tasks, with the time recorded on them and how to price it.
+    pub lines: Vec<Value>,
+    pub time: Time,
+    pub pricing: Pricing,
+    /// Work that someone has since added to the epic made from the estimate. It has no budget.
+    pub extra_work: Vec<Value>,
+    pub extra_time: Time,
+    pub extra_pricing: Pricing,
+    pub costs: Vec<Value>,
+    pub spending: Vec<Value>,
+    totals: Value,
+}
+
 pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
     let db = app.read();
     let (project_id, _) = open(&db, &user, id, Role::Member)?;
-    let estimate = whole(&db, project_id, id)?;
+    let found = load(&db, project_id, id)?;
+    Ok(Json(json!({
+        "id": id, "name": found.estimate["name"], "approved_at": found.estimate["approved_at"], "lines": found.lines,
+        "extra_work": found.extra_work, "costs": found.costs, "spending": found.spending, "totals": found.totals,
+    })))
+}
+
+pub fn load(db: &Connection, project_id: i64, id: i64) -> Result<Budget> {
+    let estimate = whole(db, project_id, id)?;
     let average_day = estimate["average_day"].as_f64().unwrap_or(1.0);
+    let pricing = Pricing::load(db, id, average_day)?;
     let mut unpriced_hours = 0.0;
 
     // The estimate's own tasks.
     let mut lines = db::rows(
-        &db,
-        "SELECT estimate_lines.id, phase, task, key || '-' || number AS item_key, states.name AS state_name,
+        db,
+        "SELECT estimate_lines.id, items.id AS item_id, estimate_lines.skill_id, phase, task, key || '-' || number AS item_key, states.name AS state_name, category,
+               
                 coalesce(category IN ('done', 'cancelled'), 0) AS is_finished, hours_expected,
-                quantity * hours_each AS hours, rate_type, rate,
-                coalesce((SELECT sum(hours) FROM time_entries WHERE item_id = items.id), 0) AS hours_spent
+                quantity * hours_each AS hours, iif(is_overtime, 'overtime', rate_type) AS rate_type, rate
          FROM estimate_lines
          LEFT JOIN live_items AS items ON items.id = item_id
          LEFT JOIN projects ON projects.id = items.project_id
@@ -45,14 +174,15 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
          WHERE estimate_id = ? ORDER BY estimate_lines.id",
         [id],
     )?;
+    let time = Time::load(db, &lines, "item_id")?;
     for line in &mut lines {
         let expected = line["hours_expected"].as_f64().or(line["hours"].as_f64()).unwrap_or_default();
-        unpriced_hours += add_costs(line, expected, average_day);
+        let spent = time.on(&line["item_id"]);
+        unpriced_hours += pricing.add_costs(line, expected, spent);
     }
 
-    // Work that someone has since added to the epic made from the estimate. It has no budget.
     let mut extra_work = db::rows(
-        &db,
+        db,
         "WITH RECURSIVE inside(id) AS (
              SELECT id FROM live_items WHERE id = (SELECT epic_id FROM estimates WHERE id = ?1)
              UNION SELECT live_items.id FROM live_items JOIN inside ON parent_id = inside.id),
@@ -64,21 +194,22 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
              FROM live_items AS items JOIN inside ON inside.id = items.id
              WHERE items.id NOT IN (SELECT item_id FROM estimate_lines WHERE estimate_id = ?1 AND item_id IS NOT NULL))
          SELECT work.id, work.title AS task, key || '-' || number AS item_key, states.name AS state_name,
-                category IN ('done', 'cancelled') AS is_finished, hours_planned, hours_spent,
-                iif(hourly_rate IS NULL AND day_rate IS NOT NULL, 'day', 'hour') AS rate_type,
-                coalesce(hourly_rate, day_rate) AS rate
+                category IN ('done', 'cancelled') AS is_finished, hours_planned, work.skill_id
          FROM work JOIN projects ON projects.id = work.project_id JOIN states ON states.id = work.state_id
-         LEFT JOIN skills ON skills.id = work.skill_id
          WHERE hours_spent > 0 OR (hours_planned > 0 AND category <> 'cancelled') ORDER BY work.id",
         [id],
     )?;
+    let extra_time = Time::load(db, &extra_work, "id")?;
+    let extra_pricing = Pricing { rates: Rates::load(db)?, agreed_on: None, average_day };
     for item in &mut extra_work {
+        price_by_skill(item, &extra_pricing.rates);
         let expected = item["hours_planned"].as_f64().unwrap_or_default();
-        unpriced_hours += add_costs(item, expected, average_day);
+        let spent = extra_time.on(&item["id"]);
+        unpriced_hours += extra_pricing.add_costs(item, expected, spent);
     }
 
     let mut costs = db::rows(
-        &db,
+        db,
         "SELECT id, kind, phase, name, is_settled, CAST(round(quantity * unit_cost) AS INTEGER) AS cost,
                 coalesce((SELECT sum(amount) FROM spending WHERE cost_id = estimate_costs.id), 0) AS spent_cost
          FROM estimate_costs WHERE estimate_id = ? ORDER BY id",
@@ -89,7 +220,7 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
         entry["forecast_cost"] = json!(forecast(entry["is_settled"] == true, planned, spent));
     }
     let spending = db::rows(
-        &db,
+        db,
         "SELECT spending.id, cost_id, day, spending.name, amount, created_by, users.name AS created_by_name
          FROM spending JOIN users ON users.id = created_by WHERE estimate_id = ? ORDER BY day DESC, spending.id DESC",
         [id],
@@ -115,25 +246,15 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
         "forecast_hours": hours("forecast_hours"),
         "unpriced_hours": unpriced_hours,
     });
-    Ok(Json(json!({
-        "id": id, "name": estimate["name"], "approved_at": estimate["approved_at"], "lines": lines,
-        "extra_work": extra_work, "costs": costs, "spending": spending, "totals": totals,
-    })))
+    Ok(Budget { estimate, lines, time, pricing, extra_work, extra_time, extra_pricing, costs, spending, totals })
 }
 
-/// Works out what some work has cost and will cost, from its hours and rate.
-/// Returns any hours that we can't put a price on.
-fn add_costs(work: &mut Value, expected: f64, average_day: f64) -> f64 {
-    let spent = work["hours_spent"].as_f64().unwrap_or_default();
-    let in_all = forecast(work["is_finished"] == true, expected, spent);
-    let price =
-        |hours: f64| cost(hours, work["rate_type"].as_str().unwrap_or("hour"), work["rate"].as_i64(), average_day);
-    let prices = [work["hours"].as_f64().unwrap_or_default(), spent, in_all].map(price);
-    for (name, price) in ["cost", "spent_cost", "forecast_cost"].into_iter().zip(prices) {
-        work[name] = json!(price);
-    }
-    work["forecast_hours"] = json!(in_all);
-    if prices[1].is_none() { spent } else { 0.0 }
+/// Gives work that wasn't estimated the rate that its skill has today.
+fn price_by_skill(work: &mut Value, rates: &Rates) {
+    let rate = work["skill_id"].as_i64().and_then(|skill| rates.on(skill, &today())).map(|(_, rate)| rate);
+    let rate = rate.unwrap_or_default();
+    work["rate_type"] = json!(rate.usual_kind());
+    work["rate"] = json!(rate.of(rate.usual_kind()));
 }
 
 #[derive(Deserialize)]

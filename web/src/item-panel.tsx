@@ -24,6 +24,7 @@ import { Link, navigate, withItem } from "./router";
 import { TemplateForm } from "./templates";
 import { TextBox } from "./text-box";
 import { ConfirmButton, Form, PRIORITY_NAMES, Popover, Problem, addressOf, describe, formatDate, formatTime, linesIn, textFrom, today } from "./ui";
+import { StopTimer, startTimer, useTimer } from "./timer";
 import { detailsOf } from "./work-details";
 
 /** Descriptions people were part-way through when they closed the panel, by work item. */
@@ -49,6 +50,13 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
     if (latest.key !== itemKey) navigate(addressOf(latest.key), true);
     else setItem(latest);
   }, [itemKey]);
+  const timer = useTimer();
+  const [isStopping, setStopping] = useState(false);
+  useEffect(() => {
+    const recorded = () => void Promise.all([reload(), refresh()]).catch(() => {});
+    window.addEventListener("time-recorded", recorded);
+    return () => window.removeEventListener("time-recorded", recorded);
+  }, [reload, refresh]);
   const updatedAt = items.find((other) => other.key === itemKey)?.updated_at;
   useEffect(() => {
     reload().catch((cause) => setProblem(messageOf(cause)));
@@ -346,7 +354,23 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
 
       <Links item={item} attempt={attempt} />
 
-      <h3>Time</h3>
+      <div className="section-title">
+        <h3>Time</h3>
+        {timer?.item_id === item.id ? (
+          <button onClick={() => setStopping(true)}>Stop timer</button>
+        ) : (
+          canEdit && (
+            <button
+              className="quiet"
+              title={timer ? `This stops timing ${timer.key ?? "something else"}, and records it.` : undefined}
+              onClick={() => attempt(() => startTimer(item.id))}
+            >
+              Start timer
+            </button>
+          )
+        )}
+      </div>
+      {timer?.item_id === item.id && isStopping && <StopTimer running={timer} onClose={() => setStopping(false)} />}
       <p>
         {item.hours_spent} {item.hours_spent === 1 ? "hour" : "hours"} recorded
         {item.hours !== null && ` of ${item.hours} estimated`}
@@ -355,7 +379,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
         {item.time.map((entry) => (
           <li key={entry.id}>
             <span>
-              {entry.hours} h, {entry.user_name}, {formatDate(entry.day)}
+              {entry.hours} h{entry.is_overtime && " of overtime"}, {entry.user_name}, {formatDate(entry.day)}
               {entry.note && <span className="muted"> {entry.note}</span>}
             </span>
             {canEdit && (isAdmin || entry.user_id === account.id) && (
@@ -378,6 +402,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
               day: textFrom(data, "day"),
               hours: Number(data.get("hours")),
               note: textFrom(data, "note"),
+              is_overtime: data.has("is_overtime"),
             });
             await Promise.all([reload(), refresh()]);
           }}
@@ -385,6 +410,9 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
           <input name="hours" type="number" min="0.01" max="24" step="any" required aria-label="Hours worked" placeholder="Hours" />
           <input name="day" type="date" required aria-label="Day worked" defaultValue={today()} />
           <input name="note" maxLength={500} aria-label="Note about the time" placeholder="Note (optional)" />
+          <label>
+            <input name="is_overtime" type="checkbox" /> Overtime
+          </label>
         </Form>
       )}
 

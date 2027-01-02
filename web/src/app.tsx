@@ -17,7 +17,9 @@ import { PutAwayProjects } from "./put-away";
 import { Link, navigate, useLocation } from "./router";
 import { SearchButton } from "./search";
 import { SignIn } from "./sign-in";
+import { TimeApprovals, useWaitingWeeks } from "./time-approval";
 import { TimeReport } from "./time-report";
+import { RunningTimer } from "./timer";
 import { Timesheet } from "./timesheet";
 import { Avatar, Problem } from "./ui";
 
@@ -63,6 +65,7 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
   const [creating, setCreating] = useState(false);
   const current = projects.filter((project) => !project.is_archived);
   const unread = useUnreadCount();
+  const waitingWeeks = useWaitingWeeks();
   const [, page = "", projectKey = "", tab = "board", selected = "", detail = ""] = path.split("/");
 
   const loadProjects = useCallback(async () => setProjects(await api("GET", "/projects")), []);
@@ -131,8 +134,9 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
           Inbox {unread > 0 && <span className="count" aria-label={`${unread} unread`}>{unread}</span>}
         </Link>
         <Link href="/time" aria-current={page === "time" ? "page" : undefined}>
-          Time
+          Time {waitingWeeks > 0 && <span className="count" aria-label={`${waitingWeeks} to approve`}>{waitingWeeks}</span>}
         </Link>
+        <RunningTimer />
         {current.length > 1 && (
           <Link href="/timeline" aria-current={here("/timeline")}>
             All timelines
@@ -176,7 +180,7 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
         {page === "projects" && <PutAwayProjects onChanged={loadProjects} />}
         {page === "inbox" && <Inbox unread={unread} />}
         {page === "timeline" && <AllProjects />}
-        {page === "time" && <Time screen={projectKey} projects={projects} />}
+        {page === "time" && <Time screen={projectKey} projects={projects} waiting={waitingWeeks} />}
         {page === "admin" && account.is_admin && (projectKey === "audit" ? <AuditLog /> : <Admin account={account} />)}
         {page === "account" && (projectKey === "api" ? <ApiGuide /> : <AccountPage account={account} onChanged={onChanged} />)}
       </main>
@@ -186,22 +190,29 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
   );
 }
 
-function Time({ screen, projects }: { screen: string; projects: ProjectSummary[] }) {
-  const isReport = screen === "reports";
+const TIME_SCREENS = [
+  ["", "Your week"],
+  ["reports", "Reports"],
+  ["approval", "Approval"],
+] as const;
+
+function Time({ screen, projects, waiting }: { screen: string; projects: ProjectSummary[]; waiting: number }) {
+  const current = TIME_SCREENS.find(([name]) => name === screen)?.[0] ?? "";
   return (
     <div className="page">
       <div className="toolbar">
         <h1>Time</h1>
         <nav className="tabs" aria-label="Time">
-          <Link href="/time" aria-current={isReport ? undefined : "page"}>
-            Your week
-          </Link>
-          <Link href="/time/reports" aria-current={isReport ? "page" : undefined}>
-            Reports
-          </Link>
+          {TIME_SCREENS.map(([name, title]) => (
+            <Link key={name} href={name ? `/time/${name}` : "/time"} aria-current={current === name ? "page" : undefined}>
+              {title} {name === "approval" && waiting > 0 && <span className="count">{waiting}</span>}
+            </Link>
+          ))}
         </nav>
       </div>
-      {isReport ? <TimeReport projects={projects} /> : <Timesheet projects={projects} />}
+      {current === "" && <Timesheet projects={projects} />}
+      {current === "reports" && <TimeReport projects={projects} />}
+      {current === "approval" && <TimeApprovals />}
     </div>
   );
 }

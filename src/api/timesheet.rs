@@ -2,12 +2,13 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use chrono::{Datelike, Days};
+use chrono::Days;
 use rusqlite::params;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::items::project_of_item;
+use super::sent_weeks::{self, monday_of};
 use super::types::LOOK;
 use crate::auth::{Role, User, require_role};
 use crate::calendar::parse_date;
@@ -23,9 +24,7 @@ pub struct Week {
 /// The work to show is what the person recorded time on that week, and whatever they are likely to want next:
 /// unfinished work from the week before, and work in progress that is assigned to them.
 pub async fn get(State(app): State<App>, user: User, Query(week): Query<Week>) -> Result<Json<Value>> {
-    let monday = parse_date(&week.day)
-        .and_then(|day| day.checked_sub_days(Days::new(day.weekday().num_days_from_monday().into())))
-        .ok_or_else(|| invalid("Dates must look like 2027-01-31."))?;
+    let monday = parse_date(&week.day).map(monday_of).ok_or_else(|| invalid("Dates must look like 2027-01-31."))?;
     let day_after = |days: u64| monday.checked_add_days(Days::new(days)).unwrap_or(monday).to_string();
     let (first, last) = (monday.to_string(), day_after(6));
     let week_before = monday.checked_sub_days(Days::new(7)).unwrap_or(monday).to_string();
@@ -67,6 +66,7 @@ pub async fn get(State(app): State<App>, user: User, Query(week): Query<Week>) -
     };
     Ok(Json(json!({
         "monday": first,
+        "approval": sent_weeks::for_timesheet(&db, &user, &first)?,
         "items": items,
         "holidays": away("SELECT id, name, start_date, end_date FROM holidays WHERE start_date <= ? AND end_date >= ?", false)?,
         "days_off": away(
@@ -95,6 +95,7 @@ pub async fn set_hours(
     let mut db = app.db();
     let tx = db.transaction()?;
     require_role(&tx, &user, project_of_item(&tx, item_id)?, Role::Member)?;
+    sent_weeks::check_open(&tx, user.id, &day)?;
     let entries: Vec<(i64, f64)> = tx
         .prepare("SELECT id, hours FROM time_entries WHERE item_id = ? AND user_id = ? AND day = ? ORDER BY id DESC")?
         .query_map(params![item_id, user.id, day], |row| Ok((row.get(0)?, row.get(1)?)))?

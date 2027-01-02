@@ -114,6 +114,9 @@ export function BudgetView({ id }: { id: number }) {
         <h2>Budget for {budget.name}</h2>
         <span className="tag">{budget.approved_at ? "Approved" : "Draft"}</span>
         <span className="space" />
+        <Link className="button" href={`/p/${project.key}/estimates/${id}/earned-value`}>
+          Earned value
+        </Link>
         <button className="primary" onClick={() => setPaying(true)}>
           Record a payment
         </button>
@@ -194,7 +197,7 @@ export function BudgetView({ id }: { id: number }) {
       {budget.extra_work.length > 0 && (
         <section aria-label="Work that wasn't estimated">
           <h3>Work that wasn't estimated</h3>
-          <p className="muted">Work added inside the estimate's epic since. It is priced at the current rate for the skill it needs.</p>
+          <p className="muted">Work added inside the estimate's epic since. It is priced at the rate its skill had on the day.</p>
           <div className="table-scroll">
             <table className="lines">
               <thead>
@@ -299,7 +302,7 @@ export function BudgetView({ id }: { id: number }) {
         </section>
       )}
       <p className="muted explanation">
-        Time counts at the estimate's own rates. A task's likely hours are what was planned, or what has been recorded if that is more, until you type
+        Time counts at the estimate's own rates, unless the skill has new rates that started since, or its own rate for overtime. A task's likely hours are what was planned, or what has been recorded if that is more, until you type
         your own figure. Finished work counts what it really took. The budget leaves out any margin, because you don't spend it.
       </p>
 

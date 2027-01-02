@@ -354,9 +354,13 @@ async fn branches_can_be_created_from_work_items() {
 
         // A branch created while a check is under way isn't lost when the check finishes.
         shelf.lock().unwrap().is_slow = true;
+        let asked_before = shelf.lock().unwrap().requests.len();
         let check = format!("/repositories/{id}/check");
         let create_soon = async {
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            // The check may have to wait its turn behind other tests, so look for its question rather than guess.
+            while !shelf.lock().unwrap().requests[asked_before..].iter().any(|asked| asked.contains("/branches")) {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
             ada.call("POST", &create, named("WEB-2-during")).await;
         };
         tokio::join!(ada.call("POST", &check, json!(null)), create_soon);
