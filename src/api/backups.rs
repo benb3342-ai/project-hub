@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::attachments::download_as;
 use super::in_background;
+use crate::audit::{self, Kind};
 use crate::auth::User;
 use crate::error::{Result, internal, invalid, not_found};
 use crate::{App, backup, db, nightly};
@@ -60,6 +61,8 @@ pub async fn update(State(app): State<App>, user: User, Json(new): Json<NightlyS
     }
     nightly::set(&tx, "backup_time", &time)?;
     nightly::set(&tx, "backups_kept", &new.kept.to_string())?;
+    let when = if time.is_empty() { "off".to_owned() } else { format!("to {time} UTC, keeping {}", new.kept) };
+    audit::note(&tx, user.id, Kind::Settings, format!("set nightly backups {when}"))?;
     tx.commit()?;
     Ok(Json(json!({ "ok": true })))
 }
@@ -74,6 +77,7 @@ pub async fn create(State(app): State<App>, user: User) -> Result<Json<Value>> {
 pub async fn download(State(app): State<App>, user: User, Path(name): Path<String>) -> Result<impl IntoResponse> {
     user.require_admin()?;
     let path = nightly::find(&app.backups, &name).ok_or_else(|| not_found("That backup"))?;
+    audit::note(&app.db(), user.id, Kind::Access, format!("downloaded the backup {name}"))?;
     Ok(send(File::open(path)?, &name))
 }
 
@@ -84,6 +88,7 @@ pub async fn download_new(State(app): State<App>, user: User) -> Result<impl Int
     let (file, date) = in_background(move || -> Result<_> {
         let path = app.data_dir.join(format!("download-{}.tmp", crate::auth::random_token()));
         let db = app.db();
+        audit::note(&db, user.id, Kind::Access, "downloaded a new backup")?;
         let date: Option<String> = db::value(&db, "SELECT date('now')", [])?;
         let written = File::create_new(&path)
             .map_err(Into::into)

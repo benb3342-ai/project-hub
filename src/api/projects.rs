@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::types::{COLOURS, check_word};
 use super::{moves, optional_date, overview, project_templates, requests, required_text, rules};
+use crate::audit::{self, Kind};
 use crate::auth::{Role, User, require_role};
 use crate::calendar::{WorkingDays, parse_date};
 use crate::error::{Result, conflict, internal, invalid, not_found};
@@ -158,6 +159,7 @@ pub async fn create(State(app): State<App>, user: User, Json(new): Json<NewProje
             )?;
         }
     }
+    audit::note(&tx, user.id, Kind::Project, format!("created the project {name} ({key})"))?;
     tx.commit()?;
     Ok(Json(json!({ "id": id, "key": key })))
 }
@@ -284,8 +286,9 @@ pub async fn set_member(
     if !db::exists(&tx, "SELECT 1 FROM users WHERE id = ? AND is_active", [user_id])? {
         return Err(not_found("That person"));
     }
-    let is_new =
-        !db::exists(&tx, "SELECT 1 FROM memberships WHERE project_id = ? AND user_id = ?", [project_id, user_id])?;
+    let before = "SELECT role FROM memberships WHERE project_id = ? AND user_id = ?";
+    let before: Option<String> = db::value(&tx, before, [project_id, user_id])?;
+    let is_new = before.is_none();
     tx.execute(
         "INSERT INTO memberships (project_id, user_id, role) VALUES (?, ?, ?)
          ON CONFLICT DO UPDATE SET role = excluded.role",
@@ -300,6 +303,14 @@ pub async fn set_member(
         )?;
     }
     require_an_admin(&tx, project_id)?;
+    if before.as_deref() != Some(role.name()) {
+        let (person, project) = (audit::name_of(&tx, user_id)?, audit::project_name(&tx, project_id)?);
+        let what = match before {
+            None => format!("added {person} to {project} as {}", role.name()),
+            Some(before) => format!("changed {person} from {before} to {} in {project}", role.name()),
+        };
+        audit::note(&tx, user.id, Kind::Access, what)?;
+    }
     tx.commit()?;
     done()
 }
@@ -312,7 +323,10 @@ pub async fn remove_member(
     let mut db = app.db();
     let tx = db.transaction()?;
     require_role(&tx, &user, project_id, Role::Admin)?;
-    tx.execute("DELETE FROM memberships WHERE project_id = ? AND user_id = ?", [project_id, user_id])?;
+    if tx.execute("DELETE FROM memberships WHERE project_id = ? AND user_id = ?", [project_id, user_id])? > 0 {
+        let (person, project) = (audit::name_of(&tx, user_id)?, audit::project_name(&tx, project_id)?);
+        audit::note(&tx, user.id, Kind::Access, format!("removed {person} from {project}"))?;
+    }
     tx.execute(
         "DELETE FROM team_members WHERE user_id = ? AND team_id IN (SELECT id FROM teams WHERE project_id = ?)",
         [user_id, project_id],

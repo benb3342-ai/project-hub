@@ -6,7 +6,8 @@ use argon2::Argon2;
 use argon2::password_hash::rand_core::{OsRng, RngCore};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use axum::extract::FromRequestParts;
-use axum::http::header::COOKIE;
+use axum::http::Method;
+use axum::http::header::{AUTHORIZATION, COOKIE, HeaderMap, USER_AGENT};
 use axum::http::request::Parts;
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -14,6 +15,8 @@ use sha2::{Digest, Sha256};
 use crate::error::{Result, conflict, forbidden, internal, invalid, not_found, too_many_attempts, unauthorised};
 use crate::{App, AppState, db};
 
+/// How every access token begins, so that people and tools can tell what one is for.
+pub const TOKEN_START: &str = "projecthub_";
 const COOKIE_NAME: &str = "project_hub_session";
 const SESSION_DAYS: i64 = 30;
 const MIN_PASSWORD_LENGTH: usize = 10;
@@ -25,10 +28,24 @@ const FAILED_LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
 pub struct User {
     pub id: i64,
     pub is_admin: bool,
+    /// Whether this is a script using one of their access tokens.
+    pub is_script: bool,
 }
 
 impl User {
+    /// For work that the server does by itself on behalf of whoever set it up.
+    pub fn behind_the_scenes(id: i64) -> User {
+        User { id, is_admin: false, is_script: false }
+    }
+
+    /// Keeps access tokens away from how someone signs in, so a stolen one can't lead to a stolen account.
+    pub fn require_browser(&self) -> Result<()> {
+        if self.is_script { Err(forbidden("An access token can't do that. Sign in to do it.")) } else { Ok(()) }
+    }
+
+    /// Access tokens are for work, so they can't change the installation even when they belong to an administrator.
     pub fn require_admin(&self) -> Result<()> {
+        self.require_browser()?;
         if self.is_admin { Ok(()) } else { Err(forbidden("Only an administrator can do that.")) }
     }
 }
@@ -37,17 +54,71 @@ impl FromRequestParts<App> for User {
     type Rejection = crate::error::AppError;
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
-        let token = session_token(parts).ok_or_else(|| unauthorised("Please sign in."))?;
-        app.read()
+        if let Some(token) = access_token(parts) {
+            return script(app, parts, &token);
+        }
+        let hash = hash_token(&session_token(parts).ok_or_else(|| unauthorised("Please sign in."))?);
+        let (user, was_used_lately) = app
+            .read()
             .prepare_cached(&format!(
-                "SELECT users.id, users.is_admin FROM sessions JOIN users ON users.id = user_id
+                "SELECT users.id, users.is_admin, {USED_LATELY} FROM sessions JOIN users ON users.id = user_id
                  WHERE token_hash = ? AND expires_at > {} AND is_active",
                 db::NOW
             ))?
-            .query_row([hash_token(&token)], |row| Ok(User { id: row.get(0)?, is_admin: row.get(1)? }))
+            .query_row([&hash], |row| {
+                Ok((User { id: row.get(0)?, is_admin: row.get(1)?, is_script: false }, row.get::<_, bool>(2)?))
+            })
             .optional()?
-            .ok_or_else(|| unauthorised("Please sign in."))
+            .ok_or_else(|| unauthorised("Please sign in."))?;
+        if !was_used_lately {
+            note_use(app, "sessions", hash);
+        }
+        Ok(user)
     }
+}
+
+/// Whether we noted in the last hour that this was used. Noting every request would mean a save for each.
+const USED_LATELY: &str = "coalesce(unixepoch(used_at) > unixepoch('now') - 3600, 0)";
+
+fn note_use(app: &App, table: &'static str, hash: String) {
+    let app = app.clone();
+    // Nobody should wait for this, so a slow disk doesn't hold up the page.
+    tokio::task::spawn_blocking(move || {
+        let sql = format!("UPDATE {table} SET used_at = {} WHERE token_hash = ?", db::NOW);
+        if let Err(cause) = app.db().execute(&sql, [hash]) {
+            eprintln!("error: {cause}");
+        }
+    });
+}
+
+fn access_token(parts: &Parts) -> Option<String> {
+    let (word, token) = parts.headers.get(AUTHORIZATION)?.to_str().ok()?.trim().split_once(' ')?;
+    word.eq_ignore_ascii_case("bearer").then(|| token.trim().to_owned())
+}
+
+/// The person whose access token a script is using.
+fn script(app: &App, parts: &Parts, token: &str) -> Result<User> {
+    let hash = hash_token(token);
+    let (user, can_write, was_used_lately) = app
+        .read()
+        .prepare_cached(&format!(
+            "SELECT users.id, users.is_admin, can_write, {USED_LATELY} FROM access_tokens
+             JOIN users ON users.id = user_id
+             WHERE token_hash = ? AND coalesce(last_day >= date('now'), 1) AND is_active"
+        ))?
+        .query_row([&hash], |row| {
+            let user = User { id: row.get(0)?, is_admin: row.get(1)?, is_script: true };
+            Ok((user, row.get::<_, bool>(2)?, row.get::<_, bool>(3)?))
+        })
+        .optional()?
+        .ok_or_else(|| unauthorised("That access token doesn't work. It may have been deleted, or run out."))?;
+    if !can_write && parts.method != Method::GET && parts.method != Method::HEAD {
+        return Err(forbidden("This access token can only read."));
+    }
+    if !was_used_lately {
+        note_use(app, "access_tokens", hash);
+    }
+    Ok(user)
 }
 
 /// Whoever is asking, for the few pages that also work without signing in.
@@ -162,14 +233,17 @@ impl AppState {
     }
 
     /// Starts a session and returns the cookie that carries it.
-    pub fn start_session(&self, user_id: i64) -> Result<String> {
+    pub fn start_session(&self, user_id: i64, headers: &HeaderMap) -> Result<String> {
         let token = random_token();
         let db = self.db();
         db.execute(&format!("DELETE FROM sessions WHERE expires_at <= {}", db::NOW), [])?;
         db.execute(
-            "INSERT INTO sessions (token_hash, user_id, expires_at)
-             VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ? || ' days'))",
-            params![hash_token(&token), user_id, SESSION_DAYS],
+            &format!(
+                "INSERT INTO sessions (token_hash, user_id, expires_at, device, started_at, used_at)
+                 VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ? || ' days'), ?, {now}, {now})",
+                now = db::NOW
+            ),
+            params![hash_token(&token), user_id, SESSION_DAYS, device(headers)],
         )?;
         Ok(self.cookie(&token, SESSION_DAYS * 24 * 60 * 60))
     }
@@ -182,6 +256,36 @@ impl AppState {
         let secure = if self.secure_cookies { "; Secure" } else { "" };
         // SameSite=Strict stops other websites from making requests as this person.
         format!("{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}")
+    }
+}
+
+/// Names the browser and the kind of computer, such as "Firefox on Windows", from what the browser says about itself.
+fn device(headers: &HeaderMap) -> String {
+    let about = headers.get(USER_AGENT).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    // Most browsers also claim to be the ones further down, so the order matters.
+    let find =
+        |choices: &[(&str, &'static str)]| choices.iter().find(|(sign, _)| about.contains(sign)).map(|(_, name)| *name);
+    let browser = find(&[
+        ("Edg", "Edge"),
+        ("OPR/", "Opera"),
+        ("Firefox/", "Firefox"),
+        ("FxiOS/", "Firefox"),
+        ("Chrome/", "Chrome"),
+        ("CriOS/", "Chrome"),
+        ("Safari/", "Safari"),
+    ]);
+    let system = find(&[
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android"),
+        ("Windows", "Windows"),
+        ("CrOS", "ChromeOS"),
+        ("Mac OS", "Mac"),
+        ("Linux", "Linux"),
+    ]);
+    match (browser, system) {
+        (Some(browser), Some(system)) => format!("{browser} on {system}"),
+        (one, other) => one.or(other).unwrap_or("Another device").to_owned(),
     }
 }
 
@@ -208,4 +312,28 @@ pub fn hash_token(token: &str) -> String {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn devices_have_short_names() {
+        for (about, name) in [
+            (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+                "Edge on Windows",
+            ),
+            ("Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", "Firefox on Linux"),
+            (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+                "Safari on iPhone",
+            ),
+            ("curl/8.5.0", "Another device"),
+        ] {
+            let headers = HeaderMap::from_iter([(USER_AGENT, about.parse().unwrap())]);
+            assert_eq!(device(&headers), name);
+        }
+    }
 }

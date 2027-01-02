@@ -2,7 +2,7 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::header::SET_COOKIE;
+use axum::http::header::{HeaderMap, SET_COOKIE};
 use axum::http::request::Parts;
 use axum::response::{AppendHeaders, IntoResponse};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{in_background, required_text};
+use crate::audit::{self, Kind};
 use crate::auth::{self, User};
 use crate::error::{Result, conflict, invalid, not_found, unauthorised};
 use crate::{App, db, two_step};
@@ -85,7 +86,7 @@ pub async fn status(State(app): State<App>) -> Result<Json<Value>> {
 }
 
 /// Creates the first administrator. It only works while there are no accounts.
-pub async fn setup(State(app): State<App>, Json(new): Json<NewUser>) -> Result<impl IntoResponse> {
+pub async fn setup(State(app): State<App>, headers: HeaderMap, Json(new): Json<NewUser>) -> Result<impl IntoResponse> {
     let name = required_text(&new.name, "The name", 100)?;
     let email = clean_email(&new.email)?;
     if !needs_setup(&app.db())? {
@@ -100,14 +101,19 @@ pub async fn setup(State(app): State<App>, Json(new): Json<NewUser>) -> Result<i
             return Err(conflict("Project Hub has already been set up."));
         }
         let id = insert_user(&tx, &name, &email, &hash, true)?;
+        audit::note(&tx, id, Kind::Settings, "set up Project Hub")?;
         tx.commit()?;
         id
     };
-    let cookie = app.start_session(id)?;
+    let cookie = app.start_session(id, &headers)?;
     Ok((AppendHeaders([(SET_COOKIE, cookie)]), Json(json!({ "ok": true }))))
 }
 
-pub async fn login(State(app): State<App>, Json(given): Json<Credentials>) -> Result<impl IntoResponse> {
+pub async fn login(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(given): Json<Credentials>,
+) -> Result<impl IntoResponse> {
     app.count_login_attempt(&given.email)?;
     let account: Option<(i64, String)> = app
         .db()
@@ -118,6 +124,7 @@ pub async fn login(State(app): State<App>, Json(given): Json<Credentials>) -> Re
     let (id, hash) = account.unzip();
     let correct = in_background(move || auth::password_matches(&given.password, hash.as_deref())).await?;
     let Some(id) = id.filter(|_| correct) else {
+        audit::note_failed_sign_in(&app.db(), &given.email)?;
         return Err(unauthorised("That email address and password don't match."));
     };
     {
@@ -128,13 +135,16 @@ pub async fn login(State(app): State<App>, Json(given): Json<Credentials>) -> Re
                 return Ok((AppendHeaders(None), Json(json!({ "needs_code": true }))));
             }
             if !two_step::accept_code(&tx, id, &given.code)? && !two_step::accept_recovery_code(&tx, id, &given.code)? {
+                drop(tx);
+                audit::note_failed_sign_in(&db, &given.email)?;
                 return Err(unauthorised("That code isn't right. Each code works once, so try the next one."));
             }
         }
+        audit::note(&tx, id, Kind::SignIn, "signed in")?;
         tx.commit()?;
     }
     app.clear_failed_logins(&given.email);
-    let cookie = app.start_session(id)?;
+    let cookie = app.start_session(id, &headers)?;
     Ok((AppendHeaders(Some((SET_COOKIE, cookie))), Json(json!({ "ok": true }))))
 }
 
@@ -165,8 +175,10 @@ pub async fn confirm_password(app: &App, user: &User, password: String) -> Resul
 pub async fn change_password(
     State(app): State<App>,
     user: User,
+    headers: HeaderMap,
     Json(change): Json<PasswordChange>,
 ) -> Result<impl IntoResponse> {
+    user.require_browser()?;
     confirm_password(&app, &user, change.current).await?;
     let hash = in_background(move || auth::hash_password(&change.new)).await??;
     {
@@ -175,9 +187,10 @@ pub async fn change_password(
         tx.execute("UPDATE users SET password_hash = ? WHERE id = ?", params![hash, user.id])?;
         // Sign out every other device, in case the old password had leaked.
         tx.execute("DELETE FROM sessions WHERE user_id = ?", [user.id])?;
+        audit::note(&tx, user.id, Kind::Access, "changed their password")?;
         tx.commit()?;
     }
-    let cookie = app.start_session(user.id)?;
+    let cookie = app.start_session(user.id, &headers)?;
     Ok((AppendHeaders([(SET_COOKIE, cookie)]), Json(json!({ "ok": true }))))
 }
 
@@ -204,7 +217,12 @@ pub async fn create_user(State(app): State<App>, user: User, Json(new): Json<New
     let name = required_text(&new.name, "The name", 100)?;
     let email = clean_email(&new.email)?;
     let hash = in_background(move || auth::hash_password(&new.password)).await??;
-    let id = insert_user(&app.db(), &name, &email, &hash, new.is_admin)?;
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    let id = insert_user(&tx, &name, &email, &hash, new.is_admin)?;
+    let role = if new.is_admin { " as an administrator" } else { "" };
+    audit::note(&tx, user.id, Kind::Access, format!("added {name} ({email}){role}"))?;
+    tx.commit()?;
     Ok(Json(json!({ "id": id })))
 }
 
@@ -224,11 +242,19 @@ pub async fn update_user(
     };
     let mut db = app.db();
     let tx = db.transaction()?;
-    if !db::exists(&tx, "SELECT 1 FROM users WHERE id = ?", [id])? {
-        return Err(not_found("That person"));
-    }
+    let (old_name, old_email, was_admin, was_active): (String, String, bool, bool) = tx
+        .query_row("SELECT name, email, is_admin, is_active FROM users WHERE id = ?", [id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .optional()?
+        .ok_or_else(|| not_found("That person"))?;
+    let note = |what: String| audit::note(&tx, user.id, Kind::Access, what);
     if let Some(name) = changes.name {
-        tx.execute("UPDATE users SET name = ? WHERE id = ?", params![required_text(&name, "The name", 100)?, id])?;
+        let name = required_text(&name, "The name", 100)?;
+        tx.execute("UPDATE users SET name = ? WHERE id = ?", params![name, id])?;
+        if name != old_name {
+            note(format!("changed the name of {old_name} to {name}"))?;
+        }
     }
     if let Some(email) = changes.email {
         let email = clean_email(&email)?;
@@ -236,12 +262,25 @@ pub async fn update_user(
             return Err(conflict("Someone already has that email address."));
         }
         tx.execute("UPDATE users SET email = ? WHERE id = ?", params![email, id])?;
+        if email != old_email {
+            note(format!("changed the email address of {old_name} from {old_email} to {email}"))?;
+        }
     }
     if let Some(is_admin) = changes.is_admin {
         tx.execute("UPDATE users SET is_admin = ? WHERE id = ?", params![is_admin, id])?;
+        match (was_admin, is_admin) {
+            (false, true) => note(format!("made {old_name} an administrator"))?,
+            (true, false) => note(format!("stopped {old_name} being an administrator"))?,
+            _ => {}
+        }
     }
     if let Some(is_active) = changes.is_active {
         tx.execute("UPDATE users SET is_active = ? WHERE id = ?", params![is_active, id])?;
+        match (was_active, is_active) {
+            (false, true) => note(format!("let {old_name} sign in again"))?,
+            (true, false) => note(format!("stopped {old_name} signing in"))?,
+            _ => {}
+        }
     }
     if let Some(skill_ids) = changes.skill_ids {
         tx.execute("DELETE FROM user_skills WHERE user_id = ?", [id])?;
@@ -251,15 +290,19 @@ pub async fn update_user(
     }
     if let Some(hash) = &hash {
         tx.execute("UPDATE users SET password_hash = ? WHERE id = ?", params![hash, id])?;
+        note(format!("gave {old_name} a new password"))?;
     }
     if changes.turn_off_two_step {
         if id == user.id {
             return Err(invalid("Turn off your own two-step sign-in on your account page."));
         }
         two_step::turn_off(&tx, id)?;
+        note(format!("turned off two-step sign-in for {old_name}"))?;
     }
     if id != user.id && (hash.is_some() || changes.is_active == Some(false)) {
         tx.execute("DELETE FROM sessions WHERE user_id = ?", [id])?;
+        // Whoever had the old password may have made these.
+        tx.execute("DELETE FROM access_tokens WHERE user_id = ?", [id])?;
     }
     tx.commit()?;
     Ok(Json(json!({ "ok": true })))

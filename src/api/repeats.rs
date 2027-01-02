@@ -231,7 +231,7 @@ fn create_work(db: &Connection, id: i64, today: NaiveDate) -> Result<()> {
         fields.extend(sprint.map(|sprint| ("sprint_id".to_owned(), json!(sprint))));
     }
 
-    let owner = User { id: number("created_by"), is_admin: false };
+    let owner = User::behind_the_scenes(number("created_by"));
     let item_id =
         items::insert_automatically(db, &owner, project_id, title.as_str().unwrap_or_default(), fields, MADE_BY)?;
     db.execute("UPDATE items SET repeat_id = ? WHERE id = ?", [id, item_id])?;

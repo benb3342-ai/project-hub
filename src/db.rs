@@ -35,6 +35,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema/25-requests-and-project-templates.sql"),
     include_str!("schema/26-archived-projects-and-overviews.sql"),
     include_str!("schema/27-build-results.sql"),
+    include_str!("schema/28-audit-and-access.sql"),
 ];
 
 pub const DATABASE_FILE: &str = "data.db";

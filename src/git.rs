@@ -660,7 +660,7 @@ fn save(db: &mut Connection, id: i64, news: &News, started: &str) -> crate::erro
                     [project_id, item_number],
                 )?;
                 if let Some(item) = item.filter(|item| !already_merged.contains(item)) {
-                    let user = User { id: linked_by, is_admin: false };
+                    let user = User::behind_the_scenes(linked_by);
                     move_by_itself(&tx, &user, item, state, &format!("Pull request #{number}"))?;
                 }
             }
