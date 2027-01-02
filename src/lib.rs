@@ -5,6 +5,7 @@
 //! - `audit` keeps a log of who signed in, and who changed what people can do.
 //! - `calendar` works out dates around weekends and working hours, and days that repeat.
 //! - `db` opens and upgrades the SQLite database.
+//! - `directory` signs people in with a company account, and `mail` sends the inbox by email.
 //! - `git` reads news from GitHub and Forgejo, and `mentions` spots work item keys and people's names in text.
 //! - `notifications` decides who hears about what.
 //! - `spreadsheet` reads and writes CSV files.
@@ -18,8 +19,10 @@ pub mod auth;
 pub mod backup;
 pub mod calendar;
 pub mod db;
+pub mod directory;
 pub mod error;
 pub mod git;
+pub mod mail;
 pub mod mentions;
 pub mod nightly;
 pub mod notifications;

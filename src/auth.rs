@@ -62,7 +62,7 @@ impl FromRequestParts<App> for User {
             .read()
             .prepare_cached(&format!(
                 "SELECT users.id, users.is_admin, {USED_LATELY} FROM sessions JOIN users ON users.id = user_id
-                 WHERE token_hash = ? AND expires_at > {} AND is_active",
+                 WHERE token_hash = ? AND expires_at > {} AND is_active AND NOT is_gone",
                 db::NOW
             ))?
             .query_row([&hash], |row| {
@@ -104,7 +104,7 @@ fn script(app: &App, parts: &Parts, token: &str) -> Result<User> {
         .prepare_cached(&format!(
             "SELECT users.id, users.is_admin, can_write, {USED_LATELY} FROM access_tokens
              JOIN users ON users.id = user_id
-             WHERE token_hash = ? AND coalesce(last_day >= date('now'), 1) AND is_active"
+             WHERE token_hash = ? AND coalesce(last_day >= date('now'), 1) AND is_active AND NOT is_gone"
         ))?
         .query_row([&hash], |row| {
             let user = User { id: row.get(0)?, is_admin: row.get(1)?, is_script: true };

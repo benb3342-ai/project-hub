@@ -14,6 +14,15 @@ export interface Account {
   is_admin: boolean;
   is_active: boolean;
   is_two_step_on: boolean;
+  /** Signs in with their company account. */
+  is_from_directory: boolean;
+  /** Has a password kept here. Administrators can have both. */
+  is_password_here: boolean;
+  /** Was in the company directory, and no longer is. */
+  is_gone: boolean;
+  /** Only sent about yourself: what you get by email, and whether any emails are sent. */
+  email_news?: "none" | "mine" | "all";
+  is_mail_on?: boolean;
   /** Only sent to administrators, in the list of people. */
   skill_ids?: number[];
 }

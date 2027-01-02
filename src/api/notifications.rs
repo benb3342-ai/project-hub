@@ -35,7 +35,8 @@ pub struct Filter {
     unread: bool,
 }
 
-pub async fn list(State(app): State<App>, user: User, Query(filter): Query<Filter>) -> Result<Json<Vec<Value>>> {
+/// Finds someone's notifications, newest first. `only` narrows them down, in SQL.
+pub fn find(db: &Connection, user: &User, only: &str) -> Result<Vec<Value>> {
     let sql = format!(
         "SELECT notifications.id, kind, is_read, notifications.created_at, notifications.due_date,
                 notifications.item_id, notifications.page_id, projects.key AS project_key,
@@ -48,10 +49,13 @@ pub async fn list(State(app): State<App>, user: User, Query(filter): Query<Filte
                 (SELECT new_value FROM activity WHERE id = activity_id) AS new_value,
                 coalesce((SELECT substr(body, 1, 300) FROM comments WHERE id = comment_id),
                          (SELECT substr(body, 1, 300) FROM page_comments WHERE id = page_comment_id)) AS comment
-         {VISIBLE} AND (NOT ?3 OR NOT is_read)
-         ORDER BY notifications.id DESC LIMIT ?4"
+         {VISIBLE} AND {only} ORDER BY notifications.id DESC LIMIT {MAX_SHOWN}"
     );
-    Ok(Json(db::rows(&app.read(), &sql, params![user.id, user.is_admin, filter.unread, MAX_SHOWN])?))
+    Ok(db::rows(db, &sql, params![user.id, user.is_admin])?)
+}
+
+pub async fn list(State(app): State<App>, user: User, Query(filter): Query<Filter>) -> Result<Json<Vec<Value>>> {
+    Ok(Json(find(&app.read(), &user, if filter.unread { "NOT is_read" } else { "1" })?))
 }
 
 /// How many work items and pages have something new. The web interface asks for this often.

@@ -46,6 +46,11 @@ pub fn too_busy(message: impl Into<String>) -> AppError {
     error(StatusCode::TOO_MANY_REQUESTS, message)
 }
 
+/// When something that we depend on isn't answering.
+pub fn unavailable(message: impl Into<String>) -> AppError {
+    error(StatusCode::SERVICE_UNAVAILABLE, message)
+}
+
 /// For faults that are ours, not the person's. The detail goes to the log only.
 pub fn internal(detail: impl std::fmt::Display) -> AppError {
     eprintln!("error: {detail}");
