@@ -36,6 +36,11 @@ export interface Column {
   edit?: (item: Item, around: Surroundings, save: Save) => ReactNode;
 }
 
+const helperNames = (item: Item, project: Project) =>
+  item.helper_ids
+    .map((id) => nameIn(project.members, id))
+    .filter(Boolean)
+    .join(", ") || null;
 const nameIn = (list: Named[], id: number | null) => list.find((option) => option.id === id)?.name ?? null;
 const placeIn = (list: Named[], id: number | null) => (id === null ? null : list.findIndex((option) => option.id === id));
 
@@ -87,6 +92,11 @@ const COLUMNS = {
     edit: (item, { project }, save) => (
       <IdCell value={item.assignee_id} options={assignableTo(project, item)} none="Unassigned" onSave={(id) => save({ assignee_id: id })} />
     ),
+  },
+  helpers: {
+    name: "Helpers",
+    order: (item, { project }) => helperNames(item, project),
+    show: (item, { project }) => helperNames(item, project),
   },
   priority: {
     name: "Priority",

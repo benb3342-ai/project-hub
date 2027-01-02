@@ -12,6 +12,8 @@ interface HomeData {
     due_date: string | null;
     project_name: string;
     state_name: string;
+    /** Whether it is assigned to someone else, and this person is helping. */
+    is_helping: boolean;
   })[];
   /** Sent to administrators when the last backup failed. */
   backup_problem: string | null;
@@ -67,6 +69,7 @@ export function Home({ hasProjects, onCreate }: { hasProjects: boolean; onCreate
                   <TypeIcon {...item} />
                   <span className="key">{item.key}</span>
                   <span className="title">{item.title}</span>
+                  {item.is_helping && <span className="tag">Helping</span>}
                   <PriorityIcon priority={item.priority} />
                   {item.due_date && (
                     <span className={item.due_date < today() ? "overdue" : "muted"}>Due {formatShortDate(item.due_date)}</span>

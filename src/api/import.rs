@@ -29,12 +29,13 @@ const MOST_DESCRIPTION: usize = 50_000;
 
 /// What a column can hold, and the headings that usually mean it, most likely first.
 /// `number` is the item's number in the tool it came from, which rows use to name their parent.
-const FIELDS: [(&str, &[&str]); 16] = [
+const FIELDS: [(&str, &[&str]); 17] = [
     ("title", &["title", "title 1", "summary", "name", "task", "task name", "subject"]),
     ("type", &["type", "issue type", "work item type"]),
     ("description", &["description", "details", "notes"]),
     ("state_id", &["status", "state"]),
     ("assignee_id", &["assignee", "assigned to", "owner", "person"]),
+    ("helper_ids", &["helpers"]),
     ("priority", &["priority"]),
     ("sprint_id", &["sprint", "iteration path", "iteration"]),
     ("team_id", &["team"]),
@@ -573,6 +574,17 @@ impl Plan {
             problem("It starts after it is due, so Starts is left empty.".into());
             fields.remove("start_date");
         }
+
+        let mut helpers = Vec::new();
+        for name in value("helper_ids").unwrap_or_default().split(';').map(str::trim).filter(|name| !name.is_empty()) {
+            match project.suggest("assignee_id", name) {
+                (helper, true) => helpers.push(helper),
+                _ => {
+                    problem(format!("{} can't be given work in this project, so they aren't a helper.", cut(name, 60)))
+                }
+            }
+        }
+        fields.insert("helper_ids".into(), json!(helpers));
 
         let mut own_values = Map::new();
         for field in &project.fields {

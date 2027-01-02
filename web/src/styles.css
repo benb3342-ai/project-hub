@@ -665,9 +665,22 @@ th, td { text-align: left; padding: 4px 24px 4px 0; border-bottom: 1px solid var
 .page-comments { margin-top: 32px; }
 .page-comments summary { cursor: pointer; margin: 12px 0; color: var(--muted); }
 .page-comments > .form { margin-top: 16px; }
+.replies { margin-left: 20px; }
+.panel .replies { margin: 0 0 14px 32px; padding-left: 12px; border-left: 2px solid var(--line); }
+.reactions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+.panel .reactions { margin-left: 32px; }
+.reactions button, .comment .reactions .quiet { padding: 1px 8px; border-radius: 12px; font-size: 12px; }
+.reactions button:disabled { opacity: 1; }
+.reactions [aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.emoji { display: flex; }
+.comment .reactions .emoji button { padding: 4px 8px; font-size: 20px; }
+.people { display: inline-flex; align-items: center; font-size: 11px; color: var(--muted); }
+.people .avatar + .avatar { margin-left: 2px; }
+.helpers { grid-column: 1 / -1; }
+.helpers > div { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.helper { display: inline-flex; gap: 6px; align-items: center; }
 .thread { margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
 .thread .comment:first-child { margin-top: 0; }
-.replies { margin-left: 20px; }
 .quoted { display: block; width: 100%; margin: 0 0 10px; padding: 2px 0 2px 10px; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; color: var(--muted); background: none; border: 0; border-left: 3px solid var(--amber); border-radius: 0; }
 button.quoted:hover { color: var(--ink); }
 ::highlight(commented) { background-color: color-mix(in srgb, var(--amber) 28%, transparent); }

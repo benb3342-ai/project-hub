@@ -12,11 +12,11 @@ use super::attachments::{self, Holder};
 use super::bin::{self, Kind};
 use super::notifications::has_unread;
 use super::{
-    check_date_order, checklists, fields as own_fields, links, moves, optional_date, required_text, rules, safe,
-    sprints, templates, types,
+    check_date_order, checklists, comments, fields as own_fields, links, moves, optional_date, required_text, rules,
+    safe, sprints, templates, types,
 };
 use crate::auth::{Role, User, require_role};
-use crate::error::{AppError, Result, forbidden, internal, invalid, not_found};
+use crate::error::{AppError, Result, internal, invalid, not_found};
 use crate::notifications::{self, Subject};
 use crate::{App, db};
 
@@ -34,6 +34,7 @@ const SUMMARY: &str = "
                    WHERE item_id = items.id AND category NOT IN ('done', 'cancelled')) AS is_blocked,
            (SELECT coalesce(sum(time_entries.hours), 0) FROM time_entries WHERE item_id = items.id) AS hours_spent,
            (SELECT group_concat(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids,
+           (SELECT group_concat(user_id) FROM item_helpers WHERE item_id = items.id) AS helper_ids,
            (SELECT count(*) FROM checklist_lines WHERE item_id = items.id) AS checks,
            (SELECT count(*) FROM checklist_lines WHERE item_id = items.id AND is_done) AS checks_done,
            (SELECT json_group_object(CAST(field_id AS TEXT), value) FROM field_values WHERE item_id = items.id)
@@ -110,12 +111,14 @@ pub fn record_quietly(
     Ok(db.last_insert_rowid())
 }
 
-/// Turns the text that SQLite gives us for labels ("1,2,3") and a project's own fields into proper lists.
+/// Turns the text that SQLite gives us for labels and helpers ("1,2,3") and a project's own fields into proper lists.
 fn read_lists(items: &mut [Value]) {
     for item in items {
-        let ids: Vec<i64> =
-            item["label_ids"].as_str().unwrap_or_default().split(',').filter_map(|id| id.parse().ok()).collect();
-        item["label_ids"] = json!(ids);
+        for list in ["label_ids", "helper_ids"] {
+            let ids: Vec<i64> =
+                item[list].as_str().unwrap_or_default().split(',').filter_map(|id| id.parse().ok()).collect();
+            item[list] = json!(ids);
+        }
         item["field_values"] = own_fields::read_values(&item["field_values"]);
     }
 }
@@ -189,12 +192,7 @@ pub fn full_item(db: &Connection, user: &User, id: i64) -> Result<Value> {
         "SELECT name FROM users WHERE id = (SELECT created_by FROM items WHERE id = ?)",
         [id],
     )?);
-    item["comments"] = json!(db::rows(
-        db,
-        "SELECT comments.id, user_id, name AS user_name, body, comments.created_at, edited_at
-         FROM live_comments AS comments JOIN users ON users.id = user_id WHERE item_id = ? ORDER BY comments.id",
-        [id],
-    )?);
+    item["comments"] = json!(comments::list(db, user, id)?);
     item["attachments"] = json!(attachments::list(db, Holder::Item(id))?);
     item["activity"] = json!(db::rows(
         db,
@@ -279,6 +277,9 @@ pub fn insert_imported(
     let id = insert_untold(db, user, project_id, title)?;
     if let Some(assignee) = fields.get("assignee_id").and_then(Value::as_i64) {
         notifications::follow_if_new(db, Subject::Item(id), assignee)?;
+    }
+    for helper in fields.get("helper_ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64) {
+        notifications::follow_if_new(db, Subject::Item(id), helper)?;
     }
     change_fields(db, user, id, fields, History::SkipAndTellNobody)?;
     Ok(id)
@@ -536,6 +537,10 @@ fn change(
             changed |= change_labels(db, user, id, project_id, given, history)?;
             continue;
         }
+        if field == "helper_ids" {
+            changed |= change_helpers(db, user, id, project_id, given, history)?;
+            continue;
+        }
         // Lines are added to a list here, and changed one by one in `checklists`.
         if checklists::LISTS.contains(&field.as_str()) {
             changed |= checklists::add_lines(db, user, id, field, given, history)?;
@@ -596,6 +601,11 @@ fn change(
         moves::check_needs(db, id, to)?;
     }
     if changed {
+        // Whoever it's assigned to doesn't need to be a helper as well.
+        db.execute(
+            "DELETE FROM item_helpers WHERE item_id = ?1 AND user_id = (SELECT assignee_id FROM items WHERE id = ?1)",
+            [id],
+        )?;
         check_dates_and_family(db, id)?;
         db.execute(&format!("UPDATE items SET updated_at = {} WHERE id = ?", db::NOW), [id])?;
     }
@@ -725,6 +735,53 @@ fn change_labels(
     Ok(changed)
 }
 
+/// Changes who is working on something besides its assignee.
+fn change_helpers(
+    db: &Connection,
+    user: &User,
+    id: i64,
+    project_id: i64,
+    given: &Value,
+    history: History,
+) -> Result<bool> {
+    let new: BTreeSet<i64> =
+        serde_json::from_value(given.clone()).map_err(|_| invalid("Helpers must be a list of numbers."))?;
+    let old: BTreeSet<i64> = db
+        .prepare_cached("SELECT user_id FROM item_helpers WHERE item_id = ?")?
+        .query_map([id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if new == old {
+        return Ok(false);
+    }
+    let names = || -> Result<Option<String>> {
+        Ok(db::value(
+            db,
+            "SELECT group_concat(name, ', ' ORDER BY name)
+             FROM item_helpers JOIN users ON users.id = user_id WHERE item_id = ?",
+            [id],
+        )?
+        .flatten())
+    };
+    let old_names = names()?;
+    db.execute("DELETE FROM item_helpers WHERE item_id = ?", [id])?;
+    for &helper in &new {
+        // Someone who has since become a viewer can stay, like an assignee.
+        if !old.contains(&helper) {
+            checked_value(db, project_id, "assignee_id", &json!(helper))?;
+        }
+        db.execute("INSERT INTO item_helpers (item_id, user_id) VALUES (?, ?)", [id, helper])?;
+    }
+    if history == History::Record {
+        record(db, id, user.id, "helpers", old_names.as_deref(), names()?.as_deref())?;
+    }
+    if history != History::SkipAndTellNobody {
+        for &helper in new.difference(&old) {
+            notifications::assigned(db, id, user.id, helper)?;
+        }
+    }
+    Ok(true)
+}
+
 fn to_sql(value: &Value) -> rusqlite::types::Value {
     match value {
         Value::Number(number) if number.is_i64() => number.as_i64().into(),
@@ -827,74 +884,4 @@ fn rank_before(db: &Connection, project_id: i64, moving: i64, before_id: Option<
     let before = before.unwrap_or(after - 2.0);
     let middle = before + (after - before) / 2.0;
     Ok((before < middle && middle < after).then_some(middle))
-}
-
-// Comments
-
-#[derive(Deserialize)]
-pub struct CommentText {
-    body: String,
-}
-
-pub async fn add_comment(
-    State(app): State<App>,
-    user: User,
-    Path(item_id): Path<i64>,
-    Json(comment): Json<CommentText>,
-) -> Result<Json<Value>> {
-    let body = required_text(&comment.body, "The comment", 20_000)?;
-    let mut db = app.db();
-    let tx = db.transaction()?;
-    require_role(&tx, &user, project_of_item(&tx, item_id)?, Role::Member)?;
-    tx.execute(
-        &format!("INSERT INTO comments (item_id, user_id, body, created_at) VALUES (?, ?, ?, {})", db::NOW),
-        params![item_id, user.id, body],
-    )?;
-    let id = tx.last_insert_rowid();
-    notifications::commented(&tx, Subject::Item(item_id), user.id, id, &body)?;
-    tx.commit()?;
-    Ok(Json(json!({ "id": id })))
-}
-
-/// Finds a comment and checks the person can still work in its project.
-fn comment_access(db: &Connection, user: &User, id: i64) -> Result<(i64, Role)> {
-    let (item_id, author): (i64, i64) = db
-        .query_row("SELECT item_id, user_id FROM live_comments WHERE id = ?", [id], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .optional()?
-        .ok_or_else(|| not_found("That comment"))?;
-    let role = require_role(db, user, project_of_item(db, item_id)?, Role::Member)?;
-    Ok((author, role))
-}
-
-pub async fn edit_comment(
-    State(app): State<App>,
-    user: User,
-    Path(id): Path<i64>,
-    Json(comment): Json<CommentText>,
-) -> Result<Json<Value>> {
-    let body = required_text(&comment.body, "The comment", 20_000)?;
-    let mut db = app.db();
-    let tx = db.transaction()?;
-    let (author, _) = comment_access(&tx, &user, id)?;
-    if author != user.id {
-        return Err(forbidden("You can only edit your own comments."));
-    }
-    let (item_id, before): (i64, String) =
-        tx.query_row("SELECT item_id, body FROM comments WHERE id = ?", [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    tx.execute(&format!("UPDATE comments SET body = ?, edited_at = {} WHERE id = ?", db::NOW), params![body, id])?;
-    notifications::mentioned(&tx, Subject::Item(item_id), user.id, Some(id), &before, &body)?;
-    tx.commit()?;
-    Ok(Json(json!({ "ok": true })))
-}
-
-pub async fn delete_comment(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let db = app.db();
-    let (author, role) = comment_access(&db, &user, id)?;
-    if author != user.id && role < Role::Admin {
-        return Err(forbidden("Only the person who wrote a comment, or a project admin, can delete it."));
-    }
-    bin::put(&db, &user, Kind::Comment, id)?;
-    Ok(Json(json!({ "ok": true })))
 }

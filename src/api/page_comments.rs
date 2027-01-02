@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::bin::{self, Kind};
 use super::pages::project_of_page;
-use super::required_text;
+use super::{comments, required_text};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, forbidden, invalid, not_found};
 use crate::notifications::{self, Subject};
@@ -17,15 +17,17 @@ use crate::{App, db};
 const MOST_QUOTED: usize = 1_000;
 
 /// A page's comments and replies, oldest first.
-pub fn list(db: &Connection, page_id: i64) -> Result<Vec<Value>> {
-    Ok(db::rows(
+pub fn list(db: &Connection, user: &User, page_id: i64) -> Result<Vec<Value>> {
+    let mut comments = db::rows(
         db,
         "SELECT comments.id, parent_id, user_id, name AS user_name, body, quote, place, is_resolved,
                 comments.created_at, edited_at
          FROM live_page_comments AS comments JOIN users ON users.id = user_id
          WHERE page_id = ? ORDER BY comments.id",
         [page_id],
-    )?)
+    )?;
+    comments::add_reactions(db, user, "page_comment_id", &mut comments)?;
+    Ok(comments)
 }
 
 #[derive(Deserialize)]
@@ -95,6 +97,11 @@ fn find(db: &Connection, user: &User, id: i64) -> Result<Found> {
         .ok_or_else(|| not_found("That comment"))?;
     let role = require_role(db, user, project_of_page(db, page_id)?, Role::Member)?;
     Ok(Found { page_id, author, body, is_reply, role })
+}
+
+/// Checks that someone can work with a comment.
+pub fn check_access(db: &Connection, user: &User, id: i64) -> Result<()> {
+    find(db, user, id).map(|_| ())
 }
 
 #[derive(Deserialize)]

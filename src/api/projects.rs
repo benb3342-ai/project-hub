@@ -337,6 +337,12 @@ pub async fn remove_member(
          AND state_id IN (SELECT id FROM states WHERE category NOT IN ('done', 'cancelled'))",
         [user_id, project_id],
     )?;
+    tx.execute(
+        "DELETE FROM item_helpers WHERE user_id = ? AND item_id IN
+             (SELECT items.id FROM items JOIN states ON states.id = state_id
+              WHERE items.project_id = ? AND category NOT IN ('done', 'cancelled'))",
+        [user_id, project_id],
+    )?;
     require_an_admin(&tx, project_id)?;
     tx.commit()?;
     done()

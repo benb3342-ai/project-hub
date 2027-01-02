@@ -45,7 +45,8 @@ pub async fn get(State(app): State<App>, user: User, Query(week): Query<Week>) -
                  items.id IN (SELECT item_id FROM mine WHERE day >= ?3)
                  OR ((?2 OR role <> 'viewer') AND archived_at IS NULL AND (
                      (items.id IN (SELECT item_id FROM mine) AND category NOT IN ('done', 'cancelled'))
-                     OR (assignee_id = ?1 AND category = 'in_progress' AND type NOT IN ('epic', 'feature')))))
+                     OR ((assignee_id = ?1 OR items.id IN (SELECT item_id FROM item_helpers WHERE user_id = ?1))
+                         AND category = 'in_progress' AND type NOT IN ('epic', 'feature')))))
              ORDER BY projects.name COLLATE NOCASE, projects.id, number"
         ),
         params![user.id, user.is_admin, first, last, week_before],

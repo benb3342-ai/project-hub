@@ -259,6 +259,18 @@ impl Mover<'_> {
             "INSERT INTO old_numbers (project_id, number, item_id) VALUES (?, ?, ?)",
             [self.from, before.number, id],
         )?;
+        let left_behind: Vec<String> = db
+            .prepare_cached(
+                "DELETE FROM item_helpers WHERE item_id = ?1 AND user_id NOT IN
+                     (SELECT user_id FROM memberships WHERE project_id = ?2 AND role <> 'viewer')
+                 RETURNING (SELECT name FROM users WHERE id = user_id)",
+            )?
+            .query_map([id, to], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for name in left_behind {
+            self.note(id, "helpers", Some(&name), None)?;
+            self.say(format!("{name} is no longer helping, as they can't change work in {}.", self.to_name));
+        }
         self.match_labels(id)?;
         self.match_fields(id)?;
         // Last, so that it is at the top of the history.

@@ -7,11 +7,12 @@ import { Tick, useChosen } from "./choosing";
 import { asksFor, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
 import { ImportButton } from "./import";
+import { People } from "./helpers";
 import { ItemIcon, useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
 import { CompleteSprint, STATUS_NAMES, SprintForm, sprintDates, sprintName } from "./sprints";
 import { StartSelect } from "./templates";
-import { Avatar, PriorityIcon } from "./ui";
+import { PriorityIcon } from "./ui";
 
 type Choosing = Pick<ReturnType<typeof useChosen>, "chosen" | "choose">;
 
@@ -166,8 +167,7 @@ function Section(props: Choosing & {
 }
 
 function Row({ item }: { item: Item }) {
-  const { project, items, stateOf, canEdit } = useProject();
-  const assignee = project.members.find((member) => member.id === item.assignee_id);
+  const { items, stateOf, canEdit } = useProject();
   const parent = items.find((other) => other.id === item.parent_id);
   return (
     <Link className="row" href={withItem(item.key)} draggable={false} aria-describedby={canEdit ? "how-to-move" : undefined}>
@@ -179,7 +179,7 @@ function Row({ item }: { item: Item }) {
       <PriorityIcon priority={item.priority} />
       <span className="tag">{stateOf(item)?.name}</span>
       {item.points !== null && <span className="points" title={`${item.points} points`}>{item.points}</span>}
-      {assignee && <Avatar name={assignee.name} />}
+      <People item={item} />
     </Link>
   );
 }

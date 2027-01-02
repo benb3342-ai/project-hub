@@ -17,6 +17,8 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Table:** see work as a spreadsheet, choose and sort the columns, and edit in place. Tick several items here or in the backlog to change them together.
 - **Boards:** Kanban columns you can rename and reorder, grouped by person or epic. Type a title at the bottom of a column to add work there, and set limits to see when a column holds too much. Fold away columns and rows you aren't working on.
 - **Rules:** let Project Hub do the small jobs, such as finishing a story once everything inside it is done, or giving new bugs to one person. Choose which columns work can come from, who can move it, and what must be filled in first.
+- **Shared work:** give a work item helpers as well as an assignee, for pair work or a job that takes two. It shows up for each of them.
+- **Comments:** reply to one comment without losing the thread, or answer with a reaction.
 - **Cards:** choose what they show, or make them compact for a busy board. Blocked, overdue and urgent cards stand out in colours you choose, and each card says how long it has been in its column. Give a column a definition of done to remind people what must be true before work moves on.
 - **Dashboard:** put the charts and lists that matter on one page for the whole project, such as key numbers, overdue work, a saved view, milestones or the running sprint's burndown.
 - **Overview:** each project has a front page with its progress, key dates, people and useful links.
@@ -153,6 +155,7 @@ node tests/browser/access.mjs target/release/project-hub
 node tests/browser/company.mjs target/release/project-hub
 node tests/browser/keyboard.mjs target/release/project-hub
 node tests/browser/phone.mjs target/release/project-hub
+node tests/browser/pairing.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

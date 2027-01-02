@@ -245,16 +245,19 @@ pub fn tell_about_due_dates(db: &Connection) -> Result<()> {
         "DELETE FROM notifications WHERE kind = 'due' AND NOT is_read AND NOT EXISTS (
              SELECT 1 FROM live_items AS items JOIN states ON states.id = state_id
              WHERE items.id = item_id AND items.due_date = notifications.due_date
-               AND assignee_id = user_id AND category NOT IN ('done', 'cancelled')
+               AND (assignee_id = user_id OR user_id IN (SELECT user_id FROM item_helpers WHERE item_id = items.id))
+               AND category NOT IN ('done', 'cancelled')
                AND items.project_id NOT IN (SELECT id FROM projects WHERE archived_at IS NOT NULL))",
         [],
     )?;
     db.execute(
         &format!(
             "INSERT OR IGNORE INTO notifications (user_id, kind, item_id, due_date, created_at)
-             SELECT assignee_id, 'due', items.id, due_date, {}
+             SELECT people.user_id, 'due', items.id, due_date, {}
              FROM live_items AS items JOIN states ON states.id = state_id
-             WHERE assignee_id IS NOT NULL AND category NOT IN ('done', 'cancelled')
+             JOIN (SELECT id AS item_id, assignee_id AS user_id FROM items WHERE assignee_id IS NOT NULL
+                   UNION SELECT item_id, user_id FROM item_helpers) AS people ON people.item_id = items.id
+             WHERE category NOT IN ('done', 'cancelled')
                AND due_date BETWEEN date('now') AND date('now', ? || ' days')
                AND items.project_id NOT IN (SELECT id FROM projects WHERE archived_at IS NOT NULL)",
             db::NOW

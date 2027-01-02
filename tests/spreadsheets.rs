@@ -35,6 +35,7 @@ async fn work_exported_from_one_project_imports_into_another() {
     let ada = server.set_up().await;
     let first = ada.project("WEB").await;
     let grace = ada.add_person("Grace", &first, "member").await;
+    let helper = ada.get("/me").await["id"].clone();
     ada.add_person("Vera", &first, "viewer").await;
     let label = ada
         .call("POST", &format!("/projects/{}/labels", first["id"]), json!({ "name": "A, B", "colour": "#2f6fc4" }))
@@ -48,7 +49,7 @@ async fn work_exported_from_one_project_imports_into_another() {
     let full = json!({
         "title": "Fit \"both\" racks, then é", "type": "bug", "description": "- one\n- two", "priority": "urgent",
         "points": 2.5, "hours": 7, "start_date": "2027-03-01", "due_date": "2027-03-04", "parent_id": epic["id"],
-        "assignee_id": grace, "sprint_id": sprint["id"], "state_id": states[2]["id"], "label_ids": [label["id"], other["id"]],
+        "assignee_id": grace, "helper_ids": [helper], "sprint_id": sprint["id"], "state_id": states[2]["id"], "label_ids": [label["id"], other["id"]],
     });
     let bug = ada.item(&first, full).await;
     let spent = json!({ "day": "2027-03-02", "hours": 1.5, "note": "+ travel" });
@@ -60,11 +61,9 @@ async fn work_exported_from_one_project_imports_into_another() {
     let chosen = json!({ "item_ids": [bug["id"], epic["id"], 999] });
     let text = file(&vera, &server, "POST", &path, chosen.clone()).await;
     assert!(text.starts_with("\u{feff}Number,Type,Title,"), "{text}");
-    assert!(
-        text.contains(
-            "WEB-2,Bug,\"Fit \"\"both\"\" racks, then é\",\"'- one\n- two\",In progress,Grace,Urgent,Sprint 1,"
-        )
-    );
+    assert!(text.contains(
+        "WEB-2,Bug,\"Fit \"\"both\"\" racks, then é\",\"'- one\n- two\",In progress,Grace,Ada,Urgent,Sprint 1,"
+    ));
     assert!(text.find("WEB-2,").unwrap() < text.find("WEB-1,Epic,'=Server room").unwrap());
     let time = file(&vera, &server, "POST", &format!("/projects/{}/time/export", first["id"]), chosen).await;
     assert!(time.contains("2027-03-02,Ada,1.5,'+ travel,WEB-2,"), "{time}");
@@ -86,6 +85,12 @@ async fn work_exported_from_one_project_imports_into_another() {
     assert_eq!((&item["state_id"], &item["assignee_id"]), (&project["states"][2]["id"], &json!(null)));
     assert_eq!((&project["labels"][0]["name"], &project["labels"][1]["name"]), (&json!("A, B"), &json!("Power")));
     assert_eq!(item["label_ids"].as_array().unwrap().len(), 2);
+    assert_eq!(item["helper_ids"], json!([helper]));
+
+    // Helpers the project doesn't have are left out, and the preview says so.
+    let more = "Title,Helpers\nLift the rack,Ada; Grace";
+    let preview = import(&ada, &second, json!({ "text": more })).await;
+    assert_eq!(problems(&preview), ["2: Grace can't be given work in this project, so they aren't a helper."]);
 
     // Importing again into the first project warns that these would be copies.
     let again = ada

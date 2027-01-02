@@ -110,6 +110,9 @@ fn copy_item(db: &Connection, user: &User, project_id: i64, original: i64, paren
     let copy = db.last_insert_rowid();
     for sql in [
         "INSERT INTO item_labels (item_id, label_id) SELECT ?2, label_id FROM item_labels WHERE item_id = ?1",
+        "INSERT INTO item_helpers (item_id, user_id) SELECT ?2, item_helpers.user_id FROM item_helpers
+         JOIN items ON items.id = ?2 JOIN memberships USING (project_id, user_id)
+         WHERE item_id = ?1 AND role <> 'viewer'",
         "INSERT INTO field_values (item_id, field_id, value)
          SELECT ?2, field_id, value FROM field_values WHERE item_id = ?1",
         "INSERT INTO checklist_lines (item_id, list, text, position)
@@ -123,6 +126,13 @@ fn copy_item(db: &Connection, user: &User, project_id: i64, original: i64, paren
         db::value::<Option<i64>>(db, "SELECT assignee_id FROM items WHERE id = ?", [copy])?.flatten()
     {
         notifications::assigned(db, copy, user.id, assignee)?;
+    }
+    let helpers: Vec<i64> = db
+        .prepare_cached("SELECT user_id FROM item_helpers WHERE item_id = ?")?
+        .query_map([copy], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for helper in helpers {
+        notifications::assigned(db, copy, user.id, helper)?;
     }
     Ok(copy)
 }

@@ -111,7 +111,7 @@ pub async fn get(State(app): State<App>, user: User, Path(id): Path<i64>) -> Res
         [id],
     )?);
     page["attachments"] = json!(attachments::list(&db, Holder::Page(id))?);
-    page["comments"] = json!(page_comments::list(&db, id)?);
+    page["comments"] = json!(page_comments::list(&db, &user, id)?);
     page["draft"] = json!(page_drafts::of(&db, id, &user)?);
     page["followers"] = json!(notifications::followers(&db, Subject::Page(id))?);
     page["is_unread"] = json!(has_unread(&db, &user, Subject::Page(id))?);

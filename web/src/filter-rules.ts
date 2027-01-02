@@ -309,7 +309,8 @@ export function itemFilter(filters: Filters, { project, items, account }: Surrou
       case "team":
         return String(item.team_id) === value;
       case "assignee":
-        return idOrNone(item.assignee_id) === (value === "me" ? String(account.id) : value);
+        if (value === "none") return item.assignee_id === null && item.helper_ids.length === 0;
+        return [item.assignee_id, ...item.helper_ids].includes(value === "me" ? account.id : Number(value));
       case "label":
         return value === "none" ? item.label_ids.length === 0 : item.label_ids.includes(Number(value));
       case "sprint":
