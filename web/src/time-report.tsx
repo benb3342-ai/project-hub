@@ -5,7 +5,7 @@ import { type Named, type ProjectSummary, api, messageOf } from "./api";
 import { MONTH, addDays, dayNumber, weekday } from "./days";
 import { Field, Problem, formatDate, formatShortDate, today } from "./ui";
 
-const GROUPS = { person: "Person", project: "Project", skill: "Skill needed", item: "Work item", day: "Day", week: "Week", month: "Month" };
+const GROUPS = { person: "Person", project: "Project", skill: "Skill needed", item: "Work item", kind: "Kind of time", day: "Day", week: "Week", month: "Month" };
 type Group = keyof typeof GROUPS;
 
 interface Report {
@@ -20,6 +20,8 @@ interface Question {
   columns: Group | "";
   project_id: string;
   user_id: string;
+  /** "true" to leave out time that nobody has approved. */
+  is_approved: string;
 }
 
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
@@ -54,7 +56,7 @@ function nameOf(name: string, group: Group, isShort = false): string {
 export function TimeReport({ projects }: { projects: ProjectSummary[] }) {
   const [question, setQuestion] = useState<Question>(() => {
     const [from, to] = PERIODS["This month"]!();
-    return { from, to, rows: "person", columns: "week", project_id: "", user_id: "" };
+    return { from, to, rows: "person", columns: "week", project_id: "", user_id: "", is_approved: "" };
   });
   const [answer, setAnswer] = useState<{ question: Question; report: Report } | null>(null);
   const [people, setPeople] = useState<Named[]>([]);
@@ -138,6 +140,12 @@ export function TimeReport({ projects }: { projects: ProjectSummary[] }) {
           <select value={question.user_id} onChange={(event) => change({ user_id: event.target.value })}>
             <option value="">Everyone</option>
             {named(people)}
+          </select>
+        </Field>
+        <Field label="Approval">
+          <select value={question.is_approved} onChange={(event) => change({ is_approved: event.target.value })}>
+            <option value="">All time</option>
+            <option value="true">Only approved time</option>
           </select>
         </Field>
       </div>

@@ -2,14 +2,16 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use rusqlite::params;
+use rusqlite::{Connection, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::required_text;
 use crate::audit::{self, Kind};
 use crate::auth::User;
+use crate::calendar::parse_date;
 use crate::error::{Result, conflict, invalid, not_found};
+use crate::rates::{self, Rates};
 use crate::{App, db};
 
 const CURRENCIES: [&str; 9] = ["GBP", "EUR", "USD", "AUD", "CAD", "NZD", "CHF", "SEK", "ZAR"];
@@ -41,40 +43,77 @@ pub async fn update_settings(State(app): State<App>, user: User, Json(new): Json
 
 /// Rates are in hundredths, such as pence. Leave one empty if the skill has no such rate.
 #[derive(Deserialize)]
-pub struct SkillFields {
-    name: String,
+pub struct RateFields {
     hourly_rate: Option<i64>,
     day_rate: Option<i64>,
+    /// For an hour of overtime. Leave it empty if overtime costs the same as any other hour.
+    overtime_rate: Option<i64>,
 }
 
-impl SkillFields {
-    fn checked(self) -> Result<SkillFields> {
-        if [self.hourly_rate, self.day_rate].into_iter().flatten().any(|rate| !(0..=100_000_000).contains(&rate)) {
+impl RateFields {
+    fn check(&self) -> Result<()> {
+        let rates = [self.hourly_rate, self.day_rate, self.overtime_rate];
+        if rates.into_iter().flatten().any(|rate| !(0..=100_000_000).contains(&rate)) {
             return Err(invalid("Rates must be 0 or more."));
         }
-        Ok(SkillFields { name: required_text(&self.name, "The skill name", 100)?, ..self })
+        Ok(())
+    }
+
+    /// Saves what a skill costs from a day on. An empty day is from the beginning.
+    fn save(&self, db: &Connection, skill_id: i64, starts_on: &str) -> Result<()> {
+        db.execute(
+            "INSERT OR REPLACE INTO skill_rates (skill_id, starts_on, hourly_rate, day_rate, overtime_rate)
+             VALUES (?, ?, ?, ?, ?)",
+            params![skill_id, starts_on, self.hourly_rate, self.day_rate, self.overtime_rate],
+        )?;
+        Ok(())
     }
 }
 
-/// Everyone can choose a skill, but only administrators see the rates here.
+#[derive(Deserialize)]
+pub struct SkillFields {
+    name: String,
+    #[serde(flatten)]
+    rates: RateFields,
+}
+
+/// Everyone can choose a skill, but only administrators see the rates here: today's, and every one with its first day.
 pub async fn list_skills(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
-    let columns = if user.is_admin { "id, name, hourly_rate, day_rate" } else { "id, name" };
-    Ok(Json(db::rows(&app.read(), &format!("SELECT {columns} FROM skills ORDER BY name COLLATE NOCASE"), [])?))
+    let db = app.read();
+    let mut skills = db::rows(&db, "SELECT id, name FROM skills ORDER BY name COLLATE NOCASE", [])?;
+    if user.is_admin {
+        let today = rates::today();
+        for skill in &mut skills {
+            let every = db::rows(
+                &db,
+                "SELECT starts_on, hourly_rate, day_rate, overtime_rate FROM skill_rates WHERE skill_id = ? ORDER BY starts_on",
+                [skill["id"].as_i64()],
+            )?;
+            let now = every.iter().rev().find(|rate| rate["starts_on"].as_str() <= Some(&today));
+            for name in ["hourly_rate", "day_rate", "overtime_rate"] {
+                skill[name] = json!(now.map(|rate| &rate[name]));
+            }
+            skill["rates"] = json!(every);
+        }
+    }
+    Ok(Json(skills))
 }
 
 pub async fn create_skill(State(app): State<App>, user: User, Json(new): Json<SkillFields>) -> Result<Json<Value>> {
     user.require_admin()?;
-    let new = new.checked()?;
-    let db = app.db();
-    db.execute(
-        "INSERT INTO skills (name, hourly_rate, day_rate) VALUES (?, ?, ?)",
-        params![new.name, new.hourly_rate, new.day_rate],
-    )?;
-    let id = db.last_insert_rowid();
-    audit::note(&db, user.id, Kind::Settings, format!("added the skill {}", new.name))?;
+    let name = required_text(&new.name, "The skill name", 100)?;
+    new.rates.check()?;
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    tx.execute("INSERT INTO skills (name) VALUES (?)", [&name])?;
+    let id = tx.last_insert_rowid();
+    new.rates.save(&tx, id, "")?;
+    audit::note(&tx, user.id, Kind::Settings, format!("added the skill {name}"))?;
+    tx.commit()?;
     Ok(Json(json!({ "id": id })))
 }
 
+/// Changes a skill's name, and corrects the rates it has today.
 pub async fn update_skill(
     State(app): State<App>,
     user: User,
@@ -82,16 +121,59 @@ pub async fn update_skill(
     Json(skill): Json<SkillFields>,
 ) -> Result<Json<Value>> {
     user.require_admin()?;
-    let skill = skill.checked()?;
-    let db = app.db();
-    let changed = db.execute(
-        "UPDATE skills SET name = ?, hourly_rate = ?, day_rate = ? WHERE id = ?",
-        params![skill.name, skill.hourly_rate, skill.day_rate, id],
-    )?;
-    if changed == 0 {
+    let name = required_text(&skill.name, "The skill name", 100)?;
+    skill.rates.check()?;
+    let mut db = app.db();
+    let tx = db.transaction()?;
+    if tx.execute("UPDATE skills SET name = ? WHERE id = ?", params![name, id])? == 0 {
         return Err(not_found("That skill"));
     }
-    audit::note(&db, user.id, Kind::Settings, format!("changed the skill {} or its rates", skill.name))?;
+    let started = Rates::load(&tx)?.on(id, &rates::today()).map(|(day, _)| day.to_owned());
+    skill.rates.save(&tx, id, &started.unwrap_or_default())?;
+    audit::note(&tx, user.id, Kind::Settings, format!("changed the skill {name} or its rates"))?;
+    tx.commit()?;
+    done()
+}
+
+fn name_of_skill(db: &Connection, id: i64) -> Result<String> {
+    db::value(db, "SELECT name FROM skills WHERE id = ?", [id])?.ok_or_else(|| not_found("That skill"))
+}
+
+fn rate_day(day: &str) -> Result<&str> {
+    parse_date(day).map(|_| day).ok_or_else(|| invalid("Choose the day the new rates start."))
+}
+
+/// Gives a skill new rates from a certain day, or corrects the ones that start then.
+pub async fn set_rates(
+    State(app): State<App>,
+    user: User,
+    Path((id, day)): Path<(i64, String)>,
+    Json(new): Json<RateFields>,
+) -> Result<Json<Value>> {
+    user.require_admin()?;
+    let day = rate_day(&day)?;
+    new.check()?;
+    let db = app.db();
+    let name = name_of_skill(&db, id)?;
+    new.save(&db, id, day)?;
+    audit::note(&db, user.id, Kind::Settings, format!("set the rates for {name} from {day}"))?;
+    done()
+}
+
+/// Takes away the rates that start on a day, so the ones before carry on.
+pub async fn delete_rates(
+    State(app): State<App>,
+    user: User,
+    Path((id, day)): Path<(i64, String)>,
+) -> Result<Json<Value>> {
+    user.require_admin()?;
+    let day = rate_day(&day)?;
+    let db = app.db();
+    let name = name_of_skill(&db, id)?;
+    if db.execute("DELETE FROM skill_rates WHERE skill_id = ? AND starts_on = ?", params![id, day])? == 0 {
+        return Err(not_found("A rate that starts that day"));
+    }
+    audit::note(&db, user.id, Kind::Settings, format!("removed the rates for {name} from {day}"))?;
     done()
 }
 

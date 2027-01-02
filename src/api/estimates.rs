@@ -14,9 +14,10 @@ use super::bin::{self, Kind};
 use super::estimate_costs::costs;
 use super::estimate_versions;
 use super::timeline::working_week;
-use super::{amount, items, required_text};
+use super::{amount, items, optional_date, required_text};
 use crate::auth::{Role, User, require_role};
 use crate::error::{Result, conflict, forbidden, invalid, not_found};
+use crate::rates::{self, Rate, Rates};
 use crate::{App, db};
 
 /// The highest percentage that someone can add for contingency or margin.
@@ -66,6 +67,14 @@ pub struct EstimateFields {
     /// Percentages to add to the cost. Leave either out to keep what it was.
     contingency: Option<f64>,
     margin: Option<f64>,
+    /// The day whose rates to use, or null for whenever each task is added. Leave out to keep what it was.
+    #[serde(default, deserialize_with = "given")]
+    rates_on: Option<Value>,
+}
+
+/// Tells null apart from something that was left out.
+fn given<'de, D: serde::Deserializer<'de>>(value: D) -> std::result::Result<Option<Value>, D::Error> {
+    Value::deserialize(value).map(Some)
 }
 
 pub async fn create(
@@ -108,7 +117,7 @@ fn lines(db: &Connection, id: i64, average_day: f64) -> Result<Vec<Value>> {
     let mut lines = db::rows(
         db,
         "SELECT estimate_lines.id, phase, task, basis, quantity, hours_each, best_hours, worst_hours, estimate_lines.skill_id,
-                skills.name AS skill_name, rate_type, rate, items.id AS item_id, key || '-' || number AS item_key,
+                skills.name AS skill_name, iif(is_overtime, 'overtime', rate_type) AS rate_type, rate, items.id AS item_id, key || '-' || number AS item_key,
                 quantity * hours_each AS hours,
                 (SELECT sum(hours) FROM time_entries WHERE time_entries.item_id = items.id) AS hours_spent
          FROM estimate_lines
@@ -144,7 +153,7 @@ pub fn whole(db: &Connection, project_id: i64, id: i64) -> Result<Value> {
     let average_day = working_week(db, project_id)?.average_day();
     let mut estimate = db::row(
         db,
-        "SELECT estimates.id, estimates.name, assumptions, contingency, margin, approved_at,
+        "SELECT estimates.id, estimates.name, assumptions, contingency, margin, rates_on, approved_at,
                 users.name AS approved_by_name
          FROM estimates LEFT JOIN users ON users.id = approved_by WHERE estimates.id = ?",
         [id],
@@ -226,12 +235,21 @@ pub async fn update(
     if [fields.contingency, fields.margin].into_iter().flatten().any(|given| !(0.0..=MOST_EXTRA).contains(&given)) {
         return Err(invalid(format!("Contingency and margin must be from 0 to {MOST_EXTRA}%.")));
     }
+    let rates_on = fields.rates_on.as_ref().map(optional_date).transpose()?;
     let db = app.db();
     open_draft(&db, &user, id)?;
     db.execute(
         "UPDATE estimates SET name = ?, assumptions = ?, contingency = coalesce(?, contingency),
-                margin = coalesce(?, margin) WHERE id = ?",
-        params![name, fields.assumptions.trim(), fields.contingency, fields.margin, id],
+                margin = coalesce(?, margin), rates_on = iif(?, ?, rates_on) WHERE id = ?",
+        params![
+            name,
+            fields.assumptions.trim(),
+            fields.contingency,
+            fields.margin,
+            rates_on.is_some(),
+            rates_on.flatten(),
+            id
+        ],
     )?;
     done()
 }
@@ -259,7 +277,7 @@ pub struct LineFields {
     best_hours: Option<f64>,
     worst_hours: Option<f64>,
     skill_id: Option<i64>,
-    /// "hour" or "day". Leave out to use whichever rate the skill has.
+    /// "hour", "day" or "overtime". Leave out to use whichever rate the skill has.
     rate_type: Option<String>,
 }
 
@@ -276,22 +294,28 @@ struct CheckedLine {
     rate: Option<i64>,
 }
 
-fn check_line(db: &Connection, line: LineFields) -> Result<CheckedLine> {
-    let (hourly, daily): (Option<i64>, Option<i64>) = match line.skill_id {
-        None => (None, None),
-        Some(id) => db
-            .query_row("SELECT hourly_rate, day_rate FROM skills WHERE id = ?", [id], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .optional()?
-            .ok_or_else(|| invalid("That skill doesn't exist any more."))?,
+impl CheckedLine {
+    /// The table keeps overtime as an hourly rate, and says apart that it is overtime.
+    fn stored_kind(&self) -> &'static str {
+        if self.rate_type == "day" { "day" } else { "hour" }
+    }
+}
+
+/// `day` is the day whose rates to use.
+fn check_line(db: &Connection, line: LineFields, day: &str) -> Result<CheckedLine> {
+    let rate = match line.skill_id {
+        None => Rate::default(),
+        Some(id) => {
+            let found = Rates::load(db)?.on(id, day).map(|(_, rate)| rate);
+            found.ok_or_else(|| invalid("That skill doesn't exist any more."))?
+        }
     };
     let rate_type = match line.rate_type.as_deref() {
         Some("day") => "day",
         Some("hour") => "hour",
-        None if hourly.is_none() && daily.is_some() => "day",
-        None => "hour",
-        Some(_) => return Err(invalid("Choose an hourly rate or a day rate.")),
+        Some("overtime") => "overtime",
+        None => rate.usual_kind(),
+        Some(_) => return Err(invalid("Choose an hourly rate, a day rate or the overtime rate.")),
     };
     if line.phase.chars().count() > 100 || line.basis.chars().count() > 5_000 {
         return Err(invalid("The phase or the reasoning is too long."));
@@ -312,7 +336,7 @@ fn check_line(db: &Connection, line: LineFields) -> Result<CheckedLine> {
         worst_hours,
         skill_id: line.skill_id,
         rate_type,
-        rate: if rate_type == "day" { daily } else { hourly },
+        rate: rate.of(rate_type),
     })
 }
 
@@ -324,11 +348,11 @@ pub async fn add_line(
 ) -> Result<Json<Value>> {
     let db = app.db();
     open_draft(&db, &user, id)?;
-    let line = check_line(&db, line)?;
+    let line = check_line(&db, line, &rates::day_for_estimate(&db, id)?)?;
     db.execute(
         "INSERT INTO estimate_lines (id, estimate_id, phase, task, basis, quantity, hours_each, best_hours, worst_hours,
-                                     skill_id, rate_type, rate)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                     skill_id, rate_type, rate, is_overtime)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params![
             estimate_versions::unused_id(&db, id, "lines")?,
             id,
@@ -340,8 +364,9 @@ pub async fn add_line(
             line.best_hours,
             line.worst_hours,
             line.skill_id,
-            line.rate_type,
-            line.rate
+            line.stored_kind(),
+            line.rate,
+            line.rate_type == "overtime"
         ],
     )?;
     Ok(Json(json!({ "id": db.last_insert_rowid() })))
@@ -358,13 +383,14 @@ pub async fn update_line(
     Json(line): Json<LineFields>,
 ) -> Result<Json<Value>> {
     let db = app.db();
-    open_draft(&db, &user, estimate_of_line(&db, id)?)?;
-    let line = check_line(&db, line)?;
+    let estimate_id = estimate_of_line(&db, id)?;
+    open_draft(&db, &user, estimate_id)?;
+    let line = check_line(&db, line, &rates::day_for_estimate(&db, estimate_id)?)?;
     // Editing the words or hours keeps the rate already agreed; choosing another skill or type looks it up again.
     db.execute(
         "UPDATE estimate_lines SET phase = ?1, task = ?2, basis = ?3, quantity = ?4, hours_each = ?5,
-                rate = CASE WHEN skill_id IS ?6 AND rate_type = ?7 THEN rate ELSE ?8 END,
-                skill_id = ?6, rate_type = ?7, best_hours = ?10, worst_hours = ?11
+                rate = CASE WHEN skill_id IS ?6 AND rate_type = ?7 AND is_overtime = ?12 THEN rate ELSE ?8 END,
+                skill_id = ?6, rate_type = ?7, is_overtime = ?12, best_hours = ?10, worst_hours = ?11
          WHERE id = ?9",
         params![
             line.phase,
@@ -373,11 +399,12 @@ pub async fn update_line(
             line.quantity,
             line.hours_each,
             line.skill_id,
-            line.rate_type,
+            line.stored_kind(),
             line.rate,
             id,
             line.best_hours,
-            line.worst_hours
+            line.worst_hours,
+            line.rate_type == "overtime"
         ],
     )?;
     done()
@@ -390,16 +417,21 @@ pub async fn delete_line(State(app): State<App>, user: User, Path(id): Path<i64>
     done()
 }
 
-/// Brings a draft up to date with the current rates.
+/// Brings a draft up to date with the rates on its day, or today's.
 pub async fn refresh_rates(State(app): State<App>, user: User, Path(id): Path<i64>) -> Result<Json<Value>> {
     let db = app.db();
     open_draft(&db, &user, id)?;
-    db.execute(
-        "UPDATE estimate_lines SET rate =
-             (SELECT CASE rate_type WHEN 'day' THEN day_rate ELSE hourly_rate END FROM skills WHERE skills.id = skill_id)
-         WHERE estimate_id = ?",
+    let (every, day) = (Rates::load(&db)?, rates::day_for_estimate(&db, id)?);
+    let lines = db::rows(
+        &db,
+        "SELECT id, skill_id, iif(is_overtime, 'overtime', rate_type) AS kind FROM estimate_lines WHERE estimate_id = ?",
         [id],
     )?;
+    for line in lines {
+        let rate = line["skill_id"].as_i64().and_then(|skill| every.on(skill, &day)).map(|(_, rate)| rate);
+        let rate = rate.and_then(|rate| rate.of(line["kind"].as_str().unwrap_or_default()));
+        db.execute("UPDATE estimate_lines SET rate = ? WHERE id = ?", params![rate, line["id"].as_i64()])?;
+    }
     done()
 }
 
@@ -548,6 +580,7 @@ impl LibraryTask {
                 skill_id: self.skill_id,
                 rate_type: None,
             },
+            &rates::today(),
         )
     }
 }

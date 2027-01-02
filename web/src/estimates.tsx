@@ -5,6 +5,7 @@ import { type Named, api, messageOf } from "./api";
 import { BudgetView } from "./budget";
 import { EstimateChanges } from "./estimate-changes";
 import { AddingUp, type Cost, OtherCosts } from "./estimate-costs";
+import { EarnedValueView } from "./earned-value";
 import { EstimateDocument } from "./estimate-document";
 import { useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
@@ -14,6 +15,11 @@ interface Summary extends Named {
   approved_at: string | null;
   hours: number;
 }
+
+export type RateKind = "hour" | "day" | "overtime";
+
+/** What a rate is for, to follow the amount. */
+export const perUnit = (kind: RateKind) => ({ hour: "an hour", day: "a day", overtime: "an hour of overtime" })[kind];
 
 export interface Line {
   id: number;
@@ -28,7 +34,7 @@ export interface Line {
   hours: number;
   skill_id: number | null;
   skill_name: string | null;
-  rate_type: "hour" | "day";
+  rate_type: RateKind;
   rate: number | null;
   cost: number | null;
   item_id: number | null;
@@ -46,6 +52,8 @@ export interface Estimate extends Named {
   assumptions: string;
   approved_at: string | null;
   approved_by_name: string | null;
+  /** The day whose rates it uses. Empty for the day each task was added. */
+  rates_on: string | null;
   lines: Line[];
   costs: Cost[];
   /** Percentages, and what they come to. Margin is added after contingency. */
@@ -99,6 +107,7 @@ export function Estimates({ selected, screen }: { selected: string; screen: stri
 
   if (selected && screen === "versions") return <EstimateChanges key={selected} id={Number(selected)} />;
   if (selected && screen === "budget") return <BudgetView key={selected} id={Number(selected)} />;
+  if (selected && screen === "earned-value") return <EarnedValueView key={selected} id={Number(selected)} />;
   if (selected && screen === "print") return <EstimateDocument key={selected} id={Number(selected)} />;
   if (selected) return <EstimateView key={selected} id={Number(selected)} />;
   if (!estimates) return <Problem message={problem} />;
@@ -209,7 +218,7 @@ function EstimateView({ id }: { id: number }) {
         )}
         {isDraft && <button onClick={() => setDialog("details")}>Edit details</button>}
         {isDraft && estimate.lines.length > 0 && (
-          <button onClick={() => attempt(() => api("POST", `/estimates/${id}/refresh-rates`))}>Use current rates</button>
+          <button onClick={() => attempt(() => api("POST", `/estimates/${id}/refresh-rates`))}>{estimate.rates_on ? `Use rates from ${formatDate(estimate.rates_on)}` : "Use current rates"}</button>
         )}
         {isDraft && isAdmin && hasContent && (
           <button className="primary" onClick={() => attempt(() => api("POST", `/estimates/${id}/approve`))}>
@@ -315,7 +324,7 @@ function EstimateView({ id }: { id: number }) {
                     {rangeOf(line) && <div className="muted">{rangeOf(line)}</div>}
                   </td>
                   <td className="number">{number.format(line.hours)}</td>
-                  <td className="number">{line.rate === null ? "None" : `${money(line.rate)} ${line.rate_type === "day" ? "a day" : "an hour"}`}</td>
+                  <td className="number">{line.rate === null ? "None" : `${money(line.rate)} ${perUnit(line.rate_type)}`}</td>
                   <td className="number">{line.cost === null ? "" : money(line.cost)}</td>
                   {showSpent && (
                     <td className={`number ${(line.hours_spent ?? 0) > line.hours ? "overdue" : ""}`}>{number.format(line.hours_spent ?? 0)}</td>
@@ -360,7 +369,7 @@ function EstimateView({ id }: { id: number }) {
             submit="Save"
             onCancel={() => setDialog(null)}
             onSubmit={async (data) => {
-              await api("PATCH", `/estimates/${id}`, { name: textFrom(data, "name"), assumptions: textFrom(data, "assumptions") });
+              await api("PATCH", `/estimates/${id}`, { name: textFrom(data, "name"), assumptions: textFrom(data, "assumptions"), rates_on: textFrom(data, "rates_on") || null });
               await done();
             }}
           >
@@ -369,6 +378,12 @@ function EstimateView({ id }: { id: number }) {
             </Field>
             <Field label="Assumptions" hint="What has to be true for this estimate to hold.">
               <textarea name="assumptions" rows={5} defaultValue={estimate.assumptions} />
+            </Field>
+            <Field
+              label="Use the rates from (optional)"
+              hint="For work that happens later, after rates change. Tasks already here keep their rate until you choose to use the new ones."
+            >
+              <input name="rates_on" type="date" defaultValue={estimate.rates_on ?? ""} />
             </Field>
           </Form>
         </Dialog>
@@ -517,6 +532,7 @@ function LineForm(props: { estimate: Estimate; line: Line | null; onClose: () =>
                   {!line && <option value="">Whichever rate there is</option>}
                   <option value="hour">The hour</option>
                   <option value="day">The day</option>
+                  <option value="overtime">The hour, as overtime</option>
                 </select>
               </Field>
             </div>

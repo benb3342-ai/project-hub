@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, messageOf } from "./api";
 import { Breakdown, COST_KINDS, quantityOf } from "./estimate-costs";
-import { type Estimate, type Line, rangeOf } from "./estimates";
+import { type Estimate, type Line, rangeOf, perUnit } from "./estimates";
 import { useProject } from "./project";
 import { Link } from "./router";
 import { Problem, formatDate, today, useMoney } from "./ui";
@@ -235,7 +235,7 @@ export function EstimateDocument({ id }: { id: number }) {
                       </td>
                     )}
                     {shown.hours && <td className="number">{number.format(line.hours)}</td>}
-                    {shown.rates && <td className="number">{line.rate !== null && `${money(line.rate)} ${line.rate_type === "day" ? "a day" : "an hour"}`}</td>}
+                    {shown.rates && <td className="number">{line.rate !== null && `${money(line.rate)} ${perUnit(line.rate_type)}`}</td>}
                     {(shown.costs || hasPhases) && <td className="number">{line.cost === null ? "Not priced" : shown.costs && money(line.cost)}</td>}
                   </tr>
                 ))}

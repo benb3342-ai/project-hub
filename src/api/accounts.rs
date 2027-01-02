@@ -58,6 +58,8 @@ pub struct UserChanges {
     is_active: Option<bool>,
     is_from_directory: Option<bool>,
     skill_ids: Option<Vec<i64>>,
+    /// Who approves their time each week, or 0 for nobody.
+    approver_id: Option<i64>,
     /// Lets in someone who has lost their phone.
     #[serde(default)]
     turn_off_two_step: bool,
@@ -302,7 +304,7 @@ pub async fn list_users(State(app): State<App>, user: User) -> Result<Json<Vec<V
         let sql = "SELECT id, name FROM users WHERE is_active ORDER BY name COLLATE NOCASE";
         return Ok(Json(db::rows(&db, sql, [])?));
     }
-    let sql = format!("SELECT {PUBLIC_COLUMNS} FROM users ORDER BY name COLLATE NOCASE");
+    let sql = format!("SELECT {PUBLIC_COLUMNS}, approver_id FROM users ORDER BY name COLLATE NOCASE");
     let mut people = db::rows(&db, &sql, [])?;
     for person in &mut people {
         let mut skills = db.prepare_cached("SELECT skill_id FROM user_skills WHERE user_id = ?")?;
@@ -388,6 +390,12 @@ pub async fn update_user(
             (true, false) => note(format!("stopped {old_name} signing in"))?,
             _ => {}
         }
+    }
+    if let Some(approver) = changes.approver_id {
+        if approver == id || (approver != 0 && !db::exists(&tx, "SELECT 1 FROM users WHERE id = ?", [approver])?) {
+            return Err(invalid("Choose someone else to approve their time."));
+        }
+        tx.execute("UPDATE users SET approver_id = nullif(?, 0) WHERE id = ?", [approver, id])?;
     }
     if let Some(skill_ids) = changes.skill_ids {
         tx.execute("DELETE FROM user_skills WHERE user_id = ?", [id])?;

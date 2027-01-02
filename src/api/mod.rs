@@ -18,6 +18,7 @@ mod critical_path;
 mod dependencies;
 mod details;
 mod directory;
+mod earned_value;
 mod estimate_costs;
 mod estimate_versions;
 mod estimates;
@@ -50,12 +51,14 @@ mod retrospectives;
 mod rules;
 mod safe;
 mod search;
+mod sent_weeks;
 pub mod sprint_routines;
 mod sprints;
 mod status_reports;
 mod templates;
 mod time_reports;
 mod timeline;
+mod timers;
 mod timesheet;
 mod transfer;
 mod two_step;
@@ -108,6 +111,7 @@ pub fn router(app: App) -> Router {
         .route("/users/{id}", patch(accounts::update_user))
         .route("/skills", get(admin::list_skills).post(admin::create_skill))
         .route("/skills/{id}", patch(admin::update_skill).delete(admin::delete_skill))
+        .route("/skills/{id}/rates/{day}", put(admin::set_rates).delete(admin::delete_rates))
         .route("/settings", get(admin::settings).patch(admin::update_settings))
         .route("/holidays", get(holidays::list).post(holidays::create))
         .route("/holidays/bank", post(holidays::add_bank_holidays))
@@ -216,7 +220,14 @@ pub fn router(app: App) -> Router {
         .route("/items/{id}/time", post(timeline::record_time))
         .route("/items/{id}/time/{day}", put(timesheet::set_hours))
         .route("/time/{id}", delete(timeline::delete_time))
-        // Each person's week, and time added up
+        .route("/timer", get(timers::get).delete(timers::discard))
+        .route("/timer/stop", post(timers::stop))
+        .route("/items/{id}/timer", put(timers::start))
+        // Each person's week, whoever approves it, and time added up
+        .route("/timesheet/{day}/send", put(sent_weeks::send).delete(sent_weeks::take_back))
+        .route("/sent-weeks", get(sent_weeks::list))
+        .route("/sent-weeks/count", get(sent_weeks::count))
+        .route("/sent-weeks/{person}/{day}", get(sent_weeks::get).post(sent_weeks::decide))
         .route("/timesheet", get(timesheet::get))
         .route("/time-report", get(time_reports::get))
         .route("/time-report/export", get(time_reports::export))
@@ -273,6 +284,7 @@ pub fn router(app: App) -> Router {
         .route("/estimates/{id}/versions", get(estimate_versions::list).post(estimate_versions::create))
         .route("/estimate-versions/{id}", get(estimate_versions::get).delete(estimate_versions::delete))
         .route("/estimates/{id}/budget", get(budget::get))
+        .route("/estimates/{id}/earned-value", get(earned_value::get))
         .route("/estimate-lines/{id}/expected", put(budget::set_expected_hours))
         .route("/estimate-costs/{id}/settled", put(budget::set_settled))
         .route("/estimates/{id}/spending", post(budget::add_spending))

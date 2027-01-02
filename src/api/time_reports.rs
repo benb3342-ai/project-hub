@@ -17,7 +17,7 @@ use crate::{App, db};
 
 /// What hours can be added up by: its name, the heading it has in a file, and how to work out
 /// something to sort by and something to show.
-const GROUPS: [(&str, &str, &str, &str); 7] = [
+const GROUPS: [(&str, &str, &str, &str); 8] = [
     ("person", "Person", "lower(users.name) || ' ' || users.id", "users.name"),
     ("project", "Project", "lower(projects.name) || ' ' || projects.id", "projects.name"),
     (
@@ -35,11 +35,12 @@ const GROUPS: [(&str, &str, &str, &str); 7] = [
     ("day", "Day", "day", "day"),
     // Going on to Sunday and back six days finds the Monday, whatever the day.
     ("week", "Week starting", "date(day, 'weekday 0', '-6 days')", "date(day, 'weekday 0', '-6 days')"),
+    ("kind", "Kind of time", "CAST(is_overtime AS TEXT)", "iif(is_overtime, 'Overtime', 'Normal time')"),
     ("month", "Month", "substr(day, 1, 7)", "substr(day, 1, 7)"),
 ];
 
 /// Recorded time between two days (?3 and ?4) that the person (?1, and ?2 is whether they're an administrator) can
-/// see, on everything or only one project (?5) or person (?6).
+/// see, on everything or only one project (?5) or person (?6), and perhaps only what has been approved (?7).
 const ENTRIES: &str = "
     FROM time_entries
     JOIN users ON users.id = time_entries.user_id
@@ -47,7 +48,9 @@ const ENTRIES: &str = "
     JOIN projects ON projects.id = items.project_id
     LEFT JOIN skills ON skills.id = items.skill_id
     WHERE (?2 OR projects.id IN (SELECT project_id FROM memberships WHERE memberships.user_id = ?1))
-      AND day BETWEEN ?3 AND ?4 AND (?5 IS NULL OR projects.id = ?5) AND (?6 IS NULL OR users.id = ?6)";
+      AND day BETWEEN ?3 AND ?4 AND (?5 IS NULL OR projects.id = ?5) AND (?6 IS NULL OR users.id = ?6)
+      AND (NOT ?7 OR EXISTS (SELECT 1 FROM sent_weeks WHERE sent_weeks.user_id = users.id AND status = 'approved'
+                             AND monday = date(day, 'weekday 0', '-6 days')))";
 
 #[derive(Deserialize)]
 pub struct Question {
@@ -55,6 +58,9 @@ pub struct Question {
     to: String,
     project_id: Option<i64>,
     user_id: Option<i64>,
+    /// Leave out time in weeks that nobody has approved.
+    #[serde(default)]
+    is_approved: bool,
     rows: Option<String>,
     /// Leave out for only a total.
     columns: Option<String>,
@@ -102,8 +108,15 @@ impl Question {
         );
         let mut report = Report { heading: rows.1, columns: BTreeMap::new(), rows: BTreeMap::new() };
         let mut statement = db.prepare(&sql)?;
-        let mut found =
-            statement.query(params![user.id, user.is_admin, self.from, self.to, self.project_id, self.user_id])?;
+        let mut found = statement.query(params![
+            user.id,
+            user.is_admin,
+            self.from,
+            self.to,
+            self.project_id,
+            self.user_id,
+            self.is_approved
+        ])?;
         while let Some(entry) = found.next()? {
             let (column, hours): (String, f64) = (entry.get(2)?, entry.get(4)?);
             let row = report.rows.entry(entry.get(0)?).or_default();
@@ -163,18 +176,19 @@ pub async fn export_entries(
     let mut rows = db::rows(
         &app.read(),
         &format!(
-            "SELECT day, users.name AS person, time_entries.hours, note, projects.name AS project,
+            "SELECT day, users.name AS person, time_entries.hours, iif(is_overtime, 'Yes', '') AS overtime, note, projects.name AS project,
                     projects.key || '-' || items.number AS key, items.title, items.type,
                     (SELECT name FROM work_types WHERE id = items.work_type_id) AS type_name, skills.name AS skill
              {ENTRIES} ORDER BY day, users.name COLLATE NOCASE, time_entries.id"
         ),
-        params![user.id, user.is_admin, question.from, question.to, question.project_id, question.user_id],
+        params![user.id, user.is_admin, question.from, question.to, question.project_id, question.user_id, question.is_approved],
     )?;
     rows.iter_mut().for_each(name_type);
     let columns = [
         ("Day", "day"),
         ("Person", "person"),
         ("Hours", "hours"),
+        ("Overtime", "overtime"),
         ("Note", "note"),
         ("Project", "project"),
         ("Number", "key"),
@@ -188,6 +202,6 @@ pub async fn export_entries(
 /// Everyone who has recorded time that the person can see, to choose from.
 pub async fn people(State(app): State<App>, user: User) -> Result<Json<Vec<Value>>> {
     let sql = format!("SELECT DISTINCT users.id, users.name {ENTRIES} ORDER BY users.name COLLATE NOCASE");
-    let anyone = params![user.id, user.is_admin, "", "9999", None::<i64>, None::<i64>];
+    let anyone = params![user.id, user.is_admin, "", "9999", None::<i64>, None::<i64>, false];
     Ok(Json(db::rows(&app.read(), &sql, anyone)?))
 }

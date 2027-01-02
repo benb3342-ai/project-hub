@@ -25,6 +25,8 @@ export interface Account {
   is_mail_on?: boolean;
   /** Only sent to administrators, in the list of people. */
   skill_ids?: number[];
+  /** Whoever approves their time each week. */
+  approver_id?: number | null;
 }
 
 export interface Named {
@@ -169,6 +171,16 @@ export interface Member extends Named {
 export interface Skill extends Named {
   hourly_rate?: number | null;
   day_rate?: number | null;
+  overtime_rate?: number | null;
+  /** Every rate it has had or will have, earliest first. The first has always applied, so its day is empty. */
+  rates?: SkillRate[];
+}
+
+export interface SkillRate {
+  starts_on: string;
+  hourly_rate: number | null;
+  day_rate: number | null;
+  overtime_rate: number | null;
 }
 
 export interface LinkedItem {
@@ -223,6 +235,7 @@ export interface TimeEntry {
   day: string;
   hours: number;
   note: string;
+  is_overtime: boolean;
 }
 
 export interface Sprint extends Named {
