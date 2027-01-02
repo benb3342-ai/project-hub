@@ -178,10 +178,12 @@ pub fn check_needs(db: &Connection, item_id: i64, to: i64) -> Result<()> {
                 let unticked = "SELECT 1 FROM checklist_lines WHERE item_id = ? AND list = ? AND NOT is_done";
                 db::exists(db, unticked, params![item_id, need])?
             }
-            "children" => !has_none(
-                "SELECT 1 FROM live_items AS items JOIN states ON states.id = state_id
-                 WHERE parent_id = ? AND category NOT IN ('done', 'cancelled')",
-            )?,
+            "children" => !db::viewing_as(db, db::ITSELF, || {
+                has_none(
+                    "SELECT 1 FROM live_items AS items JOIN states ON states.id = state_id
+                     WHERE parent_id = ? AND category NOT IN ('done', 'cancelled')",
+                )
+            })?,
             _ => {
                 let project_id = state["project_id"].as_i64().unwrap_or_default();
                 // Fields that have been deleted since, or that this type of work doesn't show, don't matter.

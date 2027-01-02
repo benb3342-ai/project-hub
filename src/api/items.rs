@@ -13,7 +13,7 @@ use super::bin::{self, Kind};
 use super::notifications::has_unread;
 use super::{
     check_date_order, checklists, comments, fields as own_fields, links, moves, optional_date, required_text, rules,
-    safe, sprints, templates, types,
+    safe, sprints, templates, types, votes,
 };
 use crate::auth::{Role, User, require_role};
 use crate::error::{AppError, Result, internal, invalid, not_found};
@@ -26,7 +26,7 @@ const MOST_AT_ONCE: usize = 1000;
 /// What lists and boards show for each work item.
 const SUMMARY: &str = "
     SELECT items.id, projects.key || '-' || number AS key, type, work_type_id, title, priority, points, hours,
-           start_date, due_date, state_id, team_id, sprint_id, milestone_id, assignee_id, skill_id,
+           start_date, due_date, state_id, team_id, sprint_id, milestone_id, assignee_id, skill_id, is_private,
            (SELECT id FROM live_items AS parents WHERE parents.id = items.parent_id) AS parent_id,
            items.created_at, updated_at, state_since,
            EXISTS (SELECT 1 FROM dependencies JOIN live_items AS others ON others.id = waits_for_id
@@ -35,6 +35,7 @@ const SUMMARY: &str = "
            (SELECT coalesce(sum(time_entries.hours), 0) FROM time_entries WHERE item_id = items.id) AS hours_spent,
            (SELECT group_concat(label_id) FROM item_labels WHERE item_id = items.id) AS label_ids,
            (SELECT group_concat(user_id) FROM item_helpers WHERE item_id = items.id) AS helper_ids,
+           (SELECT count(*) FROM votes WHERE item_id = items.id) AS votes,
            (SELECT count(*) FROM checklist_lines WHERE item_id = items.id) AS checks,
            (SELECT count(*) FROM checklist_lines WHERE item_id = items.id AND is_done) AS checks_done,
            (SELECT json_group_object(CAST(field_id AS TEXT), value) FROM field_values WHERE item_id = items.id)
@@ -46,12 +47,14 @@ pub fn project_of_item(db: &Connection, item_id: i64) -> Result<i64> {
         .ok_or_else(|| not_found("That work item"))
 }
 
-/// How the history names a work item, such as "WEB-12 Order the racks".
+/// How the history names a work item, such as "WEB-12 Order the racks". The history of one thing can be read by
+/// people who can't see the other, so private work is only a number.
+const NAME: &str = "key || '-' || number || iif(is_private, ' (private)', ' ' || title)";
+
 pub fn key_and_title(db: &Connection, item_id: i64) -> Result<Option<String>> {
     Ok(db::value(
         db,
-        "SELECT key || '-' || number || ' ' || title FROM items JOIN projects ON projects.id = project_id
-         WHERE items.id = ?",
+        &format!("SELECT {NAME} FROM items JOIN projects ON projects.id = project_id WHERE items.id = ?"),
         [item_id],
     )?)
 }
@@ -192,6 +195,8 @@ pub fn full_item(db: &Connection, user: &User, id: i64) -> Result<Value> {
         "SELECT name FROM users WHERE id = (SELECT created_by FROM items WHERE id = ?)",
         [id],
     )?);
+    item["voters"] = json!(votes::voters(db, id)?);
+    item["reader_ids"] = json!(people_in(db, "item_readers", id)?);
     item["comments"] = json!(comments::list(db, user, id)?);
     item["attachments"] = json!(attachments::list(db, Holder::Item(id))?);
     item["activity"] = json!(db::rows(
@@ -259,10 +264,27 @@ pub async fn create(
 pub fn insert(db: &Connection, user: &User, project_id: i64, title: &str, fields: Map<String, Value>) -> Result<i64> {
     let id = insert_untold(db, user, project_id, title)?;
     notifications::follow_if_new(db, Subject::Item(id), user.id)?;
+    let says_who_sees_it = fields.contains_key("is_private");
     change_fields(db, user, id, fields, History::Skip)?;
+    if !says_who_sees_it {
+        keep_private_inside(db, id)?;
+    }
     rules::after_creating(db, user, id)?;
     sprints::snapshot_active(db, project_id)?;
     Ok(id)
+}
+
+/// New work inside something private starts private, and can be seen by the same people.
+fn keep_private_inside(db: &Connection, id: i64) -> Result<()> {
+    let sql = "UPDATE items SET is_private = 1 WHERE id = ? AND parent_id IN (SELECT id FROM items WHERE is_private)";
+    if db.execute(sql, [id])? > 0 {
+        db.execute(
+            "INSERT INTO item_readers (item_id, user_id) SELECT items.id, user_id
+             FROM items JOIN item_readers ON item_readers.item_id = items.parent_id WHERE items.id = ?",
+            [id],
+        )?;
+    }
+    Ok(())
 }
 
 /// Adds one of many work items from a file. Nobody is told, or they might find hundreds of
@@ -529,6 +551,7 @@ fn change(
     let old_type = if fields.contains_key("type") { Some(types::name_for(db, id)?) } else { None };
 
     safe::keep_features_consistent(db, &current, &mut fields)?;
+    let could_see = notifications::people_who_see(db, id, [user.id])?.contains(&user.id);
 
     let mut changed = false;
     let mut moved_to = None;
@@ -539,6 +562,10 @@ fn change(
         }
         if field == "helper_ids" {
             changed |= change_helpers(db, user, id, project_id, given, history)?;
+            continue;
+        }
+        if field == "reader_ids" {
+            changed |= change_readers(db, user, id, project_id, given, history)?;
             continue;
         }
         // Lines are added to a list here, and changed one by one in `checklists`.
@@ -606,6 +633,13 @@ fn change(
             "DELETE FROM item_helpers WHERE item_id = ?1 AND user_id = (SELECT assignee_id FROM items WHERE id = ?1)",
             [id],
         )?;
+        if could_see && !notifications::people_who_see(db, id, [user.id])?.contains(&user.id) {
+            // Nobody loses sight of something by making it private, or by giving it to someone else.
+            db.execute("INSERT INTO item_readers (item_id, user_id) VALUES (?, ?)", [id, user.id])?;
+        }
+        if fields.get("is_private") == Some(&json!(true)) {
+            forget_title_elsewhere(db, id)?;
+        }
         check_dates_and_family(db, id)?;
         db.execute(&format!("UPDATE items SET updated_at = {} WHERE id = ?", db::NOW), [id])?;
     }
@@ -643,6 +677,10 @@ pub fn checked_value(db: &Connection, project_id: i64, field: &str, value: &Valu
         "type" => one_of(&types::BUILT_IN),
         // `types::base_of` has already checked this.
         "work_type_id" => Ok(value.clone()),
+        "is_private" => match value {
+            Value::Bool(_) => Ok(value.clone()),
+            _ => Err(invalid("Say whether it is private with true or false.")),
+        },
         "priority" => one_of(&["urgent", "high", "medium", "low", "none"]),
         "points" | "hours" => match value {
             Value::Null => Ok(Value::Null),
@@ -736,6 +774,76 @@ fn change_labels(
 }
 
 /// Changes who is working on something besides its assignee.
+/// The ids of the people in `item_helpers` or `item_readers` for a work item.
+fn people_in(db: &Connection, table: &str, id: i64) -> Result<BTreeSet<i64>> {
+    Ok(db
+        .prepare_cached(&format!("SELECT user_id FROM {table} WHERE item_id = ?"))?
+        .query_map([id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Changes who a private work item is shared with. They must be in the project, but can be viewers.
+fn change_readers(
+    db: &Connection,
+    user: &User,
+    id: i64,
+    project_id: i64,
+    given: &Value,
+    history: History,
+) -> Result<bool> {
+    let new: BTreeSet<i64> = serde_json::from_value(given.clone())
+        .map_err(|_| invalid("The people it is shared with must be a list of numbers."))?;
+    let old = people_in(db, "item_readers", id)?;
+    if new == old {
+        return Ok(false);
+    }
+    let names = || -> Result<Option<String>> {
+        Ok(db::value(
+            db,
+            "SELECT group_concat(name, ', ' ORDER BY name)
+             FROM item_readers JOIN users ON users.id = user_id WHERE item_id = ?",
+            [id],
+        )?
+        .flatten())
+    };
+    let old_names = names()?;
+    db.execute("DELETE FROM item_readers WHERE item_id = ?", [id])?;
+    for &reader in &new {
+        let is_member = "SELECT 1 FROM memberships WHERE user_id = ? AND project_id = ?";
+        if !old.contains(&reader) && !db::exists(db, is_member, [reader, project_id])? {
+            return Err(invalid("It can only be shared with people in this project."));
+        }
+        db.execute("INSERT INTO item_readers (item_id, user_id) VALUES (?, ?)", [id, reader])?;
+    }
+    if history == History::Record {
+        record(db, id, user.id, "readers", old_names.as_deref(), names()?.as_deref())?;
+    }
+    Ok(true)
+}
+
+/// Lines of history that name another work item.
+const CONNECTIONS: &str = "'created', 'parent_id', 'waits_for', 'relates_to', 'duplicates', 'duplicated_by',
+                           'caused_by', 'causes'";
+
+/// Takes the title of work that has become private out of the history of everything it was connected to.
+fn forget_title_elsewhere(db: &Connection, id: i64) -> Result<()> {
+    let key: String = db.query_row(
+        "SELECT key || '-' || number FROM items JOIN projects ON projects.id = project_id WHERE items.id = ?",
+        [id],
+        |row| row.get(0),
+    )?;
+    for column in ["old_value", "new_value"] {
+        db.execute(
+            &format!(
+                "UPDATE activity SET {column} = ?1 || ' (private)'
+                 WHERE field IN ({CONNECTIONS}) AND substr({column}, 1, length(?1) + 1) = ?1 || ' ' AND item_id <> ?2"
+            ),
+            params![key, id],
+        )?;
+    }
+    Ok(())
+}
+
 fn change_helpers(
     db: &Connection,
     user: &User,
@@ -787,6 +895,7 @@ fn to_sql(value: &Value) -> rusqlite::types::Value {
         Value::Number(number) if number.is_i64() => number.as_i64().into(),
         Value::Number(number) => number.as_f64().into(),
         Value::String(text) => text.clone().into(),
+        Value::Bool(is_so) => (*is_so).into(),
         _ => rusqlite::types::Value::Null,
     }
 }
@@ -802,14 +911,14 @@ fn readable(db: &Connection, field: &str, value: &Value) -> Result<Option<String
         "assignee_id" => "SELECT name FROM users WHERE id = ?",
         "skill_id" => "SELECT name FROM skills WHERE id = ?",
         "parent_id" => {
-            "SELECT key || '-' || number || ' ' || title FROM items
-             JOIN projects ON projects.id = project_id WHERE items.id = ?"
+            &format!("SELECT {NAME} FROM items JOIN projects ON projects.id = project_id WHERE items.id = ?")
         }
         _ => {
             return Ok(match value {
                 Value::Null => None,
                 Value::String(text) => Some(text.clone()),
                 Value::Number(number) => number.as_f64().map(|number| number.to_string()),
+                Value::Bool(is_so) => Some(if *is_so { "yes" } else { "no" }.to_owned()),
                 other => Some(other.to_string()),
             });
         }

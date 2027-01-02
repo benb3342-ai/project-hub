@@ -456,6 +456,8 @@ pub async fn create_items(State(app): State<App>, user: User, Path(id): Path<i64
     if !approved {
         return Err(conflict("Approve the estimate first."));
     }
+    // A task that has become private still has its work item.
+    db::view_as(&tx, db::ITSELF)?;
     let lines = db::rows(
         &tx,
         "SELECT id, phase, task, basis, quantity, quantity * hours_each AS hours, skill_id

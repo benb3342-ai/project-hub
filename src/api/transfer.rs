@@ -47,6 +47,8 @@ pub async fn transfer(
     if from == to {
         return Err(invalid("It is already in that project."));
     }
+    // Everything inside goes too, even what this person can't see. It stays private.
+    db::view_as(&tx, db::ITSELF)?;
     let moving = if request.with_children { family(&tx, id)? } else { vec![id] };
     if moving.len() > MOST_AT_ONCE {
         return Err(invalid(format!("Move at most {MOST_AT_ONCE} work items at once.")));

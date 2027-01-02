@@ -12,7 +12,7 @@ export function ViewMenu() {
   const [editing, setEditing] = useState<SavedView | "new" | null>(null);
   const current = project.views.find((view) => view.id === viewId);
   const isChanged = current !== undefined && !isSame(current.filters, filters);
-  const hasFilters = Boolean(filters.text.trim()) || activeRules(filters).length > 0;
+  const hasFilters = Boolean(filters.text.trim() || filters.query?.trim()) || activeRules(filters).length > 0;
   const canChange = (view: SavedView) => view.user_id === account.id ? !view.is_shared || canEdit : isAdmin;
 
   const list = (title: string, views: SavedView[]) =>
@@ -68,7 +68,7 @@ export function ViewMenu() {
 }
 
 /** Leaves out anything that makes no difference to what is shown. */
-const tidy = (filters: Filters): Filters => ({ text: filters.text.trim(), rules: activeRules(filters) });
+const tidy = (filters: Filters): Filters => ({ text: filters.text.trim(), rules: activeRules(filters), query: filters.query?.trim() ?? "" });
 
 function ViewForm({ view, onClose }: { view: SavedView | null; onClose: () => void }) {
   const { project, canEdit, filters, chooseView, refresh } = useProject();

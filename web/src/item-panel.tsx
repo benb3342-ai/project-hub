@@ -17,6 +17,7 @@ import { Links } from "./links";
 import { Markdown, type PageSummary } from "./markdown";
 import { milestonesFor } from "./milestones";
 import { canMove } from "./moves";
+import { Lock, VoteButton, WhoSees } from "./private";
 import { ItemIcon, useProject } from "./project";
 import { RepeatForm, describeRepetition } from "./repeats";
 import { Link, navigate, withItem } from "./router";
@@ -102,9 +103,9 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
       ...(Object.entries(PRIORITY_NAMES) as [Priority, string][])
         .filter(([priority]) => priority !== open.priority)
         .map(([priority, name]) => ({ name: `Set priority to ${name}`, group, isQuiet: true, run: set({ priority }) })),
-      ...([["copy", "Copy this"], ["move", "Move this to another project"], ["template", "Save this as a template"], ["repeat", "Make this repeat"]] as const).map(
-        ([what, name]) => ({ name, group, isQuiet: true, run: () => setDialog(what) }),
-      ),
+      ...([["copy", "Copy this"], ["move", "Move this to another project"], ["template", "Save this as a template"], ["repeat", "Make this repeat"]] as const)
+        .filter(([what]) => !open.is_private || what === "copy" || what === "move")
+        .map(([what, name]) => ({ name, group, isQuiet: true, run: () => setDialog(what) })),
     ];
   }
 
@@ -152,14 +153,22 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
   return (
     <aside className="panel" aria-label={`${item.key} ${item.title}`}>
       <header>
-        <ItemIcon item={item} /> <span className="key">{item.key}</span>
+        <ItemIcon item={item} /> {item.is_private && <Lock />} <span className="key">{item.key}</span>
         <span className="space" />
+        <VoteButton item={item} attempt={attempt} />
         <FollowButton path={`/items/${item.id}`} followers={item.followers} accountId={account.id} onChanged={reload} />
         {canEdit && (
           <Popover label="More">
             {(close) => (
               <div className="actions">
-                {([["copy", "Copy"], ["move", "Move to another project"], ["template", "Save as a template"], ["repeat", "Make this repeat"]] as const).map(([what, name]) => (
+                {(
+                  [
+                    ["copy", "Copy"],
+                    ["move", "Move to another project"],
+                    // Everyone in the project can see templates and repeating work.
+                    ...(item.is_private ? [] : ([["template", "Save as a template"], ["repeat", "Make this repeat"]] as const)),
+                  ] as const
+                ).map(([what, name]) => (
                   <button
                     key={what}
                     className="quiet"
@@ -211,6 +220,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
             <Choice value={item.assignee_id} options={assignable} none="Unassigned" onChoose={(id) => save({ assignee_id: id })} />
           </Property>
           <Helpers item={item} people={assignable} canEdit={canEdit} onChange={(helper_ids) => void save({ helper_ids })} />
+          <WhoSees item={item} save={(changes) => void save(changes)} />
           <Property label="Type">
             <select value={type.key} onChange={(event) => save(typeChanges(types.find((option) => option.key === event.target.value)!))}>
               {types.map((option) => (

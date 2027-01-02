@@ -18,7 +18,7 @@ use crate::error::Result;
 use crate::{App, db, spreadsheet};
 
 /// The headings and what goes under them. `import` recognises the same headings.
-pub const ITEM_COLUMNS: [(&str, &str); 21] = [
+pub const ITEM_COLUMNS: [(&str, &str); 23] = [
     ("Number", "key"),
     ("Type", "type"),
     ("Title", "title"),
@@ -37,6 +37,8 @@ pub const ITEM_COLUMNS: [(&str, &str); 21] = [
     ("Skill needed", "skill"),
     ("Starts", "start_date"),
     ("Due", "due_date"),
+    ("Votes", "votes"),
+    ("Private", "private"),
     ("Created by", "created_by"),
     ("Created (UTC)", "created_at"),
     ("Updated (UTC)", "updated_at"),
@@ -108,6 +110,8 @@ pub async fn items(
                  WHERE item_id = items.id) AS helpers,
                 items.points, items.hours,
                 (SELECT sum(hours) FROM time_entries WHERE item_id = items.id) AS hours_spent,
+                (SELECT nullif(count(*), 0) FROM votes WHERE item_id = items.id) AS votes,
+                iif(items.is_private, 'Yes', NULL) AS private,
                 skills.name AS skill, items.start_date, items.due_date, creators.name AS created_by,
                 strftime('%Y-%m-%d %H:%M', items.created_at) AS created_at,
                 strftime('%Y-%m-%d %H:%M', items.updated_at) AS updated_at

@@ -18,6 +18,8 @@ import {
   optionsFor,
 } from "./filter-rules";
 import { useProject } from "./project";
+import { readSearch } from "./query";
+import { TypedSearch } from "./typed-search";
 import { Popover } from "./ui";
 import { ViewMenu } from "./views";
 
@@ -57,7 +59,8 @@ export function useMatching(filters: Filters, surroundings: Surroundings): Item[
   }, [text, project.id, items]);
 
   const passes = itemFilter(filters, surroundings);
-  return items.filter((item) => (!found || found.has(item.id)) && passes(item));
+  const { test } = readSearch(filters.query ?? "", surroundings);
+  return items.filter((item) => (!found || found.has(item.id)) && passes(item) && (!test || test(item)));
 }
 
 /** Returns the filter bar, the filters themselves, the work items that pass them, and the skills there are. */
@@ -71,8 +74,10 @@ export function useFilters() {
   const [added, setAdded] = useState<FilterField | null>(null);
 
   const [isOpen, setOpen] = useState(false);
+  const [isTyping, setTyping] = useState(false);
+  const query = filters.query ?? "";
   const used = activeRules(filters).map((rule) => rule.field);
-  const active = Boolean(text.trim()) || used.length > 0;
+  const active = Boolean(text.trim() || query.trim()) || used.length > 0;
 
   // Leave out filters that this project has nothing to choose from.
   const available = filterFields(project).filter((field) => {
@@ -91,7 +96,7 @@ export function useFilters() {
     setFilters({ ...filters, rules: [...others, rule] });
   }
 
-  const inUse = used.length;
+  const inUse = used.length + (query.trim() ? 1 : 0);
   const bar = (
     <search className={isOpen ? "filters open" : "filters"}>
       {/* A phone has no room for the rest until someone asks for it. */}
@@ -116,10 +121,23 @@ export function useFilters() {
           onClose={() => setAdded(null)}
         />
       ))}
-      {more.length > 0 && (
+      {(more.length > 0 || !(isTyping || query)) && (
         <Popover label="More filters">
           {(close) => (
             <ul className="menu">
+              {!(isTyping || query) && (
+                <li>
+                  <button
+                    className="quiet"
+                    onClick={() => {
+                      close();
+                      setTyping(true);
+                    }}
+                  >
+                    Type a search…
+                  </button>
+                </li>
+              )}
               {more.map((field) => (
                 <li key={field}>
                   <button
@@ -141,6 +159,18 @@ export function useFilters() {
         <button className="quiet" onClick={() => setFilters(NO_FILTERS)}>
           Clear
         </button>
+      )}
+      {(isTyping || query) && (
+        <TypedSearch
+          text={query}
+          surroundings={surroundings}
+          count={visible.length}
+          onChange={(next) => setFilters({ ...filters, query: next })}
+          onClose={() => {
+            setTyping(false);
+            setFilters({ ...filters, query: "" });
+          }}
+        />
       )}
     </search>
   );

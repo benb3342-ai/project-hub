@@ -1,14 +1,17 @@
 //! Passwords, sessions and permissions.
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use argon2::Argon2;
 use argon2::password_hash::rand_core::{OsRng, RngCore};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, Request};
 use axum::http::Method;
 use axum::http::header::{AUTHORIZATION, COOKIE, HeaderMap, USER_AGENT};
 use axum::http::request::Parts;
+use axum::middleware::Next;
+use axum::response::Response;
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 
@@ -50,31 +53,53 @@ impl User {
     }
 }
 
+tokio::task_local! {
+    /// Who the request being answered is for, once we know.
+    static VIEWER: Cell<i64>;
+}
+
+/// The id of whoever the current request is for, or nobody.
+pub fn viewer() -> i64 {
+    VIEWER.try_with(Cell::get).unwrap_or(db::NOBODY)
+}
+
+/// Remembers who each request is for while it is answered.
+pub async fn remember_viewer(request: Request, next: Next) -> Response {
+    VIEWER.scope(Cell::new(db::NOBODY), next.run(request)).await
+}
+
 impl FromRequestParts<App> for User {
     type Rejection = crate::error::AppError;
 
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
-        if let Some(token) = access_token(parts) {
-            return script(app, parts, &token);
-        }
-        let hash = hash_token(&session_token(parts).ok_or_else(|| unauthorised("Please sign in."))?);
-        let (user, was_used_lately) = app
-            .read()
-            .prepare_cached(&format!(
-                "SELECT users.id, users.is_admin, {USED_LATELY} FROM sessions JOIN users ON users.id = user_id
-                 WHERE token_hash = ? AND expires_at > {} AND is_active AND NOT is_gone",
-                db::NOW
-            ))?
-            .query_row([&hash], |row| {
-                Ok((User { id: row.get(0)?, is_admin: row.get(1)?, is_script: false }, row.get::<_, bool>(2)?))
-            })
-            .optional()?
-            .ok_or_else(|| unauthorised("Please sign in."))?;
-        if !was_used_lately {
-            note_use(app, "sessions", hash);
-        }
+        let user = signed_in(parts, app)?;
+        // There is nowhere to remember it while deciding which thread to use, which is fine.
+        let _ = VIEWER.try_with(|viewer| viewer.set(user.id));
         Ok(user)
     }
+}
+
+fn signed_in(parts: &Parts, app: &App) -> Result<User> {
+    if let Some(token) = access_token(parts) {
+        return script(app, parts, &token);
+    }
+    let hash = hash_token(&session_token(parts).ok_or_else(|| unauthorised("Please sign in."))?);
+    let (user, was_used_lately) = app
+        .read()
+        .prepare_cached(&format!(
+            "SELECT users.id, users.is_admin, {USED_LATELY} FROM sessions JOIN users ON users.id = user_id
+                 WHERE token_hash = ? AND expires_at > {} AND is_active AND NOT is_gone",
+            db::NOW
+        ))?
+        .query_row([&hash], |row| {
+            Ok((User { id: row.get(0)?, is_admin: row.get(1)?, is_script: false }, row.get::<_, bool>(2)?))
+        })
+        .optional()?
+        .ok_or_else(|| unauthorised("Please sign in."))?;
+    if !was_used_lately {
+        note_use(app, "sessions", hash);
+    }
+    Ok(user)
 }
 
 /// Whether we noted in the last hour that this was used. Noting every request would mean a save for each.

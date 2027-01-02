@@ -76,13 +76,21 @@ impl AppState {
         }))
     }
 
+    /// Private work is left out unless it's for someone who can see it.
     pub fn db(&self) -> MutexGuard<'_, Connection> {
         // A panic elsewhere rolls its transaction back, so the connection stays usable.
-        self.db.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        for_viewer(self.db.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
     }
 
     /// For requests that change nothing. It sees every change that has been saved.
     pub fn read(&self) -> MutexGuard<'_, Connection> {
-        self.reader.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        for_viewer(self.reader.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
     }
+}
+
+/// Tells the connection who is asking.
+fn for_viewer(db: MutexGuard<'_, Connection>) -> MutexGuard<'_, Connection> {
+    // Not knowing would show one person what only another may see, so stop instead.
+    db::view_as(&db, auth::viewer()).expect("the database must know who is asking");
+    db
 }

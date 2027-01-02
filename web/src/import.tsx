@@ -27,6 +27,7 @@ const FIELDS = {
   due_date: "Due",
   number: "Number in the other tool",
   parent_id: "Parent",
+  is_private: "Private",
 };
 /** A built-in field, or one of the project's own as "field:" and its id. */
 type FieldName = keyof typeof FIELDS | `field:${number}`;

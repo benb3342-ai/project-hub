@@ -79,7 +79,8 @@ pub async fn create(
     let day = optional_date(&new.day)?.as_deref().and_then(parse_date).unwrap_or_else(|| Utc::now().date_naive());
     let db = app.db();
     require_role(&db, &user, project_id, Role::Member)?;
-    let figures = figures(&db, project_id, day, new.period)?;
+    // Anyone in the project can read a report, so it leaves out private work.
+    let figures = db::viewing_as(&db, db::NOBODY, || figures(&db, project_id, day, new.period))?;
     db.execute(
         &format!(
             "INSERT INTO status_reports (project_id, day, period, health, summary, risks, figures, created_by, created_at)

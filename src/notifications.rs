@@ -87,7 +87,25 @@ pub fn followers(db: &Connection, subject: Subject) -> Result<Vec<Value>> {
                                     AND project_id = (SELECT project_id FROM {table} WHERE id = ?1)))
          ORDER BY name COLLATE NOCASE"
     );
-    Ok(db::rows(db, &sql, [subject.id()])?)
+    let mut people = db::rows(db, &sql, [subject.id()])?;
+    if let Subject::Item(id) = subject {
+        let can_see = people_who_see(db, id, people.iter().filter_map(|person| person["id"].as_i64()))?;
+        people.retain(|person| person["id"].as_i64().is_some_and(|id| can_see.contains(&id)));
+    }
+    Ok(people)
+}
+
+/// The ones of these people who can see a work item, as far as it being private goes.
+pub fn people_who_see(db: &Connection, item_id: i64, people: impl IntoIterator<Item = i64>) -> Result<BTreeSet<i64>> {
+    let is_private = db::exists(db, "SELECT 1 FROM items WHERE id = ? AND is_private", [item_id])?;
+    let mut found = BTreeSet::new();
+    for person in people {
+        let sees = || db::exists(db, "SELECT 1 FROM live_items WHERE id = ?", [item_id]);
+        if !is_private || db::viewing_as(db, person, sees)? {
+            found.insert(person);
+        }
+    }
+    Ok(found)
 }
 
 /// What a notification says happened.
@@ -205,6 +223,9 @@ pub fn mentioned(
         .collect::<rusqlite::Result<Vec<(i64, String)>>>()?;
     let mut new = &mentioned_people(after, &people) - &mentioned_people(before, &people);
     new.remove(&actor_id);
+    if let Subject::Item(id) = subject {
+        new = people_who_see(db, id, new)?;
+    }
     for &person in &new {
         follow_if_new(db, subject, person)?;
         tell(db, person, News { kind: "mentioned", subject, actor_id, activity_id: None, comment_id })?;
@@ -236,6 +257,10 @@ pub async fn keep_watching_dates(app: App) {
 
 /// Tells people when work assigned to them is nearly due, and clears out what no longer matters.
 pub fn tell_about_due_dates(db: &Connection) -> Result<()> {
+    db::viewing_as(db, db::ITSELF, || look_for_due_dates(db))
+}
+
+fn look_for_due_dates(db: &Connection) -> Result<()> {
     db.execute(
         "DELETE FROM notifications WHERE is_read AND created_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ? || ' days')",
         [-DAYS_TO_KEEP],

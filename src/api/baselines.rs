@@ -45,6 +45,8 @@ pub async fn create(
         params![project_id, name, user.id],
     )?;
     let id = tx.last_insert_rowid();
+    // It is for everyone, so it holds private work too. `comparison` leaves that out for people who can't see it.
+    db::view_as(&tx, db::ITSELF)?;
     let saved = tx.execute(
         "INSERT INTO baseline_items (baseline_id, item_id, title, start_date, due_date)
          SELECT ?, id, title, coalesce(start_date, due_date), coalesce(due_date, start_date)
@@ -108,7 +110,9 @@ pub fn comparison(db: &Connection, project_id: i64, id: i64) -> Result<Value> {
          FROM baseline_items AS saved
          LEFT JOIN live_items AS items ON items.id = item_id AND items.project_id = ?2
          LEFT JOIN projects ON projects.id = items.project_id
-         WHERE baseline_id = ?1 ORDER BY saved.start_date, saved.rowid",
+         WHERE baseline_id = ?1
+           AND (items.id IS NOT NULL OR item_id IS NULL OR item_id NOT IN (SELECT id FROM items WHERE is_private))
+         ORDER BY saved.start_date, saved.rowid",
         [id, project_id],
     )?;
     for item in &mut items {

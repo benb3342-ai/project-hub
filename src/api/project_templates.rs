@@ -119,7 +119,8 @@ pub async fn create(
     if READY_MADE.iter().any(|(_, contents)| is_taken(contents)) {
         return Err(conflict("That name is already in use."));
     }
-    let contents = take(&tx, project_id, new.with_work, new.with_pages)?;
+    // Everyone can use a template, so it leaves out private work.
+    let contents = db::viewing_as(&tx, db::NOBODY, || take(&tx, project_id, new.with_work, new.with_pages))?;
     tx.execute(
         &format!(
             "INSERT INTO project_templates (name, description, contents, created_by, created_at)

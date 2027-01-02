@@ -429,6 +429,10 @@ export interface Item {
   assignee_id: number | null;
   /** People working on it besides the assignee. */
   helper_ids: number[];
+  /** Whether only some people can see it. */
+  is_private: boolean;
+  /** How many people have voted for it. */
+  votes: number;
   skill_id: number | null;
   label_ids: number[];
   /** How many lines its checklists have, and how many of those are ticked off. */
@@ -469,6 +473,9 @@ export interface Attachment extends Named {
 }
 
 export interface FullItem extends Item {
+  /** People a private work item is shared with, besides those who can always see it. */
+  reader_ids: number[];
+  voters: Named[];
   checklist_lines: ChecklistLine[];
   interval_id: number | null;
   business_value: number | null;
@@ -495,7 +502,7 @@ export interface FullItem extends Item {
   is_unread: boolean;
 }
 
-export type ItemChanges = Partial<Omit<FullItem, "field_values" | "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "links" | "repeat" | "time" | "pages" | "git" | "followers" | "is_unread">> & {
+export type ItemChanges = Partial<Omit<FullItem, "field_values" | "id" | "key" | "comments" | "attachments" | "activity" | "waits_for" | "blocks" | "links" | "repeat" | "time" | "pages" | "git" | "followers" | "voters" | "votes" | "is_unread">> & {
   /** Only the fields to change. Null empties one. */
   field_values?: Record<string, FieldValue | boolean | null>;
 };

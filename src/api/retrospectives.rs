@@ -172,7 +172,7 @@ pub async fn create_item(
         return Err(invalid("Move the card to Actions first."));
     }
     let made = "SELECT 1 FROM retro_cards JOIN live_items AS items ON items.id = item_id WHERE retro_cards.id = ?";
-    if db::exists(&tx, made, [id])? {
+    if db::viewing_as(&tx, db::ITSELF, || db::exists(&tx, made, [id]))? {
         return Err(conflict("This action already has a work item."));
     }
     let title = fields.remove("title").unwrap_or_default();
