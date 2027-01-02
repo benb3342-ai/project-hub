@@ -70,6 +70,7 @@ export function useFilters() {
   /** A filter chosen from "More filters" that has nothing picked yet. */
   const [added, setAdded] = useState<FilterField | null>(null);
 
+  const [isOpen, setOpen] = useState(false);
   const used = activeRules(filters).map((rule) => rule.field);
   const active = Boolean(text.trim()) || used.length > 0;
 
@@ -90,8 +91,13 @@ export function useFilters() {
     setFilters({ ...filters, rules: [...others, rule] });
   }
 
+  const inUse = used.length;
   const bar = (
-    <search className="filters">
+    <search className={isOpen ? "filters open" : "filters"}>
+      {/* A phone has no room for the rest until someone asks for it. */}
+      <button className="phone-only" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
+        Filters{inUse > 0 && ` (${inUse})`}
+      </button>
       <ViewMenu />
       <input
         type="search"

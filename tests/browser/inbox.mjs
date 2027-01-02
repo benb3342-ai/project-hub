@@ -64,7 +64,7 @@ await walkthrough("inbox", 18085, async ({ page, address, picture }) => {
   await other.getByLabel("Email address").fill("mel@example.com");
   await other.getByLabel("Password").fill(password);
   await other.getByRole("button", { name: "Sign in" }).click();
-  await other.getByLabel("2 unread").waitFor();
+  await other.getByLabel("2 unread", { exact: true }).waitFor();
   assert.equal(await other.title(), "(2) Project Hub");
   await other.getByRole("link", { name: /^Inbox/ }).click();
   const rows = other.locator(".inbox > li");
@@ -76,7 +76,7 @@ await walkthrough("inbox", 18085, async ({ page, address, picture }) => {
 
   // Opening something marks it as read.
   await other.getByRole("link", { name: "Order the desks" }).click();
-  await other.getByLabel("1 unread").waitFor();
+  await other.getByLabel("1 unread", { exact: true }).waitFor();
   const follow = other.locator(".panel").getByRole("button", { name: /^Follow/ });
   assert.equal(await follow.innerText(), "Following");
   await follow.click();

@@ -1,6 +1,6 @@
 // Loads a project once and shares it with the board, backlog, table, sprint and settings screens.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Backlog } from "./backlog";
 import { Bin } from "./bin";
 import { Board } from "./board";
@@ -10,7 +10,9 @@ import { Estimates } from "./estimates";
 import { type Account, type Item, type ItemChanges, type Project, type ProjectSummary, type SavedView, type State, api, messageOf } from "./api";
 import { typeOf } from "./choices";
 import { type Filters, NO_FILTERS, withoutDeletedFields } from "./filter-rules";
+import { useCommands } from "./commands";
 import { ItemPanel } from "./item-panel";
+import { NewWork } from "./new-work";
 import { Link, navigate, useLocation, withItem } from "./router";
 import { Planning } from "./planning";
 import { Settings } from "./settings";
@@ -42,6 +44,22 @@ const TABS = [
   ["requests", "Requests"],
   ["settings", "Settings"],
 ] as const;
+
+/** The second of the two keys that open each screen, after G. */
+const TAB_KEYS: Partial<Record<(typeof TABS)[number][0], string>> = {
+  overview: "o",
+  dashboard: "d",
+  board: "b",
+  backlog: "l",
+  table: "a",
+  sprints: "s",
+  planning: "p",
+  calendar: "c",
+  timeline: "n",
+  estimates: "e",
+  wiki: "w",
+  requests: "r",
+};
 
 interface ProjectContext {
   project: Project;
@@ -181,18 +199,39 @@ export function ProjectPage(props: {
     };
   }, [project, items, projects, account, refresh, shown, setShown]);
 
+  const [isAdding, setAdding] = useState(false);
+  const tabs = TABS.filter(([name]) => {
+    if (!project) return false;
+    // Estimates show rates, so viewers can't open them.
+    if (name === "estimates") return project.role !== "viewer";
+    if (name === "requests") return project.has_requests || tab === "requests";
+    return name !== "planning" || project.is_safe_on;
+  });
+  useCommands([
+    ...(value?.canEdit ? [{ name: "Add work", group: project!.name, keys: "c", run: () => setAdding(true) }] : []),
+    ...tabs.map(([name, title]) => ({
+      name: `Go to ${title}`,
+      group: project!.name,
+      keys: TAB_KEYS[name] && `g ${TAB_KEYS[name]}`,
+      run: () => navigate(`/p/${projectKey}/${name}`),
+    })),
+  ]);
+
+  // On a phone the tabs go off the side, so bring the chosen one into view.
+  const tabList = useRef<HTMLElement>(null);
+  const isLoaded = value !== null;
+  useEffect(() => {
+    const chosen = tabList.current?.querySelector<HTMLElement>("[aria-current]");
+    if (chosen) tabList.current!.scrollLeft = chosen.offsetLeft - tabList.current!.clientWidth / 2 + chosen.offsetWidth / 2;
+  }, [tab, isLoaded]);
+
   if (!value) return <Problem message={problem} />;
   return (
     <Context value={value}>
       <header className="project-header">
         <h1>{value.project.name}</h1>
-        <nav className="tabs" aria-label="Project">
-          {TABS.filter(([name]) => {
-            // Estimates show rates, so viewers can't open them.
-            if (name === "estimates") return value.project.role !== "viewer";
-            if (name === "requests") return value.project.has_requests || tab === "requests";
-            return name !== "planning" || value.project.is_safe_on;
-          }).map(([name, title]) => (
+        <nav className="tabs" aria-label="Project" ref={tabList}>
+          {tabs.map(([name, title]) => (
             <Link key={name} href={`/p/${projectKey}/${name}`} aria-current={tab === name ? "page" : undefined}>
               {title}
               {name === "requests" && value.project.requests_waiting > 0 && <span className="count">{value.project.requests_waiting}</span>}
@@ -216,6 +255,7 @@ export function ProjectPage(props: {
       {tab === "requests" && value.project.role !== "viewer" && <Requests screen={selected} />}
       {tab === "settings" && (selected === "bin" && value.canEdit ? <Bin /> : <Settings onChanged={props.onProjectChanged} />)}
       {itemKey && <ItemPanel key={itemKey} itemKey={itemKey} onClose={() => navigate(withItem(null))} />}
+      {isAdding && <NewWork onClose={() => setAdding(false)} />}
     </Context>
   );
 }

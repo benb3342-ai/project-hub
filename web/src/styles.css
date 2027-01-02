@@ -85,7 +85,8 @@ dialog h2 { font-size: 17px; margin-bottom: 14px; }
 
 /* Frame */
 
-.frame { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100vh; }
+.frame { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100vh; height: 100dvh; }
+.phone-bar, .phone-only { display: none; }
 .sidebar {
   display: flex;
   flex-direction: column;
@@ -230,6 +231,18 @@ kbd { margin-left: auto; font: inherit; font-size: 11px; color: var(--muted); }
 .result-top { display: flex; gap: 8px; align-items: center; }
 .result .title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .result .note-text { font-size: 12px; max-width: 45%; text-align: right; }
+.result-keys { font-size: 12px; }
+div.result { cursor: pointer; }
+kbd + .muted, .key-list kbd, .result kbd { margin: 0; }
+.key-list kbd, .result kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
+.key-list { width: min(760px, calc(100vw - 32px)); }
+.key-groups { columns: 2; gap: 32px; margin-bottom: 12px; }
+.key-groups section { break-inside: avoid; margin: 0 0 16px; }
+.key-groups h3 { margin-bottom: 6px; }
+.key-groups dl { margin: 0; }
+.key-groups dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.key-groups dd { margin: 0; white-space: nowrap; }
+.key-list form { margin-top: 12px; }
 .result .excerpt { display: block; font-size: 13px; overflow-wrap: anywhere; }
 mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-decoration-color: var(--accent); }
 
@@ -293,7 +306,7 @@ mark { background: none; color: inherit; font-weight: 700; text-decoration: unde
 /* Board */
 
 .board-page { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.board { flex: 1; overflow: auto; }
+.board { --column: 230px; flex: 1; overflow: auto; }
 .columns { display: grid; gap: 12px; min-width: max-content; }
 /* Long titles must not widen a column, or it would no longer line up with its heading. */
 .columns > * { contain: inline-size; }
@@ -350,10 +363,16 @@ mark { background: none; color: inherit; font-weight: 700; text-decoration: unde
 .compact-labels { display: flex; gap: 3px; }
 .definition { margin-top: 14px; padding: 10px 12px; background: var(--sunken); border-radius: 8px; }
 .definition-lines { margin: 4px 0 0; padding-left: 18px; list-style: disc; overflow-wrap: anywhere; }
-.leaving {
+/* A card held in someone's fingers, and the words for one being moved with the keyboard. */
+.in-hand { position: fixed; z-index: 20; margin: 0; list-style: none; pointer-events: none; opacity: 0.9; rotate: 1.5deg; box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); }
+@media (any-pointer: coarse) {
+  [draggable="true"], [draggable="true"] * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+}
+.moving { top: 16px; }
+.leaving { bottom: 20px; }
+.leaving, .moving {
   position: fixed;
   z-index: 3;
-  bottom: 20px;
   left: 50%;
   translate: -50%;
   width: max-content;
@@ -786,6 +805,7 @@ button.quoted:hover { color: var(--ink); }
 .holiday-form { align-items: end; }
 .week { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; }
 .currency { margin-top: 16px; align-items: center; }
+.currency select { flex: none; }
 .linked li { display: flex; align-items: center; }
 .linked .row { flex: 1; min-width: 0; }
 .link-group h4 { margin: 10px 0 4px; font-size: 12px; font-weight: 400; color: var(--muted); }
@@ -804,12 +824,40 @@ button.quoted:hover { color: var(--ink); }
 legend { font-weight: 600; padding: 0; }
 
 @media (max-width: 760px) {
-  .frame { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .sidebar { flex-direction: row; align-items: center; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); }
-  .sidebar > h2 { display: none; }
-  .sidebar > a, .sidebar-end > a, .sidebar button { white-space: nowrap; }
-  .sidebar .brand { margin: 0; }
-  .sidebar-end { display: flex; margin: 0; padding: 0; }
+  .frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .phone-bar { display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: var(--sunken); border-bottom: 1px solid var(--line); }
+  .phone-bar > * { display: flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; color: var(--ink); text-decoration: none; }
+  .phone-bar .brand { flex: 1; justify-content: start; gap: 8px; font-weight: 700; }
+  .phone-bar svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .phone-inbox { position: relative; }
+  .phone-inbox .count { position: absolute; top: 2px; right: 0; padding: 0 5px; }
+  .phone-shade { position: fixed; z-index: 4; inset: 0; background: rgb(0 0 0 / 0.4); }
+  .sidebar { display: none; position: fixed; z-index: 5; inset: 0 auto 0 0; width: min(300px, 85vw); }
+  .sidebar.open { display: flex; }
+  .sidebar > a, .sidebar-end > a, .sidebar button { min-height: 44px; }
+  .sidebar .search-button { display: none; }
+  main { padding: 12px; }
+  /* Anything smaller makes an iPhone zoom in when someone starts to type. */
+  input, textarea, select { font-size: 16px; }
+  button, .button, .file-button, select, input:not([type="checkbox"], [type="radio"], [type="color"]) { min-height: 38px; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+  .project-header { gap: 8px; margin-bottom: 12px; }
+  .project-header .tabs, .toolbar > .tabs { width: 100%; margin-inline: -12px; padding-inline: 12px; box-sizing: content-box; }
+  .phone-only { display: block; }
+  .filters { width: 100%; }
+  .filters input[type="search"] { flex: 1; order: -1; }
+  .filters:not(.open) > :not(input, .phone-only) { display: none; }
+  .tabs { position: relative; overflow-x: auto; scrollbar-width: none; }
+  .tabs a { padding: 9px 12px; white-space: nowrap; }
+  /* One column at a time, with the edge of the next to show that there is more. */
+  .board { --column: 78vw; }
+  html:not(.carrying) .board { scroll-snap-type: x proximity; }
+  .columns > * { scroll-snap-align: start; }
+  .panel { width: 100vw; padding: 8px 14px 40px; border: 0; }
+  .panel > header { position: sticky; top: -8px; z-index: 1; margin: 0 -14px; padding: 4px 14px; background: var(--raised); }
+  dialog { padding: 16px; max-width: calc(100vw - 16px); }
+  .key-groups { columns: 1; }
+  .moving { display: none; }
   .row .parent, .row .tag { display: none; }
   .panels { grid-template-columns: minmax(0, 1fr); }
   .wiki { grid-template-columns: 1fr; }

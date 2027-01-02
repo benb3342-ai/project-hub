@@ -120,11 +120,12 @@ function Section(props: Choosing & {
   const { items, sprintId } = props;
   const { project, move, canEdit, attempt } = useProject();
   const points = items.reduce((total, item) => total + (item.points ?? 0), 0);
-  const { target, listProps } = useDropList(items, (item, beforeId) => {
+  const { target, listProps } = useDropList(
+    items,
+    (item, beforeId) => move(item, beforeId, item.sprint_id === sprintId ? {} : { sprint_id: sprintId }),
     // Epics and features span many sprints, so they stay in their own list.
-    if (props.isClosed || isLarge(item) !== Boolean(props.isForLarge)) return;
-    move(item, beforeId, item.sprint_id === sprintId ? {} : { sprint_id: sprintId });
-  });
+    (item) => !props.isClosed && isLarge(item) === Boolean(props.isForLarge),
+  );
   return (
     <section className="backlog-section">
       <header>
@@ -137,7 +138,7 @@ function Section(props: Choosing & {
         <span className="space" />
         {props.actions}
       </header>
-      <ul className={`rows ${target === null ? "drop-end" : ""}`} {...listProps}>
+      <ul aria-label={props.title} className={`rows ${target === null ? "drop-end" : ""}`} {...listProps}>
         {items.length === 0 && <li className="muted empty-row">{props.empty}</li>}
         {items.map((item) => (
           <li key={item.id} data-item={item.id} className={target === item.id ? "drop-before" : ""} {...dragProps(item, canEdit, `${item.key} ${item.title}`)}>
@@ -165,11 +166,11 @@ function Section(props: Choosing & {
 }
 
 function Row({ item }: { item: Item }) {
-  const { project, items, stateOf } = useProject();
+  const { project, items, stateOf, canEdit } = useProject();
   const assignee = project.members.find((member) => member.id === item.assignee_id);
   const parent = items.find((other) => other.id === item.parent_id);
   return (
-    <Link className="row" href={withItem(item.key)} draggable={false}>
+    <Link className="row" href={withItem(item.key)} draggable={false} aria-describedby={canEdit ? "how-to-move" : undefined}>
       <ItemIcon item={item} />
       <span className="key">{item.key}</span>
       <span className="title">{item.title}</span>

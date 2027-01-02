@@ -6,6 +6,7 @@ import { type Comment, type FieldValue, type FullItem, type ItemChanges, type Ow
 import { type Start, assignableTo, fieldsFor, parentsFor, sprintsFor, startChanges, startsIn, typeChanges, typeOf, typesIn } from "./choices";
 import { Definition } from "./cards";
 import { Checklists } from "./checklists";
+import { type Command, useCommands } from "./commands";
 import { CopyItem, MoveItem } from "./copy-and-move";
 import { FileList, attachTo } from "./files";
 import { CreateBranch, GitLinks } from "./git";
@@ -74,6 +75,28 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
       setProblem(messageOf(cause));
     }
     await Promise.all([reload(), refresh()]).catch(() => {});
+  }
+
+  useCommands(item && canEdit ? commandsFor(item) : []);
+
+  function commandsFor(open: FullItem): Command[] {
+    const group = open.key;
+    const set = (changes: ItemChanges) => () => void attempt(() => api("PATCH", `/items/${open.id}`, changes));
+    const people = assignableTo(project, open).filter((member) => member.id !== open.assignee_id);
+    return [
+      ...people.filter((member) => member.id === account.id).map((me) => ({ name: "Assign to me", group, keys: "a", run: set({ assignee_id: me.id }) })),
+      ...project.states
+        .filter((state) => state.id !== open.state_id && canMove(open.state_id, state, project, account.id))
+        .map((state) => ({ name: `Move to ${state.name}`, group, run: set({ state_id: state.id }) })),
+      ...people.filter((member) => member.id !== account.id).map((member) => ({ name: `Assign to ${member.name}`, group, isQuiet: true, run: set({ assignee_id: member.id }) })),
+      ...(open.assignee_id === null ? [] : [{ name: "Assign to nobody", group, isQuiet: true, run: set({ assignee_id: null }) }]),
+      ...(Object.entries(PRIORITY_NAMES) as [Priority, string][])
+        .filter(([priority]) => priority !== open.priority)
+        .map(([priority, name]) => ({ name: `Set priority to ${name}`, group, isQuiet: true, run: set({ priority }) })),
+      ...([["copy", "Copy this"], ["move", "Move this to another project"], ["template", "Save this as a template"], ["repeat", "Make this repeat"]] as const).map(
+        ([what, name]) => ({ name, group, isQuiet: true, run: () => setDialog(what) }),
+      ),
+    ];
   }
 
   if (!item) {

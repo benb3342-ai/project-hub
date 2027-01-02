@@ -142,7 +142,7 @@ function Card({ card, isTarget, attempt, onMake }: { card: RetroCard; isTarget: 
   const [editing, setEditing] = useState(false);
   const canChange = isAdmin || card.user_id === account.id;
   // While someone edits a card, dragging over its text should select the text.
-  const listProps = { "data-item": card.id, className: isTarget ? "card drop-before" : "card", ...dragProps(card, !editing, card.text) };
+  const listProps = { "data-item": card.id, className: isTarget ? "card drop-before" : "card", ...(!editing && { tabIndex: 0, "aria-describedby": "how-to-move" }), ...dragProps(card, !editing, card.text) };
 
   if (editing) {
     return (
