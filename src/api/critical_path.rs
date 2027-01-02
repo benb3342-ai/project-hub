@@ -11,9 +11,9 @@ use crate::error::Result;
 
 /// Says when the plan ends, and how many working days each piece of unfinished work can slip before that moves.
 /// Work with no days to spare is on the critical path. Below zero, it already overlaps work that waits for it.
-pub fn find(db: &Connection, project_id: i64) -> Result<Value> {
+pub fn find(db: &Connection, project_id: i64, what_if: Option<i64>) -> Result<Value> {
     let days = working_days(db, project_id)?;
-    let items = load_plan(db, project_id)?;
+    let items = load_plan(db, project_id, what_if)?;
     let waits = dependencies::load(db, project_id)?;
 
     // Work that holds other dated work only sums it up, so it doesn't count unless something is linked to it.

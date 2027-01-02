@@ -40,7 +40,11 @@ pub async fn timeline(State(app): State<App>, user: User) -> Result<Json<Value>>
         project["items"] = json!(items);
         project["types"] = json!(types_of(&db, id)?);
         project["milestones"] = json!(milestones(&db, id)?);
-        waits.extend(dependencies::list(&working_days(&db, id)?, &load_plan(&db, id)?, &dependencies::load(&db, id)?));
+        waits.extend(dependencies::list(
+            &working_days(&db, id)?,
+            &load_plan(&db, id, None)?,
+            &dependencies::load(&db, id)?,
+        ));
     }
     // Leave out anything that waits for work in a project this person can't open.
     let is_shown = |id: &Value| id.as_i64().is_some_and(|id| shown.contains(&id));

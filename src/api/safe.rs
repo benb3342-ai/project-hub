@@ -45,7 +45,7 @@ pub async fn get(State(app): State<App>, user: User, Path(project_id): Path<i64>
     Ok(Json(json!({
         "features": features,
         "objectives": objectives,
-        "dependencies": dependencies::list(&working_days(&db, project_id)?, &load_plan(&db, project_id)?, &dependencies::load(&db, project_id)?),
+        "dependencies": dependencies::list(&working_days(&db, project_id)?, &load_plan(&db, project_id, None)?, &dependencies::load(&db, project_id)?),
         "milestones": milestones(&db, project_id)?,
     })))
 }

@@ -249,7 +249,7 @@ export function ProjectPage(props: {
       {tab === "sprints" && <Sprints screen={selected} sprintId={Number(detail) || null} />}
       {tab === "planning" && <Planning screen={selected} />}
       {tab === "calendar" && <Calendar selected={selected} />}
-      {tab === "timeline" && <Timeline screen={selected} />}
+      {tab === "timeline" && <Timeline screen={selected} detail={detail} />}
       {tab === "estimates" && value.project.role !== "viewer" && <Estimates selected={selected} screen={detail} />}
       {tab === "wiki" && <Wiki selected={selected} />}
       {tab === "requests" && value.project.role !== "viewer" && <Requests screen={selected} />}

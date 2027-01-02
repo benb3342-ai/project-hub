@@ -211,11 +211,11 @@ export function Rename(props: { what: string; value: string; onSave: (name: stri
 }
 
 /** Asks before deleting something, or anything else that is hard to undo. */
-export function ConfirmButton(props: { label: string; question: string; onConfirm: () => Promise<unknown> }) {
+export function ConfirmButton(props: { label: string; question: string; onConfirm: () => Promise<unknown>; /** For something that can be put right, unlike deleting. */ isSafe?: boolean }) {
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <button type="button" className="danger" onClick={() => setAsking(true)}>
+      <button type="button" className={props.isSafe ? "primary" : "danger"} onClick={() => setAsking(true)}>
         {props.label}
       </button>
       {asking && (
