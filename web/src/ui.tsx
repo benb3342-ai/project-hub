@@ -282,6 +282,8 @@ const FIELD_NAMES: Record<string, string> = {
   skill_id: "skill",
   interval_id: "Planning Interval",
   milestone_id: "milestone",
+  release_id: "release",
+  module_id: "module",
   business_value: "business value",
   time_criticality: "time criticality",
   risk_reduction: "risk reduction",

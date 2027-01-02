@@ -226,6 +226,8 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
         [id],
     )?);
     project["milestones"] = json!(super::timeline::milestones(&db, id)?);
+    project["releases"] = json!(super::releases::releases_of(&db, id)?);
+    project["modules"] = json!(super::releases::modules_of(&db, id)?);
     project["holidays"] = json!(super::holidays::all(&db)?);
     project["intervals"] = json!(super::safe::intervals_of(&db, id)?);
     project["types"] = json!(super::types::types_of(&db, id)?);

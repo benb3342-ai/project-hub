@@ -20,6 +20,15 @@ pub const BACK_TO_16: &str = "
     DROP VIEW held_up;
     DROP VIEW live_items;
     CREATE VIEW live_items AS SELECT * FROM items WHERE deleted_at IS NULL;
+    DROP TABLE goal_items;
+    DROP TABLE goal_measures;
+    DROP TABLE goals;
+    DROP INDEX items_by_release;
+    DROP INDEX items_by_module;
+    ALTER TABLE items DROP COLUMN release_id;
+    ALTER TABLE items DROP COLUMN module_id;
+    DROP TABLE releases;
+    DROP TABLE modules;
     DROP TABLE timers;
     DROP TABLE sent_weeks;
     ALTER TABLE users DROP COLUMN approver_id;

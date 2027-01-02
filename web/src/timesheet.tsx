@@ -3,20 +3,13 @@
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type DaysOff, type Holiday, type ProjectSummary, api, messageOf } from "./api";
 import { addDays, dayNumber, weekday } from "./days";
+import { FindWork, type FoundWork } from "./find-work";
 import { Link } from "./router";
 import { type Approval, WeekApproval } from "./time-approval";
-import { TypeIcon, type TypeLook } from "./type-icons";
+import { TypeIcon } from "./type-icons";
 import { Problem, addressOf, formatDate, formatShortDate, today } from "./ui";
 
-interface Work extends TypeLook {
-  id: number;
-  key: string;
-  title: string;
-  project_name: string;
-}
-
-interface SheetItem extends Work {
-  state_name: string;
+interface SheetItem extends FoundWork {
   /** Whether the person can still record time on it. */
   is_open: boolean;
   days: { day: string; hours: number; notes: string | null }[];
@@ -182,10 +175,11 @@ export function Timesheet({ projects }: { projects: ProjectSummary[] }) {
       )}
       {loaded && items.length === 0 && <p className="muted">Nothing here yet. Find the work you did below, and type your hours.</p>}
       {loaded && !isLocked && (
-        <AddWork
+        <FindWork
+          label="Add work to the timesheet"
           projects={projects}
-          shown={items}
-          onAdd={(work) => setAdded((all) => ({ ...all, [monday]: [...(all[monday] ?? []), { ...work, is_open: true, days: [] }] }))}
+          leaveOut={items.map((item) => item.id)}
+          onChoose={(work) => setAdded((all) => ({ ...all, [monday]: [...(all[monday] ?? []), { ...work, is_open: true, days: [] }] }))}
         />
       )}
       <p className="muted explanation">
@@ -232,62 +226,5 @@ function HoursBox(props: {
       onKeyDown={props.onKeyDown}
       onBlur={leave}
     />
-  );
-}
-
-/** Finds work in any project the person can change, to add a row for it. */
-function AddWork({ projects, shown, onAdd }: { projects: ProjectSummary[]; shown: SheetItem[]; onAdd: (item: Work & { state_name: string }) => void }) {
-  const [text, setText] = useState("");
-  const [found, setFound] = useState<(Work & { state_name: string })[] | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!text.trim()) {
-      setFound(null);
-      return;
-    }
-    let isCurrent = true;
-    const timer = setTimeout(async () => {
-      try {
-        const { items } = await api<{ items: (Work & { state_name: string })[] }>("GET", `/search?q=${encodeURIComponent(text)}`);
-        if (isCurrent) setFound(items);
-      } catch (cause) {
-        if (isCurrent) setProblem(messageOf(cause));
-      }
-    }, 200);
-    return () => {
-      isCurrent = false;
-      clearTimeout(timer);
-    };
-  }, [text]);
-
-  const canRecord = (item: Work) => projects.some((project) => item.key.startsWith(`${project.key}-`) && project.role !== "viewer" && !project.is_archived);
-  const offered = found?.filter((item) => canRecord(item) && !shown.some((other) => other.id === item.id)).slice(0, 8);
-  return (
-    <div className="add-to-sheet">
-      <input type="search" aria-label="Add work to the timesheet" placeholder="Add work: type its number or words from its title" value={text} onChange={(event) => setText(event.target.value)} />
-      <Problem message={problem} />
-      {offered && (
-        <ul className="rows">
-          {offered.length === 0 && <li className="empty-row muted">No other work matches.</li>}
-          {offered.map((item) => (
-            <li key={item.id}>
-              <button
-                className="row quiet"
-                onClick={() => {
-                  onAdd(item);
-                  setText("");
-                }}
-              >
-                <TypeIcon {...item} />
-                <span className="key">{item.key}</span>
-                <span className="title">{item.title}</span>
-                <span className="muted">{item.project_name}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }

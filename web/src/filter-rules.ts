@@ -13,6 +13,8 @@ type BuiltInField =
   | "label"
   | "sprint"
   | "milestone"
+  | "release"
+  | "module"
   | "team"
   | "parent"
   | "skill"
@@ -63,6 +65,8 @@ const FIELD_NAMES: Record<BuiltInField, string> = {
   label: "Label",
   sprint: "Sprint",
   milestone: "Milestone",
+  release: "Release",
+  module: "Module",
   parent: "Parent",
   skill: "Skill needed",
   due_date: "Due",
@@ -73,7 +77,8 @@ const FIELD_NAMES: Record<BuiltInField, string> = {
 
 /** Every field a project can be filtered by. */
 export const filterFields = (project: Project): FilterField[] => [
-  ...(Object.keys(FIELD_NAMES) as BuiltInField[]),
+  // Until a project has releases or modules, a field of its own may well have one of those names.
+  ...(Object.keys(FIELD_NAMES) as BuiltInField[]).filter((field) => !((field === "release" && project.releases.length === 0) || (field === "module" && project.modules.length === 0))),
   ...project.fields.map((field) => `field:${field.id}` as const),
 ];
 
@@ -173,6 +178,10 @@ export function optionsFor(field: FilterField, { project, items, skills }: Surro
     }
     case "milestone":
       return [{ value: "none", name: "No milestone" }, ...named(project.milestones)];
+    case "release":
+      return [{ value: "none", name: "No release" }, ...named(project.releases)];
+    case "module":
+      return [{ value: "none", name: "No module" }, ...named(project.modules)];
     case "team":
       return named(project.teams);
     case "parent": {
@@ -240,6 +249,8 @@ export function fieldsToMatch(filters: Filters, account: Account, project: Proje
     if (field === "label") fields.label_ids = [Number(value)];
     if (field === "parent") fields.parent_id = Number(value);
     if (field === "milestone") fields.milestone_id = Number(value);
+    if (field === "release") fields.release_id = Number(value);
+    if (field === "module") fields.module_id = Number(value);
     if (field === "skill") fields.skill_id = Number(value);
     const own = ownField(field, project);
     if (own && own.kind !== "date") {
@@ -320,6 +331,10 @@ export function itemFilter(filters: Filters, { project, items, account }: Surrou
         return value === "running" ? item.sprint_id !== null && running.has(item.sprint_id) : idOrNone(item.sprint_id) === value;
       case "milestone":
         return idOrNone(item.milestone_id) === value;
+      case "release":
+        return idOrNone(item.release_id) === value;
+      case "module":
+        return idOrNone(item.module_id) === value;
       case "parent":
         return value === "none" ? item.parent_id === null : isUnder(item, value);
       case "skill":

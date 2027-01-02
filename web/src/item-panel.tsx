@@ -15,7 +15,8 @@ import { CreateBranch, GitLinks } from "./git";
 import { FollowButton, FollowerNames, markRead } from "./inbox";
 import { Links } from "./links";
 import { Markdown, type PageSummary } from "./markdown";
-import { milestonesFor } from "./milestones";
+import { ItemGoals } from "./goals";
+import { milestonesFor, releasesFor } from "./milestones";
 import { canMove } from "./moves";
 import { Lock, VoteButton, WhoSees } from "./private";
 import { ItemIcon, useProject } from "./project";
@@ -260,6 +261,16 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
               />
             </Property>
           )}
+          {(releasesFor(project.releases, item).length > 0 || item.release_id !== null) && (
+            <Property label="Release">
+              <Choice value={item.release_id} options={releasesFor(project.releases, item)} none="None" onChoose={(id) => save({ release_id: id })} />
+            </Property>
+          )}
+          {project.modules.length > 0 && (
+            <Property label="Module">
+              <Choice value={item.module_id} options={project.modules} none="None" onChoose={(id) => save({ module_id: id })} />
+            </Property>
+          )}
           {project.is_safe_on && item.type === "feature" && (
             <Property label="Planning Interval">
               <Choice value={item.interval_id} options={project.intervals} none="None" onChoose={(id) => save({ interval_id: id })} />
@@ -353,6 +364,7 @@ export function ItemPanel({ itemKey, onClose }: { itemKey: string; onClose: () =
       )}
 
       <Links item={item} attempt={attempt} />
+      <ItemGoals item={item} canEdit={canEdit} attempt={attempt} />
 
       <div className="section-title">
         <h3>Time</h3>

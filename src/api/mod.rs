@@ -26,6 +26,7 @@ mod export;
 mod fields;
 mod flow;
 mod git;
+mod goals;
 mod holidays;
 mod home;
 mod import;
@@ -42,9 +43,11 @@ mod page_templates;
 mod pages;
 mod panels;
 mod poker;
+mod progress;
 mod project_templates;
 mod projects;
 mod put_away;
+mod releases;
 pub mod repeats;
 mod requests;
 mod retrospectives;
@@ -174,6 +177,19 @@ pub fn router(app: App) -> Router {
         .route("/templates/{id}", get(templates::get).patch(templates::update).delete(templates::delete))
         .route("/projects/{id}/repeats", get(repeats::list).post(repeats::create))
         .route("/repeats/{id}", patch(repeats::update).delete(repeats::delete))
+        // Releases, modules and goals
+        .route("/projects/{id}/releases", post(releases::create_release))
+        .route(
+            "/releases/{id}",
+            get(releases::get_release).patch(releases::update_release).delete(releases::delete_release),
+        )
+        .route("/releases/{id}/ship", post(releases::ship))
+        .route("/projects/{id}/modules", post(releases::create_module))
+        .route("/modules/{id}", put(releases::update_module).delete(releases::delete_module))
+        .route("/goals", get(goals::list).post(goals::create))
+        .route("/goals/{id}", get(goals::get).put(goals::update).delete(goals::delete))
+        .route("/goal-measures/{id}", put(goals::set_measure))
+        .route("/goals/{id}/items/{item}", put(goals::link).delete(goals::unlink))
         // Sprints
         .route("/sprints/{id}", patch(sprints::update).delete(sprints::delete))
         .route("/sprints/{id}/start", post(sprints::start))

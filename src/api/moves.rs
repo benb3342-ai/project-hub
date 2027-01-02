@@ -13,7 +13,7 @@ use crate::db;
 use crate::error::{Result, forbidden, internal, invalid, not_found};
 
 /// What a column can ask for, and how to say it. A project's own fields are written `field:7`, where 7 is the id.
-const NEEDS: [(&str, &str); 13] = [
+const NEEDS: [(&str, &str); 15] = [
     ("description", "a description"),
     ("assignee", "someone assigned to it"),
     ("points", "points"),
@@ -22,6 +22,8 @@ const NEEDS: [(&str, &str); 13] = [
     ("due_date", "a due date"),
     ("sprint", "a sprint"),
     ("milestone", "a milestone"),
+    ("release", "a release"),
+    ("module", "a module"),
     ("parent", "a parent"),
     ("labels", "a label"),
     ("checklist", "its checklist ticked off"),
@@ -172,7 +174,9 @@ pub fn check_needs(db: &Connection, item_id: i64, to: i64) -> Result<()> {
             "points" | "hours" | "sprint" if is_large => false,
             "description" => item["description"].as_str().unwrap_or_default().trim().is_empty(),
             "points" | "hours" | "start_date" | "due_date" => item[need].is_null(),
-            "assignee" | "sprint" | "milestone" | "parent" => item[format!("{need}_id")].is_null(),
+            "assignee" | "sprint" | "milestone" | "release" | "module" | "parent" => {
+                item[format!("{need}_id")].is_null()
+            }
             "labels" => has_none("SELECT 1 FROM item_labels WHERE item_id = ?")?,
             "checklist" | "criteria" => {
                 let unticked = "SELECT 1 FROM checklist_lines WHERE item_id = ? AND list = ? AND NOT is_done";
