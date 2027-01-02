@@ -17,6 +17,9 @@ use crate::{App, db};
 pub struct Filters {
     text: String,
     rules: Vec<Rule>,
+    /// A search typed in words, such as "person = me and due < friday". `web/src/query.ts` reads it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    query: String,
 }
 
 #[derive(Deserialize, Serialize)]

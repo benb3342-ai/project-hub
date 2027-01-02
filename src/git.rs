@@ -575,6 +575,7 @@ fn link(
 /// `started` is when we began to ask, so anything newer than that is left alone.
 fn save(db: &mut Connection, id: i64, news: &News, started: &str) -> crate::error::Result<()> {
     let tx = db.transaction()?;
+    db::view_as(&tx, db::ITSELF)?;
     let found = tx
         .query_row(
             "SELECT project_id, key, merged_state_id, repositories.created_by, repositories.created_at

@@ -8,6 +8,7 @@ import { asksFor, teamsShown } from "./filter-rules";
 import { useFilters } from "./filters";
 import { ImportButton } from "./import";
 import { People } from "./helpers";
+import { Lock } from "./private";
 import { ItemIcon, useProject } from "./project";
 import { Link, navigate, withItem } from "./router";
 import { CompleteSprint, STATUS_NAMES, SprintForm, sprintDates, sprintName } from "./sprints";
@@ -172,6 +173,7 @@ function Row({ item }: { item: Item }) {
   return (
     <Link className="row" href={withItem(item.key)} draggable={false} aria-describedby={canEdit ? "how-to-move" : undefined}>
       <ItemIcon item={item} />
+      {item.is_private && <Lock />}
       <span className="key">{item.key}</span>
       <span className="title">{item.title}</span>
       {parent && <span className="tag parent">{parent.title}</span>}

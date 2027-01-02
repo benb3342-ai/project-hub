@@ -35,6 +35,8 @@ export interface Rule {
 export interface Filters {
   text: string;
   rules: Rule[];
+  /** A typed search, as query.ts reads it. */
+  query?: string;
 }
 
 /** What a filter needs to know about besides the work item itself. */
@@ -205,6 +207,7 @@ export function isSame(a: Filters, b: Filters): boolean {
   const summary = (filters: Filters) =>
     JSON.stringify([
       filters.text.trim(),
+      filters.query?.trim() ?? "",
       activeRules(filters)
         .map((rule) => [rule.field, rule.is_not, rule.values.toSorted()])
         .sort(),

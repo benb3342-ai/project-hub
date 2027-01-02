@@ -439,6 +439,7 @@ pub async fn delete_state(State(app): State<App>, user: User, Path(id): Path<i64
     let tx = db.transaction()?;
     let project_id = project_of(&tx, "states", id, "That column")?;
     require_role(&tx, &user, project_id, Role::Admin)?;
+    db::view_as(&tx, db::ITSELF)?;
     if db::exists(&tx, "SELECT 1 FROM live_items WHERE state_id = ?", [id])? {
         return Err(conflict("Move the work items out of this column first."));
     }
@@ -592,6 +593,7 @@ pub async fn delete_team(State(app): State<App>, user: User, Path(id): Path<i64>
     require_role(&tx, &user, project_id, Role::Admin)?;
     let in_use = "SELECT 1 FROM live_items WHERE team_id = ?1 UNION SELECT 1 FROM sprints WHERE team_id = ?1
                   UNION SELECT 1 FROM objectives WHERE team_id = ?1";
+    db::view_as(&tx, db::ITSELF)?;
     if db::exists(&tx, in_use, [id])? {
         return Err(conflict(
             "Move this team's work items to another team, and delete its sprints and objectives, first.",

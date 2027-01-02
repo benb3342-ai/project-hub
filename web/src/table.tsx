@@ -8,6 +8,7 @@ import { Tick, useChosen } from "./choosing";
 import { ExportMenu } from "./export";
 import { useFilters } from "./filters";
 import { ImportButton } from "./import";
+import { Lock } from "./private";
 import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
 import { milestonesFor } from "./milestones";
@@ -166,6 +167,12 @@ const COLUMNS = {
     order: (item) => item.hours,
     show: (item) => item.hours,
     edit: (item, _, save) => <TypedCell type="number" value={String(item.hours ?? "")} onSave={(text) => save({ hours: text === "" ? null : Number(text) })} />,
+  },
+  votes: {
+    name: "Votes",
+    isNumber: true,
+    order: (item) => item.votes || null,
+    show: (item) => item.votes || null,
   },
   hours_spent: {
     name: "Hours recorded",
@@ -415,7 +422,8 @@ export function TableView() {
                 <td>
                   <Link className="key" href={withItem(item.key)}>
                     {item.key}
-                  </Link>
+                  </Link>{" "}
+                  {item.is_private && <Lock />}
                 </td>
                 {columns.map((name) => (
                   <Cell

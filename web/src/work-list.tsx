@@ -7,6 +7,7 @@
 //   Person: Me
 //   ```
 //
+// "Search: due < friday" uses the search language.
 // "List: Overdue" shows one of the ready-made lists, and "View: Name" a view shared with the project.
 
 import { useState } from "react";
@@ -15,6 +16,7 @@ import { type Filters, type FilterField, type Rule, type Surroundings, fieldName
 import { useMatching, useSurroundings } from "./filters";
 import { LISTS, Rows, useWork } from "./panels";
 import { useProject } from "./project";
+import { readSearch } from "./query";
 import { Link } from "./router";
 import { Dialog, Field, Form, textFrom } from "./ui";
 
@@ -76,8 +78,12 @@ function readLines(text: string, surroundings: Surroundings): Wanted {
       const view = sharedViews(project).find((option) => isCalled(option.name, value));
       if (!view) return stop(`There is no view called "${value}" shared with this project.`);
       // Rules about fields that have been deleted would hide everything.
-      const { text, rules } = withoutDeletedFields(view.filters, project);
-      wanted.filters = { text, rules: [...rules, ...wanted.filters.rules] };
+      const { text, rules, query } = withoutDeletedFields(view.filters, project);
+      wanted.filters = { text, rules: [...rules, ...wanted.filters.rules], query };
+    } else if (isCalled("Search", name)) {
+      const { problem } = readSearch(value, surroundings);
+      if (problem) return stop(`The search in this list of work has a mistake. ${problem}`);
+      wanted.filters.query = value;
     } else if (field) {
       const rule = readRule(field, line.trim().slice(fieldName(field, project).length + 1).trim(), surroundings);
       if (typeof rule === "string") return stop(rule);
@@ -119,11 +125,14 @@ export function LiveWork({ text }: { text: string }) {
 /** What the form can ask about. Anything else can be added to the page by hand. */
 const ASKED: FilterField[] = ["state", "type", "assignee", "priority", "label", "sprint", "milestone", "parent"];
 const MATCHING = "matching";
+const TYPED = "typed";
 
 /** Asks what a new list should show, and gives the lines to put in the page. */
 export function WorkListForm({ onClose, onAdd }: { onClose: () => void; onAdd: (block: string) => void }) {
   const surroundings = useSurroundings();
   const { project } = surroundings;
+  const [search, setSearch] = useState("");
+  const { problem } = readSearch(search, surroundings);
   const [show, setShow] = useState(`List: ${LISTS.overdue}`);
   const views = sharedViews(project);
   const fields = [...ASKED, ...project.fields.filter((field) => field.kind === "choice").map((field) => `field:${field.id}` as const)]
@@ -132,8 +141,9 @@ export function WorkListForm({ onClose, onAdd }: { onClose: () => void; onAdd: (
     .filter(({ options }) => options.some((option) => option.value !== "none" && option.value !== "running"));
 
   async function add(data: FormData) {
+    if (show === TYPED && (problem || !search.trim())) throw new Error(problem ?? "Type a search first.");
     const lines =
-      show === MATCHING ? fields.flatMap(({ field, name }) => (textFrom(data, field) ? [`${name}: ${textFrom(data, field)}`] : [])) : [show];
+      show === TYPED ? [`Search: ${search.trim()}`] : show === MATCHING ? fields.flatMap(({ field, name }) => (textFrom(data, field) ? [`${name}: ${textFrom(data, field)}`] : [])) : [show];
     if (lines.length === 0) throw new Error("Choose at least one thing for the work to match.");
     onAdd(`\`\`\`work\n${lines.join("\n")}\n\`\`\``);
   }
@@ -158,8 +168,14 @@ export function WorkListForm({ onClose, onAdd }: { onClose: () => void; onAdd: (
               </optgroup>
             )}
             <option value={MATCHING}>Work that matches…</option>
+            <option value={TYPED}>A typed search…</option>
           </select>
         </Field>
+        {show === TYPED && (
+          <Field label="Search" hint={problem ?? "Such as: priority >= high and is not finished"}>
+            <input value={search} spellCheck={false} maxLength={2000} placeholder="person = me and due < friday" onChange={(event) => setSearch(event.target.value)} />
+          </Field>
+        )}
         {show === MATCHING &&
           fields.map(({ field, name, options }) => (
             <Field key={field} label={name}>

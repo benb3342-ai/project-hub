@@ -56,6 +56,7 @@ mod transfer;
 mod two_step;
 mod types;
 mod views;
+mod votes;
 mod workload;
 
 pub use items::{History, apply_changes, move_by_itself};
@@ -68,7 +69,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use serde_json::Value;
 
-use crate::auth::User;
+use crate::auth::{User, remember_viewer};
 use crate::calendar::parse_date;
 use crate::error::{AppError, Result, invalid, not_found};
 use crate::{App, web};
@@ -188,6 +189,7 @@ pub fn router(app: App) -> Router {
         .route("/items/by-key/{key}", get(items::get_by_key))
         .route("/items/{id}", patch(items::update).delete(items::delete))
         .route("/items/{id}/move", post(items::move_item))
+        .route("/items/{id}/vote", put(votes::add).delete(votes::remove))
         .route("/items/{id}/copy", post(copy::copy))
         .route("/items/{id}/transfer", post(transfer::transfer))
         .route("/checklist-lines/{id}", patch(checklists::update).delete(checklists::delete))
@@ -284,6 +286,7 @@ pub fn router(app: App) -> Router {
         .route("/repositories/{id}/check", post(git::check))
         .route("/items/{id}/branch", post(git::create_branch))
         .fallback(|| async { not_found("That address") })
+        .layer(middleware::from_fn(remember_viewer))
         .layer(middleware::from_fn_with_state(app.clone(), save_in_background));
 
     Router::new()

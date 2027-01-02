@@ -176,13 +176,16 @@ type Used = BTreeSet<(i64, i64)>;
 /// Does what the rules say about new work.
 pub fn after_creating(db: &Connection, user: &User, item_id: i64) -> Result<()> {
     let mut used = Used::new();
-    happened(db, user, item_id, "created", &mut used)?;
-    happened(db, user, item_id, "moved", &mut used)
+    // Rules work the same whoever sets them off, even on a private epic that they can't see.
+    db::viewing_as(db, db::ITSELF, || {
+        happened(db, user, item_id, "created", &mut used)?;
+        happened(db, user, item_id, "moved", &mut used)
+    })
 }
 
 /// Does what the rules say about work that has changed column.
 pub fn after_moving(db: &Connection, user: &User, item_id: i64) -> Result<()> {
-    moved(db, user, item_id, &mut Used::new())
+    db::viewing_as(db, db::ITSELF, || moved(db, user, item_id, &mut Used::new()))
 }
 
 fn moved(db: &Connection, user: &User, item_id: i64, used: &mut Used) -> Result<()> {

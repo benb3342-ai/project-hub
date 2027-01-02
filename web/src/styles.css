@@ -679,6 +679,23 @@ th, td { text-align: left; padding: 4px 24px 4px 0; border-bottom: 1px solid var
 .helpers { grid-column: 1 / -1; }
 .helpers > div { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .helper { display: inline-flex; gap: 6px; align-items: center; }
+.lock { flex: none; width: 13px; height: 13px; fill: var(--amber); vertical-align: -2px; }
+.helpers .check input[type="checkbox"] { margin: 0; align-self: center; }
+.who-sees { max-width: 300px; }
+.who-sees small { display: block; margin: 4px 0 8px; }
+.vote.voted { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+/* Typing a search */
+.typed-search { flex-basis: 100%; min-width: 0; }
+.typed-search-line { display: flex; gap: 8px; align-items: center; }
+.typed-search-line input { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.typed-search [role="status"] { margin: 6px 0 0; font-size: 13px; }
+.next-words { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.next-words button { padding: 2px 8px; font-size: 12px; }
+.typed-search-help { width: min(480px, 80vw); font-size: 13px; }
+.typed-search-help button { display: block; text-align: left; white-space: normal; }
+.typed-search-help button small { display: block; }
+
 .thread { margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
 .thread .comment:first-child { margin-top: 0; }
 .quoted { display: block; width: 100%; margin: 0 0 10px; padding: 2px 0 2px 10px; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; color: var(--muted); background: none; border: 0; border-left: 3px solid var(--amber); border-radius: 0; }

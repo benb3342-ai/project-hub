@@ -209,6 +209,8 @@ pub async fn schedule(
     require_role(&tx, &user, project_id, Role::Member)?;
     let everyone = working_days(&tx, project_id)?;
     let mut people: HashMap<i64, WorkingDays> = HashMap::new();
+    // Private work can push other work back, so it counts whoever is asking.
+    db::view_as(&tx, db::ITSELF)?;
     let mut items = load_plan(&tx, project_id)?;
     let waits_for = load_dependencies(&tx, project_id)?;
 

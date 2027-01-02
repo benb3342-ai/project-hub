@@ -88,14 +88,14 @@ fn copy_item(db: &Connection, user: &User, project_id: i64, original: i64, paren
         "INSERT INTO items (project_id, number, type, work_type_id, title, description, priority, points, hours,
                             start_date, due_date, rank, state_id, team_id, sprint_id, parent_id, assignee_id, skill_id,
                             milestone_id, interval_id, business_value, time_criticality, risk_reduction, job_size,
-                            created_by, created_at, updated_at, state_since)
+                            is_private, created_by, created_at, updated_at, state_since)
          SELECT project_id, ?2, type, work_type_id, title, description, priority, points, hours,
                 start_date, due_date, (SELECT max(rank) + 1 FROM items WHERE project_id = ?6), ?3, team_id,
                 (SELECT id FROM sprints WHERE id = sprint_id AND status <> 'completed'), ?4,
                 (SELECT user_id FROM memberships JOIN users ON users.id = user_id
                  WHERE user_id = assignee_id AND memberships.project_id = ?6 AND role <> 'viewer' AND is_active),
                 skill_id, milestone_id, interval_id, business_value, time_criticality, risk_reduction, job_size,
-                ?5, {now}, {now}, {now}
+                is_private, ?5, {now}, {now}, {now}
          FROM items WHERE id = ?1",
         now = db::NOW
     ))?
@@ -113,6 +113,7 @@ fn copy_item(db: &Connection, user: &User, project_id: i64, original: i64, paren
         "INSERT INTO item_helpers (item_id, user_id) SELECT ?2, item_helpers.user_id FROM item_helpers
          JOIN items ON items.id = ?2 JOIN memberships USING (project_id, user_id)
          WHERE item_id = ?1 AND role <> 'viewer'",
+        "INSERT INTO item_readers (item_id, user_id) SELECT ?2, user_id FROM item_readers WHERE item_id = ?1",
         "INSERT INTO field_values (item_id, field_id, value)
          SELECT ?2, field_id, value FROM field_values WHERE item_id = ?1",
         "INSERT INTO checklist_lines (item_id, list, text, position)

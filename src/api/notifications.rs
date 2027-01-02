@@ -51,7 +51,8 @@ pub fn find(db: &Connection, user: &User, only: &str) -> Result<Vec<Value>> {
                          (SELECT substr(body, 1, 300) FROM page_comments WHERE id = page_comment_id)) AS comment
          {VISIBLE} AND {only} ORDER BY notifications.id DESC LIMIT {MAX_SHOWN}"
     );
-    Ok(db::rows(db, &sql, params![user.id, user.is_admin])?)
+    // Emails are written for each person in turn, so this can't rely on who is asking.
+    db::viewing_as(db, user.id, || Ok(db::rows(db, &sql, params![user.id, user.is_admin])?))
 }
 
 pub async fn list(State(app): State<App>, user: User, Query(filter): Query<Filter>) -> Result<Json<Vec<Value>>> {

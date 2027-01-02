@@ -8,6 +8,7 @@ import { Link, withItem } from "./router";
 import { type Surroundings, columnsOf } from "./table";
 import { ICONS } from "./type-icons";
 import { People } from "./helpers";
+import { Lock } from "./private";
 import { Popover, PriorityIcon, formatDate, formatShortDate, localDay, today } from "./ui";
 
 /** What one person has chosen to see on cards. */
@@ -26,6 +27,7 @@ const DETAILS = {
   age: "Time in column",
   checks: "Ticked off",
   points: "Points",
+  votes: "Votes",
   assignee: "Assignee",
 };
 
@@ -93,6 +95,11 @@ export function Card({ item, look, facts }: { item: Item; look: CardLook; facts:
     has("age") && !isFinished && <Age key="age" item={item} column={stateOf(item)?.name ?? ""} />,
     <span key="space" className="space" />,
     has("checks") && item.checks > 0 && <TickedOff key="checks" item={item} />,
+    has("votes") && item.votes > 0 && (
+      <span key="votes" className="muted" title={`${item.votes} ${item.votes === 1 ? "vote" : "votes"}`}>
+        ▲ {item.votes}
+      </span>
+    ),
     has("points") && item.points !== null && (
       <span key="points" className="points" title={`${item.points} points`}>
         {item.points}
@@ -109,7 +116,7 @@ export function Card({ item, look, facts }: { item: Item; look: CardLook; facts:
       title={look.isCompact ? item.title : undefined}
     >
       <span className="card-top">
-        <ItemIcon item={item} /> {has("key") && <span className="key">{item.key}</span>}
+        <ItemIcon item={item} /> {item.is_private && <Lock />} {has("key") && <span className="key">{item.key}</span>}
         {look.isCompact && title}
         {look.isCompact && labels.length > 0 && (
           <span className="compact-labels">

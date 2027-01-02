@@ -29,7 +29,7 @@ const MOST_DESCRIPTION: usize = 50_000;
 
 /// What a column can hold, and the headings that usually mean it, most likely first.
 /// `number` is the item's number in the tool it came from, which rows use to name their parent.
-const FIELDS: [(&str, &[&str]); 17] = [
+const FIELDS: [(&str, &[&str]); 18] = [
     ("title", &["title", "title 1", "summary", "name", "task", "task name", "subject"]),
     ("type", &["type", "issue type", "work item type"]),
     ("description", &["description", "details", "notes"]),
@@ -47,6 +47,7 @@ const FIELDS: [(&str, &[&str]); 17] = [
     ("skill_id", &["skill needed", "skill"]),
     ("start_date", &["starts", "start date", "start"]),
     ("due_date", &["due", "due date", "target date", "finish date", "end date", "finish", "deadline"]),
+    ("is_private", &["private"]),
 ];
 
 /// Built-in fields that are chosen from a list, so what the file says has to be matched to something.
@@ -585,6 +586,9 @@ impl Plan {
             }
         }
         fields.insert("helper_ids".into(), json!(helpers));
+        // Anything but a clear no keeps it private, as that is the safer mistake.
+        let is_private = value("is_private").is_some_and(|text| !is_no(text));
+        fields.insert("is_private".into(), json!(is_private));
 
         let mut own_values = Map::new();
         for field in &project.fields {
@@ -602,7 +606,7 @@ impl Plan {
                 "date" => spreadsheet::parse_date(text, self.is_day_first).map(|day| json!(day.to_string())),
                 "checkbox" => match text.to_lowercase().as_str() {
                     "yes" | "y" | "true" | "1" | "x" | "on" => Some(json!(true)),
-                    "no" | "n" | "false" | "0" | "off" => Some(json!(false)),
+                    _ if is_no(text) => Some(json!(false)),
                     _ => None,
                 },
                 // Choices are matched up below.
@@ -841,6 +845,10 @@ impl Plan {
         }
         sprints::snapshot_active(db, project_id)
     }
+}
+
+fn is_no(text: &str) -> bool {
+    ["no", "n", "false", "0", "off"].contains(&text.to_lowercase().as_str())
 }
 
 /// What a row says for a field that holds one thing. Jira lists every sprint an item was in, latest last.

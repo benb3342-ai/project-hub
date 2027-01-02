@@ -320,6 +320,8 @@ export function describe({ field, old_value, new_value }: Pick<Activity, "field"
   if (field === "project") return `moved this from ${before} to ${after}`;
   if (field === "created") return after ? `copied this from ${after}` : "created this";
   if (field === "restored") return "restored this from the bin";
+  if (field === "is_private") return after === "yes" ? "made this private" : "let everyone in the project see this";
+  if (field === "readers") return after ? `shared this with ${after}` : "stopped sharing this with anyone else";
   if (field === "description") return "edited the description";
   if (field === "attachment") return after ? `attached ${after}` : `deleted the file ${before}`;
   if (field === "waits_for") return after ? `made this wait for ${after}` : `stopped this waiting for ${before}`;

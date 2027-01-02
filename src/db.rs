@@ -1,7 +1,10 @@
 //! Opening the database, upgrading it, and small query helpers.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 
+use rusqlite::functions::FunctionFlags;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Params};
 use serde_json::{Map, Value, json};
@@ -38,6 +41,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("schema/28-audit-and-access.sql"),
     include_str!("schema/29-company-accounts-and-email.sql"),
     include_str!("schema/30-helpers-and-reactions.sql"),
+    include_str!("schema/31-votes-and-private-work.sql"),
 ];
 
 pub const DATABASE_FILE: &str = "data.db";
@@ -52,6 +56,7 @@ pub fn open(data_dir: &Path, backups: &Path) -> Result<Connection, Box<dyn std::
     let mut db = Connection::open(data_dir.join(DATABASE_FILE))?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "foreign_keys", true)?;
+    add_functions(&db)?;
     let version = schema_version(&db)?;
     if version > 0 && version < MIGRATIONS.len() {
         let file = crate::backup::before_upgrade(&db, data_dir, backups)?;
@@ -65,7 +70,46 @@ pub fn open(data_dir: &Path, backups: &Path) -> Result<Connection, Box<dyn std::
 pub fn open_reader(data_dir: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open(data_dir.join(DATABASE_FILE))?;
     db.pragma_update(None, "query_only", true)?;
+    add_functions(&db)?;
     Ok(db)
+}
+
+// Who is asking
+//
+// Some work is private. The view `live_items` leaves out what the viewer can't see, so that no query has to
+// remember to. Each time a request takes a connection, `AppState` says who it is for. Nobody in particular
+// sees no private work, so forgetting to say hides too much rather than too little.
+
+/// Someone who isn't signed in, or what everyone in a project may see.
+pub const NOBODY: i64 = 0;
+/// Project Hub itself, which sees everything: for sums, rules and checks that must come out the same for everyone.
+pub const ITSELF: i64 = -1;
+
+/// Adds `viewer()`, which the views use, and `view_as(id)`, which changes it and returns who it was before.
+pub fn add_functions(db: &Connection) -> rusqlite::Result<()> {
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_INNOCUOUS;
+    let viewer = Arc::new(AtomicI64::new(NOBODY));
+    let asked = viewer.clone();
+    db.create_scalar_function("viewer", 0, flags, move |_| Ok(asked.load(Ordering::Relaxed)))?;
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY;
+    db.create_scalar_function("view_as", 1, flags, move |given| Ok(viewer.swap(given.get(0)?, Ordering::Relaxed)))
+}
+
+/// Makes the connection see what someone can see, until the next request takes it. Returns who it was before.
+pub fn view_as(db: &Connection, viewer: i64) -> rusqlite::Result<i64> {
+    db.prepare_cached("SELECT view_as(?)")?.query_row([viewer], |row| row.get(0))
+}
+
+/// Does some work seeing what someone else can see, then goes back.
+pub fn viewing_as<T, E: From<rusqlite::Error>>(
+    db: &Connection,
+    viewer: i64,
+    work: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let before = view_as(db, viewer)?;
+    let result = work();
+    view_as(db, before)?;
+    result
 }
 
 /// Whether this is the connection that can only read.

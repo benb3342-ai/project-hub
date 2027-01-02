@@ -37,6 +37,11 @@ fn find(db: &Connection, id: i64) -> Result<Sprint> {
 /// Saves today's totals, and what it holds, for every running sprint in a project. Call this after
 /// any change that could affect them; the last call each day is the one that counts.
 pub fn snapshot_active(db: &Connection, project_id: i64) -> Result<()> {
+    // The totals are the same for everyone, so they include private work.
+    db::viewing_as(db, db::ITSELF, || save_totals(db, project_id))
+}
+
+fn save_totals(db: &Connection, project_id: i64) -> Result<()> {
     // Epics and features are left out because their work is in the stories below
     // them, and cancelled work is left out because nobody is going to do it.
     db.prepare_cached(
@@ -207,6 +212,8 @@ pub async fn complete(
             return Err(invalid("Move unfinished work to a planned sprint for the same team."));
         }
     }
+    // Private work moves on too, even if this person can't see it.
+    db::view_as(&tx, db::ITSELF)?;
     // Save the final totals before unfinished work leaves, so the burndown stays true.
     snapshot_active(&tx, sprint.project_id)?;
     tx.execute("UPDATE sprints SET status = 'completed' WHERE id = ?", [id])?;
