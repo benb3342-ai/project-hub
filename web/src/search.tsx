@@ -1,7 +1,8 @@
-// One search across the work items, wiki pages and comments in every project.
+// One search across the work items, wiki pages and comments in every project, and the things people can do.
 
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { api, messageOf } from "./api";
+import { type Command, Keys, open } from "./commands";
 import { Link, navigate } from "./router";
 import { TypeIcon, type TypeLook } from "./type-icons";
 import { Dialog, Problem, addressOf, formatTime } from "./ui";
@@ -17,7 +18,10 @@ interface Found {
 
 interface Result {
   id: string;
-  href: string;
+  /** Where it goes, or what it does. */
+  href?: string;
+  run?: () => void;
+  keys?: string;
   icon: ReactNode;
   itemKey?: string;
   title: string;
@@ -28,27 +32,27 @@ interface Result {
 
 const shortcut = /Mac|iP(hone|ad)/.test(navigator.platform) ? "⌘ K" : "Ctrl K";
 
-/** The sidebar's search button. Ctrl+K opens it from anywhere. */
+/** Ctrl+K does the same from anywhere. */
 export function SearchButton() {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        if (!document.querySelector("dialog[open]")) setOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
   return (
-    <>
-      <button className="search-button" onClick={() => setOpen(true)}>
-        Search <kbd>{shortcut}</kbd>
-      </button>
-      {open && <SearchDialog onClose={() => setOpen(false)} />}
-    </>
+    <button className="search-button" onClick={() => open("menu")}>
+      Search <kbd>{shortcut}</kbd>
+    </button>
   );
+}
+
+/** The commands that fit what someone has typed, or the most useful ones before they type anything. */
+function commandsFor(commands: Command[], typed: string): { title: string; results: Result[] }[] {
+  const words = typed.toLowerCase().split(/\s+/);
+  const fitting = typed
+    ? commands.filter(({ name }) => words.every((word) => ` ${name.toLowerCase()}`.includes(` ${word}`))).slice(0, 8)
+    : commands.filter(({ isQuiet }) => !isQuiet);
+  return [...new Set(fitting.map(({ group }) => group))].map((group) => ({
+    title: group,
+    results: fitting
+      .filter((command) => command.group === group)
+      .map(({ name, keys, run }) => ({ id: `command-${group}-${name}`.replace(/\W+/g, "-"), run, keys, icon: null, title: name, note: "", text: "" })),
+  }));
 }
 
 function groupsOf(found: Found): { title: string; results: Result[] }[] {
@@ -102,7 +106,7 @@ function groupsOf(found: Found): { title: string; results: Result[] }[] {
   ].filter((group) => group.results.length > 0);
 }
 
-function SearchDialog({ onClose }: { onClose: () => void }) {
+export function SearchDialog({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
   const [text, setText] = useState("");
   /** The latest answer, with the words it was for. */
   const [answer, setAnswer] = useState<{ found: Found; words: string[] } | null>(null);
@@ -134,7 +138,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
     };
   }, [typed]);
 
-  const groups = answer ? groupsOf(answer.found) : [];
+  const groups = [...commandsFor(commands, typed), ...(answer ? groupsOf(answer.found) : [])];
   const results = groups.flatMap((group) => group.results);
   const active = results[chosen];
   useEffect(() => void list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }), [chosen]);
@@ -146,9 +150,15 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
       setChosen((chosen + step + results.length) % results.length);
     } else if (event.key === "Enter" && active) {
       event.preventDefault();
-      onClose();
-      navigate(active.href);
+      choose(active);
     }
+  }
+
+  function choose(result: Result) {
+    onClose();
+    if (result.href) navigate(result.href);
+    // Once this has closed, so that it doesn't take the focus back from whatever opens.
+    else setTimeout(() => result.run?.());
   }
 
   return (
@@ -161,9 +171,12 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
         aria-controls="search-results"
         aria-activedescendant={active && `found-${active.id}`}
         aria-label="Search every project"
-        placeholder="Work items, wiki pages and comments in every project"
+        placeholder="Find anything, or type what you want to do"
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          setChosen(0);
+        }}
         onKeyDown={onKeyDown}
       />
       <Problem message={problem} />
@@ -172,32 +185,42 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
         {groups.map((group) => (
           <div key={group.title} role="group" aria-label={group.title}>
             <h3>{group.title}</h3>
-            {group.results.map((result) => (
-              <Link
-                key={result.id}
-                id={`found-${result.id}`}
-                className="result"
-                role="option"
-                aria-selected={result === active}
-                tabIndex={-1}
-                href={result.href}
-                onClick={onClose}
-              >
-                <span className="result-top">
-                  {result.icon}
-                  {result.itemKey && <span className="key">{result.itemKey}</span>}
-                  <span className="title">
-                    <Marked text={result.title} words={answer!.words} />
+            {group.results.map((result) => {
+              const props = {
+                id: `found-${result.id}`,
+                className: "result",
+                role: "option",
+                "aria-selected": result === active,
+                tabIndex: -1,
+              };
+              if (!result.href) {
+                return (
+                  <div key={result.id} {...props} onClick={() => choose(result)}>
+                    <span className="result-top">
+                      <span className="title">{result.title}</span>
+                      {result.keys && <span className="result-keys"><Keys keys={result.keys} /></span>}
+                    </span>
+                  </div>
+                );
+              }
+              return (
+                <Link key={result.id} {...props} href={result.href} onClick={onClose}>
+                  <span className="result-top">
+                    {result.icon}
+                    {result.itemKey && <span className="key">{result.itemKey}</span>}
+                    <span className="title">
+                      <Marked text={result.title} words={answer!.words} />
+                    </span>
+                    <span className="muted note-text">{result.note}</span>
                   </span>
-                  <span className="muted note-text">{result.note}</span>
-                </span>
-                {result.text && (
-                  <span className="muted excerpt">
-                    <Marked text={withoutFormatting(result.text)} words={answer!.words} />
-                  </span>
-                )}
-              </Link>
-            ))}
+                  {result.text && (
+                    <span className="muted excerpt">
+                      <Marked text={withoutFormatting(result.text)} words={answer!.words} />
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
           </div>
         ))}
       </div>

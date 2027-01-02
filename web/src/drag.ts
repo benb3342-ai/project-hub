@@ -1,4 +1,5 @@
-// Dragging cards between and within lists, using the browser's own drag and drop.
+// Dragging cards between and within lists, using the browser's own drag and drop. pick-up.ts does the same for
+// fingers and keyboards.
 
 import { type DragEvent, useState } from "react";
 
@@ -28,7 +29,7 @@ export function dragProps(card: Card, enabled: boolean, text: string) {
 }
 
 /** Makes a list accept cards. Each card in it needs a `data-item` attribute holding its id. */
-export function useDropList<T extends Card>(cards: T[], onDrop: (card: T, beforeId: number | null) => void) {
+export function useDropList<T extends Card>(cards: T[], onDrop: (card: T, beforeId: number | null) => void, accepts: (card: T) => boolean = () => true) {
   // The card the drop would land in front of: null for the end, undefined when nothing is over the list.
   const [target, setTarget] = useState<number | null | undefined>();
 
@@ -44,8 +45,9 @@ export function useDropList<T extends Card>(cards: T[], onDrop: (card: T, before
   return {
     target,
     listProps: {
+      "data-drop": true,
       onDragOver(event: DragEvent) {
-        if (!dragged) return;
+        if (!dragged || !accepts(dragged as T)) return;
         event.preventDefault();
         setTarget(findTarget(event));
       },
@@ -53,7 +55,7 @@ export function useDropList<T extends Card>(cards: T[], onDrop: (card: T, before
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTarget(undefined);
       },
       onDrop(event: DragEvent) {
-        if (!dragged) return;
+        if (!dragged || !accepts(dragged as T)) return;
         event.preventDefault();
         const beforeId = findTarget(event);
         setTarget(undefined);

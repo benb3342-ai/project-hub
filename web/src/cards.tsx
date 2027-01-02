@@ -64,7 +64,7 @@ function concernsOf(item: Item, project: Project): Concern[] {
 }
 
 export function Card({ item, look, facts }: { item: Item; look: CardLook; facts: Fact[] }) {
-  const { project, stateOf } = useProject();
+  const { project, stateOf, canEdit } = useProject();
   const has = (key: keyof typeof DETAILS) => look.shown.includes(key);
   const isFinished = ["done", "cancelled"].includes(stateOf(item)?.category ?? "");
   const concerns = isFinished ? [] : concernsOf(item, project);
@@ -105,6 +105,7 @@ export function Card({ item, look, facts }: { item: Item; look: CardLook; facts:
       className={`card ${look.isCompact ? "compact" : ""} ${concerns[0] ? `coloured colour-${project.card_colours[concerns[0]]}` : ""}`}
       href={withItem(item.key)}
       draggable={false}
+      aria-describedby={canEdit ? "how-to-move" : undefined}
       title={look.isCompact ? item.title : undefined}
     >
       <span className="card-top">

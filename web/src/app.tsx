@@ -7,12 +7,13 @@ import { Admin } from "./admin";
 import { type Account, type ProjectSummary, api, messageOf } from "./api";
 import { AskForm, Asked } from "./ask";
 import { AuditLog } from "./audit";
+import { CommandKeys, open, useCommands } from "./commands";
 import { Home } from "./home";
 import { Inbox, useUnreadCount } from "./inbox";
 import { NewProject } from "./new-project";
 import { ProjectPage } from "./project";
 import { PutAwayProjects } from "./put-away";
-import { Link, useLocation } from "./router";
+import { Link, navigate, useLocation } from "./router";
 import { SearchButton } from "./search";
 import { SignIn } from "./sign-in";
 import { TimeReport } from "./time-report";
@@ -71,10 +72,52 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
     window.dispatchEvent(new Event("signed-out"));
   }
 
+  const go = (to: string) => () => navigate(to);
+  useCommands([
+    { name: "Go to Home", group: "Everywhere", keys: "g h", run: go("/") },
+    { name: "Go to Inbox", group: "Everywhere", keys: "g i", run: go("/inbox") },
+    { name: "Go to Time", group: "Everywhere", keys: "g t", run: go("/time") },
+    ...current.map((project) => ({ name: `Open ${project.name}`, group: "Projects", isQuiet: project.key === projectKey, run: go(`/p/${project.key}/board`) })),
+    { name: "Create a project", group: "Everywhere", run: () => setCreating(true) },
+    ...(account.is_admin ? [{ name: "Go to Admin", group: "Everywhere", run: go("/admin") }] : []),
+    { name: "Go to your account", group: "Everywhere", run: go("/account") },
+    { name: "Go to archived projects", group: "Everywhere", isQuiet: true, run: go("/projects") },
+    { name: "Search", group: "Everywhere", keys: "/", isQuiet: true, run: () => open("menu") },
+    { name: "Show the keyboard shortcuts", group: "Everywhere", keys: "?", run: () => open("keys") },
+    { name: "Sign out", group: "Everywhere", isQuiet: true, run: () => void signOut() },
+  ]);
+
+  // On a phone the sidebar is hidden until someone opens it.
+  const [isMenuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [path]);
+
   const here = (address: string) => (path === address ? "page" : undefined);
   return (
     <div className="frame">
-      <nav className="sidebar" aria-label="Main">
+      <header className="phone-bar">
+        <button className="quiet" aria-label="Menu" aria-expanded={isMenuOpen} onClick={() => setMenuOpen(!isMenuOpen)}>
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3 5h14M3 10h14M3 15h14" />
+          </svg>
+        </button>
+        <Link href="/" className="brand">
+          <img src="/icon.svg" alt="" /> Project Hub
+        </Link>
+        <button className="quiet" aria-label="Search" onClick={() => open("menu")}>
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="9" cy="9" r="5.5" />
+            <path d="m13 13 4 4" />
+          </svg>
+        </button>
+        <Link href="/inbox" className="phone-inbox" aria-label={unread > 0 ? `Inbox, ${unread} unread` : "Inbox"}>
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3 11.5 5.5 4h9l2.5 7.5V16H3zM3 11.5h4.5a2.5 2.5 0 0 0 5 0H17" />
+          </svg>
+          {unread > 0 && <span className="count">{unread}</span>}
+        </Link>
+      </header>
+      {isMenuOpen && <div className="phone-shade" onClick={() => setMenuOpen(false)} />}
+      <nav className={isMenuOpen ? "sidebar open" : "sidebar"} aria-label="Main">
         <Link href="/" className="brand">
           <img src="/icon.svg" alt="" /> Project Hub
         </Link>
@@ -129,6 +172,7 @@ function SignedIn({ account, onChanged }: { account: Account; onChanged: () => P
         {page === "admin" && account.is_admin && (projectKey === "audit" ? <AuditLog /> : <Admin account={account} />)}
         {page === "account" && (projectKey === "api" ? <ApiGuide /> : <AccountPage account={account} onChanged={onChanged} />)}
       </main>
+      <CommandKeys />
       {creating && <NewProject onClose={() => setCreating(false)} onCreated={loadProjects} />}
     </div>
   );

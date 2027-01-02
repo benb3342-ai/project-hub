@@ -38,6 +38,7 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Company accounts:** let people sign in with the account they already have, from Active Directory or another LDAP directory on your own network. Anyone who leaves is locked out within an hour.
 - **Audit log:** administrators see who signed in, changed settings, or gave someone access.
 - **API:** let your own scripts read and change work with access tokens. The guide is built in, with examples for Linux and PowerShell.
+- **Keyboard, touch and phones:** press Ctrl+K to find anything or do anything, and ? to see the other shortcuts. Move cards with a finger or the arrow keys as well as a mouse. Every screen fits a phone.
 - **Spreadsheets:** save work items, recorded time and estimates as CSV files for Excel. Import work from Excel, Jira or Azure DevOps, matching up the columns and checking the result first.
 - **Backups:** everything in one file, made every night and restored with one command.
 - **Bin:** deleted work items, pages, comments and estimates can be restored for 30 days.
@@ -150,6 +151,8 @@ node tests/browser/starting.mjs target/release/project-hub
 node tests/browser/overview.mjs target/release/project-hub
 node tests/browser/access.mjs target/release/project-hub
 node tests/browser/company.mjs target/release/project-hub
+node tests/browser/keyboard.mjs target/release/project-hub
+node tests/browser/phone.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

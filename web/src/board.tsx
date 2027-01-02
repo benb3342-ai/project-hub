@@ -161,7 +161,7 @@ export function Board() {
   const isEveryLaneFolded = laneKeys.every((key) => layout.foldedLanes.includes(key));
   const isFolded = (state: State) => layout.foldedColumns.includes(state.id);
   const foldColumn = (state: State) => changeLayout({ foldedColumns: toggled(layout.foldedColumns, state.id) });
-  const widths = { gridTemplateColumns: states.map((state) => (isFolded(state) ? "44px" : "minmax(230px, 1fr)")).join(" ") };
+  const widths = { gridTemplateColumns: states.map((state) => (isFolded(state) ? "44px" : "minmax(var(--column), 1fr)")).join(" ") };
   const allFacts = factsIn({ project, items, byId, skills });
   const facts = allFacts.filter((fact) => layout.cards.shown.includes(fact.key));
   const leaving = dragged && project.states.find((state) => state.id === dragged.state_id);

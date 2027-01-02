@@ -148,7 +148,8 @@ await walkthrough("sprint", 18080, async ({ page, address, picture }) => {
   await page.setViewportSize({ width: 390, height: 780 });
   await picture("phone");
 
-  // Signing out shows the sign-in page.
+  // Signing out shows the sign-in page. On a phone it is in the menu.
+  await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("heading", { name: "Sign in to Project Hub" }).waitFor();
 });

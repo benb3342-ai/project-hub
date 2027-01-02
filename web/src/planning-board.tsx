@@ -169,7 +169,7 @@ function Note({ item }: { item: Item }) {
 function Waiting(props: { interval: Interval; items: Item[]; onPlace: (item: Item, sprint: null) => void }) {
   const { project, canEdit, attempt } = useProject();
   // Other work is only here because of its sprint, so it belongs back in the backlog instead.
-  const { target, listProps } = useDropList(props.items, (item) => item.type === "feature" && props.onPlace(item, null));
+  const { target, listProps } = useDropList(props.items, (item) => props.onPlace(item, null), (item) => item.type === "feature");
   return (
     <section className="waiting">
       <h2>Features to place</h2>
