@@ -177,7 +177,12 @@ pub async fn get_by_key(State(app): State<App>, user: User, Path(key): Path<Stri
     let id = project["id"].as_i64().unwrap_or_default();
     let role = require_role(&db, &user, id, Role::Viewer)?;
 
-    let mut teams = db::rows(&db, "SELECT id, name FROM teams WHERE project_id = ? ORDER BY id", [id])?;
+    let mut teams = db::rows(
+        &db,
+        "SELECT id, name, weeks AS sprint_weeks FROM teams LEFT JOIN sprint_routines ON team_id = id
+         WHERE project_id = ? ORDER BY id",
+        [id],
+    )?;
     for team in &mut teams {
         let members = "SELECT user_id FROM team_members WHERE team_id = ?";
         team["member_ids"] = json!(ids(&db, members, team["id"].as_i64())?);

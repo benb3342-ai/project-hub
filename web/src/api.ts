@@ -145,7 +145,18 @@ export interface OwnField extends Named {
 export type FieldValue = string | number;
 
 export interface Team extends Named {
+  /** How long each new sprint is, if the team's sprints start and finish by themselves. */
+  sprint_weeks: number | null;
   member_ids: number[];
+}
+
+/** What a team is estimating together. */
+export interface PokerRound {
+  item_id: number | null;
+  /** Until the cards are shown, the only points here are your own. */
+  is_shown: boolean;
+  /** Points are null for someone who isn't sure, and for a card that is still secret. */
+  cards: { user_id: number; user_name: string; points: number | null }[];
 }
 
 export interface Member extends Named {

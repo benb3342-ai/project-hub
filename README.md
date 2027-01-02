@@ -11,6 +11,9 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Copying and moving:** copy a work item, with or without the work inside it, or move it to another project with its comments, files and history. Links to its old number keep working.
 - **Backlog and sprints:** drag work into order, plan it into sprints, and follow a burndown chart. Each sprint's report says what was finished, added late or carried over, and a velocity chart of past sprints helps you plan the next one.
 - **Capacity:** see the hours each person has in a sprint, after their days off and other commitments, against the work they have been given.
+- **Planning poker:** everyone in the team picks an estimate in secret, then all the cards are shown at once.
+- **Automatic sprints:** let each sprint start and finish on its dates by itself, with unfinished work moved to the next one.
+- **Forecast:** see which sprint each piece of work is likely to land in, and when each epic should finish, from how fast the team has been going.
 - **Retrospectives:** look back at each sprint on a board of what went well, what didn't, and actions. Turn an action into a work item with one button.
 - **Links:** say that work waits for, relates to, duplicates or was caused by other work. Each link shows on both work items.
 - **Finding things:** search every project's work, wiki pages and comments from one box with Ctrl+K. Filter boards and backlogs by status, person, sprint, dates and more, and save the filters as a view for yourself or the whole project.
@@ -160,6 +163,7 @@ node tests/browser/keyboard.mjs target/release/project-hub
 node tests/browser/phone.mjs target/release/project-hub
 node tests/browser/pairing.mjs target/release/project-hub
 node tests/browser/privacy.mjs target/release/project-hub
+node tests/browser/estimating.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once
