@@ -88,15 +88,17 @@ export function VoteButton({ item, attempt }: { item: FullItem; attempt: (action
   const { account } = useProject();
   const hasVoted = item.voters.some((voter) => voter.id === account.id);
   const names = item.voters.map((voter) => voter.name).join(", ");
+  const count = item.voters.length > 0 ? ` (${item.voters.length})` : "";
   return (
     <button
       aria-pressed={hasVoted}
       className={hasVoted ? "vote voted" : "vote"}
+      aria-label={`▲ ${hasVoted ? "Voted" : "Vote"}${count}`}
       title={names ? `Voted for by ${names}` : "Nobody has voted for this yet"}
       onClick={() => attempt(() => api(hasVoted ? "DELETE" : "PUT", `/items/${item.id}/vote`))}
     >
-      ▲ {hasVoted ? "Voted" : "Vote"}
-      {item.voters.length > 0 && ` (${item.voters.length})`}
+      ▲<span className="not-phone"> {hasVoted ? "Voted" : "Vote"}</span>
+      {count}
     </button>
   );
 }
