@@ -11,6 +11,7 @@ import { Link, navigate, withItem } from "./router";
 import { Problem, count, formatDate, formatShortDate, today } from "./ui";
 import { type Row, type TimelineData, arrowBetween, buildRows } from "./timeline-rows";
 import { PrintTimeline } from "./timeline-print";
+import { WhatIfChanges, WhatIfMenu, WhatIfNotice } from "./what-if";
 import { WorkloadScreen } from "./workload";
 import { holidayOn, hoursOn } from "./working-days";
 
@@ -34,11 +35,11 @@ export function Zoom({ zoom, onChoose }: { zoom: ZoomName; onChoose: (zoom: Zoom
 }
 
 /** The timeline itself, or another screen about when the work happens. */
-export function Timeline({ screen }: { screen: string }) {
+export function Timeline({ screen, detail }: { screen: string; detail: string }) {
   const { project, canEdit } = useProject();
   if (screen === "print") return <PrintTimeline />;
   // Viewers may be from outside the team, so they don't see who is away or how busy people are.
-  if (!canEdit) return <Plan />;
+  if (!canEdit) return <Plan planId={null} />;
   const isWorkload = screen === "workload";
   return (
     <>
@@ -51,13 +52,14 @@ export function Timeline({ screen }: { screen: string }) {
         </Link>
         <Link href="/timeline">All projects</Link>
       </nav>
-      {isWorkload ? <WorkloadScreen /> : <Plan />}
+      {isWorkload ? <WorkloadScreen /> : <Plan key={detail} planId={screen === "what-if" ? Number(detail) || null : null} />}
     </>
   );
 }
 
-function Plan() {
-  const { project, items, canEdit, stateOf, attempt } = useProject();
+/** The real plan, or a what-if plan, which looks the same but keeps its changes to itself. */
+function Plan({ planId }: { planId: number | null }) {
+  const { project, items: realItems, canEdit, stateOf, attempt } = useProject();
   const [data, setData] = useState<TimelineData | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [zoom, setZoom] = useState<ZoomName>("Weeks");
@@ -67,9 +69,15 @@ function Plan() {
   const [milestone, setMilestone] = useState<Milestone | "new" | null>(null);
 
   // `items` changes whenever the project reloads, which keeps this up to date too.
-  const reload = useCallback(async () => setData(await api("GET", `/projects/${project.id}/timeline`)), [project.id]);
-  useEffect(() => void reload().catch((cause) => setProblem(messageOf(cause))), [reload, items]);
+  const reload = useCallback(async () => setData(await api("GET", `/projects/${project.id}/timeline${planId ? `?plan=${planId}` : ""}`)), [project.id, planId]);
+  useEffect(() => void reload().catch((cause) => setProblem(messageOf(cause))), [reload, realItems]);
   if (!data) return <Problem message={problem} />;
+
+  const tried = new Map(data.what_if?.changes.map((change) => [change.item_id, change]));
+  const items = realItems.map((item) => {
+    const change = tried.get(item.id);
+    return change ? { ...item, start_date: change.start_date, due_date: change.due_date } : item;
+  });
 
   const isFinished = (item: Item) => ["done", "cancelled"].includes(stateOf(item)?.category ?? "");
   const rows = buildRows(items);
@@ -85,14 +93,18 @@ function Plan() {
         <button aria-pressed={isCriticalShown} className={isCriticalShown ? "in-use" : ""} onClick={() => setCriticalShown(!isCriticalShown)}>
           Critical path
         </button>
-        <BaselineMenu baselines={data.baselines} chosen={baseline} onChoose={setBaselineId} onChanged={reload} />
+        <WhatIfMenu plans={data.what_if_plans} chosen={data.what_if} />
+        {!data.what_if && <BaselineMenu baselines={data.baselines} chosen={baseline} onChoose={setBaselineId} onChanged={reload} />}
         <span className="space" />
-        <Link className="button" href={`/p/${project.key}/timeline/print`}>
-          Print or save
-        </Link>
-        {canEdit && <button onClick={() => setMilestone("new")}>Add milestone</button>}
+        {!data.what_if && (
+          <Link className="button" href={`/p/${project.key}/timeline/print`}>
+            Print or save
+          </Link>
+        )}
+        {canEdit && !data.what_if && <button onClick={() => setMilestone("new")}>Add milestone</button>}
       </div>
       <Problem message={problem} />
+      {data.what_if && <WhatIfNotice plan={data.what_if} plans={data.what_if_plans} end={data.critical_path.end} />}
       {isCriticalShown && <CriticalNotice path={data.critical_path} hasLinks={data.dependencies.length > 0} />}
       {clashing.size > 0 && (
         <div className="notice" role="status">
@@ -100,7 +112,7 @@ function Plan() {
             {clashing.size === 1 ? "1 work item is too early for the work it waits for." : `${clashing.size} work items are too early for the work they wait for.`}
           </span>
           {canEdit && (
-            <button onClick={() => attempt(() => api("POST", `/projects/${project.id}/schedule`, {}))}>
+            <button onClick={() => attempt(() => api("POST", `/projects/${project.id}/schedule`, { plan_id: planId }))}>
               Move {clashing.size === 1 ? "it" : "them"} later
             </button>
           )}
@@ -115,14 +127,16 @@ function Plan() {
           dayWidth={ZOOMS[zoom]}
           clashing={clashing}
           spare={isCriticalShown ? data.critical_path.spare : null}
-          comparison={baseline ? comparison : null}
+          before={data.what_if ? realDates(realItems, tried) : baseline && comparison ? comparison.items : []}
+          onMove={(item, dates) => attempt(() => (planId ? api("PUT", `/what-if-plans/${planId}/items/${item.id}`, dates) : api("PATCH", `/items/${item.id}`, dates)))}
           isFinished={isFinished}
           onMilestone={(chosen) => canEdit && setMilestone(chosen)}
         />
       )}
+      {data.what_if && <WhatIfChanges plan={data.what_if} />}
       {baseline && comparison && <ComparisonSummary baseline={baseline} comparison={comparison} />}
       <MilestoneList onEdit={setMilestone} />
-      {canEdit && undated.length > 0 && <Undated items={undated} />}
+      {canEdit && undated.length > 0 && <Undated items={undated} planId={planId} />}
       {milestone && (
         <MilestoneForm milestone={milestone === "new" ? null : milestone} onClose={() => setMilestone(null)} onSaved={reload} />
       )}
@@ -156,12 +170,14 @@ function Chart(props: {
   clashing: Set<number>;
   /** How many working days each work item can slip, while the critical path is showing. */
   spare: Record<string, number> | null;
-  comparison: Comparison | null;
+  /** The dates that work had before, in a baseline or the real plan, drawn as a thin line below each bar. */
+  before: Before[];
+  onMove: (item: Item, dates: { start_date: string; due_date: string }) => Promise<void>;
   isFinished: (item: Item) => boolean;
   onMilestone: (milestone: Milestone) => void;
 }) {
   const { rows, data, dayWidth, spare } = props;
-  const planned = new Map(props.comparison?.items.map((saved) => [saved.item_id, saved]));
+  const planned = new Map(props.before.map((saved) => [saved.item_id, saved]));
   const isCritical = (id: number) => (spare?.[id] ?? 1) <= 0;
   const { project } = useProject();
   const dates = [today(), ...rows.flatMap((row) => [row.start, row.end, ...datesIn(planned.get(row.item.id))]), ...data.milestones.map((milestone) => milestone.date)].map(dayNumber);
@@ -256,6 +272,7 @@ function Chart(props: {
                 isFinished={props.isFinished(row.item)}
                 isClash={props.clashing.has(row.item.id)}
                 spare={spare?.[row.item.id]}
+                onMove={props.onMove}
               />
             ))}
           </div>
@@ -286,12 +303,21 @@ export function Dates({ first, count, dayWidth }: { first: number; count: number
   );
 }
 
+type Before = Pick<Comparison["items"][number], "item_id" | "start_date" | "due_date">;
+
+/** The real dates of work that a what-if plan moves. */
+const realDates = (items: Item[], tried: ReadonlyMap<number, unknown>): Before[] =>
+  items.flatMap((item) => {
+    const [start, due] = [item.start_date ?? item.due_date, item.due_date ?? item.start_date];
+    return tried.has(item.id) && start && due ? [{ item_id: item.id, start_date: start, due_date: due }] : [];
+  });
+
 const datesIn = (saved?: { start_date: string; due_date: string }) => (saved ? [saved.start_date, saved.due_date] : []);
 
 /** Drag a bar to move it, or its right-hand end to change how long it lasts. */
-function Bar(props: { row: Row; top: number; left: number; dayWidth: number; isFinished: boolean; isClash: boolean; spare: number | undefined }) {
+function Bar(props: { row: Row; top: number; left: number; dayWidth: number; isFinished: boolean; isClash: boolean; spare: number | undefined; onMove: (item: Item, dates: { start_date: string; due_date: string }) => Promise<void> }) {
   const { row, dayWidth } = props;
-  const { canEdit, attempt } = useProject();
+  const { canEdit } = useProject();
   const [drag, setDrag] = useState<{ from: number; days: number; isResize: boolean } | null>(null);
   const length = dayNumber(row.end) - dayNumber(row.start) + 1;
   const canDrag = canEdit && !row.isSummary;
@@ -314,7 +340,7 @@ function Bar(props: { row: Row; top: number; left: number; dayWidth: number; isF
     const changes = drag.isResize
       ? { start_date: row.start, due_date: addDays(row.end, extra) }
       : { start_date: addDays(row.start, shift), due_date: addDays(row.end, shift) };
-    void attempt(() => api("PATCH", `/items/${row.item.id}`, changes));
+    void props.onMove(row.item, changes);
   }
 
   const start = addDays(row.start, shift);
@@ -346,7 +372,7 @@ function Bar(props: { row: Row; top: number; left: number; dayWidth: number; isF
 }
 
 /** Work with no dates yet, ready to be laid out from its hours. */
-function Undated({ items }: { items: Item[] }) {
+function Undated({ items, planId }: { items: Item[]; planId: number | null }) {
   const { project, attempt } = useProject();
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   const [from, setFrom] = useState(today());
@@ -371,7 +397,7 @@ function Undated({ items }: { items: Item[] }) {
         <button
           className="primary"
           disabled={ids.length === 0 || !from}
-          onClick={() => attempt(() => api("POST", `/projects/${project.id}/schedule`, { item_ids: ids, from }))}
+          onClick={() => attempt(() => api("POST", `/projects/${project.id}/schedule`, { item_ids: ids, from, plan_id: planId }))}
         >
           Schedule {ids.length > 0 ? ids.length : ""}
         </button>

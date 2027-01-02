@@ -5,6 +5,7 @@ import { type Item, type Workload, api, messageOf } from "./api";
 import { addDays } from "./days";
 import { ItemIcon, useProject } from "./project";
 import { Link, withItem } from "./router";
+import { LevelButton } from "./what-if";
 import { Avatar, Problem, count, formatDate, formatShortDate, today } from "./ui";
 
 const round = (hours: number) => Math.round(hours * 10) / 10;
@@ -45,6 +46,7 @@ export function WorkloadScreen() {
 
   return (
     <section>
+      <LevelButton />
       <p className="muted">
         The hours left on each person's work, spread over its dates, against the hours they can work. Work without dates uses its sprint's.
         Holidays and days off are left out. Choose a week to see the work in it.

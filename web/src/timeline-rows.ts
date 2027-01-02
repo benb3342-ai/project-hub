@@ -1,12 +1,15 @@
 // What the timeline draws, for the screen and for printing.
 
-import type { Baseline, CriticalPath, Dependency, Item, Milestone, Timing } from "./api";
+import type { Baseline, CriticalPath, Dependency, Item, Milestone, Timing, WhatIf, WhatIfPlan } from "./api";
 
 export interface TimelineData {
   dependencies: Dependency[];
   milestones: Milestone[];
   critical_path: CriticalPath;
   baselines: Baseline[];
+  what_if_plans: WhatIfPlan[];
+  /** The what-if plan that is showing, if any. */
+  what_if: WhatIf | null;
 }
 
 /** What a bar needs to know about its work. */

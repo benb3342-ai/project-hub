@@ -809,6 +809,7 @@ button.quoted:hover { color: var(--ink); }
 .critical .arrow { stroke: var(--amber); stroke-width: 2.5; }
 .critical .arrow-tip { fill: var(--amber); }
 .planned-bar { position: absolute; height: 4px; border-radius: 2px; background: var(--muted); }
+.what-if { border: 1px dashed var(--accent); flex-wrap: wrap; }
 .baseline-menu { width: 300px; max-width: 100%; }
 .baseline-menu .menu { margin-bottom: 10px; max-height: 260px; overflow-y: auto; }
 .comparison { margin-top: 28px; }

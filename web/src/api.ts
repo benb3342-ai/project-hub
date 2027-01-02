@@ -263,6 +263,16 @@ export interface Baseline extends Named {
   created_at: string;
 }
 
+/** A plan to try out. Nothing in it is real until someone uses it. */
+export type WhatIfPlan = Baseline;
+
+/** What a what-if plan changes. Each `slip` is in working days, and null for work that had no dates. */
+export interface WhatIf extends Named {
+  changes: { item_id: number; start_date: string; due_date: string; slip: number | null }[];
+  /** When the unfinished work in the real plan ends. */
+  real_end: string | null;
+}
+
 /** How a plan differs from a baseline. Each `slip` is in working days, below zero if it is now earlier. */
 export interface Comparison {
   id: number;

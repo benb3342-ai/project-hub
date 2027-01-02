@@ -28,13 +28,14 @@ Project planning for small teams, in one program you run on your own server. It 
 - **Cards:** choose what they show, or make them compact for a busy board. Blocked, overdue and urgent cards stand out in colours you choose, and each card says how long it has been in its column. Give a column a definition of done to remind people what must be true before work moves on.
 - **Dependencies:** work can wait for other work to finish or start, or finish together with it, with a gap or overlap in working days. It can wait for work in another project too.
 - **All timelines:** see every project on one timeline, with arrows for what one waits for in another.
+- **What-if plans:** try other dates on the timeline without touching the real plan, then use them or throw them away.
 - **Dashboard:** put the charts and lists that matter on one page for the whole project, such as key numbers, overdue work, a saved view, milestones or the running sprint's burndown.
 - **Overview:** each project has a front page with its progress, key dates, people and useful links.
 - **Status reports:** write one page for a manager. Progress, dates, late work and recent changes are filled in for you, and each report keeps its figures.
 - **Flow:** a cumulative flow chart shows which column work is piling up in, and a chart of cycle and lead times shows how long work takes once started, and once asked for.
 - **Calendar:** see dated work and milestones a month at a time, and drag work to another day.
 - **Timeline:** drag bars to plan waterfall work, link tasks that wait for each other, set milestones, and turn hours into dates using your working week, leaving out holidays and people's days off. Show the critical path, which is the work that decides when the plan ends. Save a baseline of the plan you agreed, and see what has slipped since. Link work to a milestone to see what is left before it. Print the timeline, or save it as a PDF or a picture.
-- **Workload:** see who has too much or too little to do, week by week, counting holidays, days off and their work in other projects.
+- **Workload:** see who has too much or too little to do, week by week, counting holidays, days off and their work in other projects. Level it to find later dates, so that nobody is double-booked.
 - **Estimates:** build a basis of estimate from tasks, hours, skills, and hourly or day rates. Add materials, travel and other costs, a contingency and a margin, and give tasks a best and worst case to see a range. Print an estimate or save it as a PDF, choosing whether the reader sees your rates and margin. Turn an approved estimate into work items. Save versions to see what changed between them and by how much, and follow the budget: what has been spent, and what the work is likely to cost in the end.
 - **Time:** fill in your whole week on one page, across all your projects. Add up everyone's hours by person, project, skill, week and more, and save the result for Excel.
 - **SAFe planning, if you want it:** Planning Intervals for several teams, a board of what each team needs from the others, scored objectives, and features ranked by Weighted Shortest Job First. This covers the Essential level. A project admin turns it on in Settings.
@@ -167,6 +168,7 @@ node tests/browser/pairing.mjs target/release/project-hub
 node tests/browser/privacy.mjs target/release/project-hub
 node tests/browser/estimating.mjs target/release/project-hub
 node tests/browser/all-projects.mjs target/release/project-hub
+node tests/browser/what-if.mjs target/release/project-hub
 node tests/browser/csv.mjs target/release/project-hub
 node tests/browser/safety.mjs target/release/project-hub
 python3 tests/load.py target/release/project-hub    # 30 people at once

@@ -4,14 +4,15 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
+use super::dependencies::Wait;
 use super::items::{History, apply_changes, project_of_item};
-use super::{amount, baselines, critical_path, dependencies, holidays, optional_date, required_text};
+use super::{amount, baselines, critical_path, dependencies, holidays, optional_date, required_text, what_if};
 use crate::auth::{Role, User, require_role};
 use crate::calendar::{WorkingDays, parse_date};
 use crate::error::{Result, forbidden, invalid, not_found};
@@ -21,16 +22,33 @@ fn done() -> Result<Json<Value>> {
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+pub struct Shown {
+    /// A what-if plan to show in place of the real one.
+    plan: Option<i64>,
+}
+
 /// The parts of the timeline that aren't work items.
-pub async fn get(State(app): State<App>, user: User, Path(project_id): Path<i64>) -> Result<Json<Value>> {
+pub async fn get(
+    State(app): State<App>,
+    user: User,
+    Path(project_id): Path<i64>,
+    Query(shown): Query<Shown>,
+) -> Result<Json<Value>> {
     let db = app.read();
-    require_role(&db, &user, project_id, Role::Viewer)?;
-    let (days, items) = (working_days(&db, project_id)?, load_plan(&db, project_id)?);
+    let role = require_role(&db, &user, project_id, Role::Viewer)?;
+    if let Some(plan) = shown.plan {
+        what_if::check(&db, &user, project_id, plan)?;
+    }
+    let (days, items) = (working_days(&db, project_id)?, load_plan(&db, project_id, shown.plan)?);
+    let plan = shown.plan.map(|plan| what_if::describe(&db, project_id, plan, &days, &items)).transpose()?;
     Ok(Json(json!({
         "dependencies": dependencies::list(&days, &items, &dependencies::load(&db, project_id)?),
         "milestones": milestones(&db, project_id)?,
-        "critical_path": critical_path::find(&db, project_id)?,
+        "critical_path": critical_path::find(&db, project_id, shown.plan)?,
         "baselines": baselines::list(&db, project_id)?,
+        "what_if_plans": if role >= Role::Member { what_if::list(&db, project_id)? } else { Vec::new() },
+        "what_if": plan,
     })))
 }
 
@@ -114,6 +132,8 @@ pub struct Schedule {
     /// The earliest day that undated work can start.
     #[serde(default)]
     from: Value,
+    /// The what-if plan to change, or nothing for the real one.
+    plan_id: Option<i64>,
 }
 
 /// What the dates of a piece of work depend on.
@@ -151,21 +171,19 @@ pub async fn schedule(
     let mut db = app.db();
     let tx = db.transaction()?;
     require_role(&tx, &user, project_id, Role::Member)?;
+    if let Some(plan) = request.plan_id {
+        what_if::check(&tx, &user, project_id, plan)?;
+    }
     let everyone = working_days(&tx, project_id)?;
     let mut people: HashMap<i64, WorkingDays> = HashMap::new();
     // Private work can push other work back, so it counts whoever is asking.
     db::view_as(&tx, db::ITSELF)?;
-    let mut items = load_plan(&tx, project_id)?;
+    let mut items = load_plan(&tx, project_id, request.plan_id)?;
     let waits = dependencies::load(&tx, project_id)?;
 
     let mut changed = 0;
     for id in dependencies::in_order(&items, &waits) {
-        let held_by: Vec<_> = waits
-            .get(&id)
-            .into_iter()
-            .flatten()
-            .filter_map(|wait| Some((wait, items.get(&wait.other)?.span()?)))
-            .collect();
+        let held = held_by(&items, &waits, id);
         let Some(item) = items.get_mut(&id).filter(|item| !item.is_finished && !item.is_elsewhere) else { continue };
         let days = match item.assignee_id {
             None => &everyone,
@@ -174,22 +192,13 @@ pub async fn schedule(
                 Entry::Vacant(new) => new.insert(holidays::without_days_off(&tx, &everyone, person)?),
             },
         };
-        let earliest = held_by.iter().filter_map(|(wait, other)| wait.earliest_start(days, *other)).max();
-        let earliest_finish = held_by.iter().filter_map(|(wait, other)| wait.earliest_finish(days, *other)).max();
         let (start, due) = match (item.span(), from) {
-            (Some((start, due)), _) => {
-                let old_start = start;
-                let moved = earliest.filter(|earliest| start < *earliest);
-                let finish = |start| days.finish_after_move(old_start, due, start);
-                let begin = moved.unwrap_or(start);
-                let end = if moved.is_some() { finish(begin) } else { due };
-                match earliest_finish.filter(|earliest| end < *earliest) {
-                    Some(earliest) => days.later_to_finish(begin, earliest, finish),
-                    None if moved.is_some() => (begin, end),
-                    None => continue,
-                }
-            }
+            (Some(span), _) => match fit(days, span, &held) {
+                Some(moved) => moved,
+                None => continue,
+            },
             (None, Some(from)) if request.item_ids.contains(&id) => {
+                let (earliest, earliest_finish) = limits(days, &held);
                 let start = days.on_or_after(earliest.map_or(from, |earliest| earliest.max(from)));
                 let finish = |start| days.finish(start, item.hours.unwrap_or_default());
                 match earliest_finish.filter(|earliest| finish(start) < *earliest) {
@@ -200,15 +209,42 @@ pub async fn schedule(
             _ => continue,
         };
         (item.start, item.due) = (Some(start), Some(due));
-        let dates = Map::from_iter([
-            ("start_date".to_owned(), json!(start.to_string())),
-            ("due_date".to_owned(), json!(due.to_string())),
-        ]);
-        apply_changes(&tx, &user, id, dates, History::Record)?;
+        match request.plan_id {
+            Some(plan) => what_if::save(&tx, plan, id, start, due)?,
+            None => apply_changes(&tx, &user, id, what_if::dates(start, due), History::Record)?,
+        }
         changed += 1;
     }
     tx.commit()?;
     Ok(Json(json!({ "changed": changed })))
+}
+
+/// What a piece of work waits for that has dates, and those dates.
+type Held<'a> = Vec<(&'a Wait, (NaiveDate, NaiveDate))>;
+
+pub fn held_by<'a>(items: &HashMap<i64, Planned>, waits: &'a HashMap<i64, Vec<Wait>>, id: i64) -> Held<'a> {
+    let waits = waits.get(&id).into_iter().flatten();
+    waits.filter_map(|wait| Some((wait, items.get(&wait.other)?.span()?))).collect()
+}
+
+/// The first days that work can start and finish, because of what it waits for.
+fn limits(days: &WorkingDays, held: &Held) -> (Option<NaiveDate>, Option<NaiveDate>) {
+    (
+        held.iter().filter_map(|(wait, other)| wait.earliest_start(days, *other)).max(),
+        held.iter().filter_map(|(wait, other)| wait.earliest_finish(days, *other)).max(),
+    )
+}
+
+/// Moves dated work later if what it waits for needs that, keeping its length. Returns nothing if it can stay.
+pub fn fit(days: &WorkingDays, (start, due): (NaiveDate, NaiveDate), held: &Held) -> Option<(NaiveDate, NaiveDate)> {
+    let (earliest, earliest_finish) = limits(days, held);
+    let finish = |new_start| days.finish_after_move(start, due, new_start);
+    let moved = earliest.filter(|earliest| start < *earliest).map(|start| (start, finish(start)));
+    let (begin, end) = moved.unwrap_or((start, due));
+    match earliest_finish.filter(|earliest| end < *earliest) {
+        Some(earliest) => Some(days.later_to_finish(begin, earliest, finish)),
+        None => moved,
+    }
 }
 
 /// A project's usual week, without looking at holidays.
@@ -222,8 +258,8 @@ pub fn working_days(db: &Connection, project_id: i64) -> Result<WorkingDays> {
     holidays::without_holidays(db, working_week(db, project_id)?)
 }
 
-/// A project's work, and the work in other projects that it waits for.
-pub fn load_plan(db: &Connection, project_id: i64) -> Result<HashMap<i64, Planned>> {
+/// A project's work, and the work in other projects that it waits for. Give a what-if plan to use its dates.
+pub fn load_plan(db: &Connection, project_id: i64, what_if: Option<i64>) -> Result<HashMap<i64, Planned>> {
     let mut statement = db.prepare(
         "SELECT items.id, category IN ('done', 'cancelled'), hours, start_date, due_date, assignee_id, parent_id,
                 items.project_id <> ?1
@@ -245,7 +281,11 @@ pub fn load_plan(db: &Connection, project_id: i64) -> Result<HashMap<i64, Planne
         };
         Ok((row.get(0)?, planned))
     })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let mut items = rows.collect::<rusqlite::Result<_>>()?;
+    if let Some(plan) = what_if {
+        what_if::overlay(db, plan, &mut items)?;
+    }
+    Ok(items)
 }
 
 // Recorded time

@@ -29,6 +29,7 @@ mod holidays;
 mod home;
 mod import;
 mod items;
+mod levelling;
 mod links;
 mod mail;
 mod moves;
@@ -61,6 +62,7 @@ mod two_step;
 mod types;
 mod views;
 mod votes;
+mod what_if;
 mod workload;
 
 pub use items::{History, apply_changes, move_by_itself};
@@ -232,6 +234,11 @@ pub fn router(app: App) -> Router {
             get(status_reports::get).patch(status_reports::update).delete(status_reports::delete),
         )
         .route("/projects/{id}/baselines", post(baselines::create))
+        .route("/projects/{id}/what-if-plans", post(what_if::create))
+        .route("/projects/{id}/level", post(levelling::level))
+        .route("/what-if-plans/{id}", delete(what_if::delete))
+        .route("/what-if-plans/{id}/apply", post(what_if::apply))
+        .route("/what-if-plans/{id}/items/{item}", put(what_if::move_item).delete(what_if::put_back))
         .route("/baselines/{id}", get(baselines::compare).delete(baselines::delete))
         .route("/timeline", get(all_projects::timeline))
         .route("/items/{id}/waits-for/{other}", put(dependencies::add).delete(dependencies::remove))
